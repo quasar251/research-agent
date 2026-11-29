@@ -1718,14 +1718,20 @@ function outlineHtml(data: StageData): string {
 
 function sourcesHtml(data: StageData): string {
   const srcs = data.sources || [];
-  // 来源可能很多：放进带滚动条的容器，不撑满整页
+  // 来源可能很多：放进带滚动条的容器，不撑满整页；P1-P5 分级标签来自 quality_guards
   const body = `<div class="stage-list-scroll">${stageList(
     srcs.map(
       (s) =>
-        `<a href="${esc(s.url || '#')}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url || '')}</a>`,
+        `<a href="${esc(s.url || '#')}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url || '')}</a>${
+          s.grade
+            ? `<b class="src-grade" title="${esc(s.grade_reason || '')}">${esc(s.grade)}</b>`
+            : ''
+        }`,
     ),
   )}</div>`;
-  return stageCard('检索来源', `${srcs.length} 条`, '', body);
+  const rejected = data.sources_rejected?.length || 0;
+  const meta = rejected ? stageMetaRow('已拒收低质来源', `${rejected} 条`) : '';
+  return stageCard('检索来源', `${srcs.length} 条`, '', meta + body);
 }
 
 function claimsHtml(data: StageData): string {

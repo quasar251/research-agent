@@ -235,9 +235,14 @@ async def run_stage_research(
 
     src_urls = researcher.get_source_urls() or []
     sources = [{"url": u, "title": u, "raw_url": u} for u in src_urls]
+    # 来源准入与分级（skills/source-triage-grading）：拦截内容农场，保留源附加 P1-P5 标签
+    from .quality_guards import grade_sources
+
+    sources, sources_rejected = grade_sources(sources)
     return {
         "context": context,
         "sources": sources,
+        "sources_rejected": sources_rejected,
         "costs": float(researcher.get_costs() or 0.0),
         "stage_seconds": timer.close(),
         "markdown": "",

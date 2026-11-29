@@ -12,6 +12,9 @@ import {
   type CompareChart,
   type ShareChart,
   type TimelineChart,
+  type RadarChart,
+  type FunnelChart,
+  type BubbleChart,
 } from './mock';
 import { esc } from './common';
 
@@ -152,6 +155,9 @@ const CHART_KIND_LABEL: Record<string, string> = {
   compare: 'COMPARE',
   share: 'SHARE',
   timeline: 'ROADMAP',
+  radar: 'RADAR',
+  funnel: 'FUNNEL',
+  bubble: 'BUBBLE',
 };
 
 function fmtNum(v: number): string {
@@ -330,6 +336,144 @@ function timelineChart(chart: TimelineChart): string {
   return chartCard('timeline', chart, `<div class="timeline-chart">${nodes}</div>`);
 }
 
+/* 能力雷达图：5-8 维度综合对比（源自 industry-chart-builder 模板 05） */
+function radarChart(chart: RadarChart): string {
+  const axes = chart.axes.filter(Boolean).slice(0, 8);
+  const series = (chart.series || []).filter((s) => s.values?.length === axes.length);
+  if (axes.length < 3 || !series.length) return '';
+  const W = 880;
+  const H = 240;
+  const cx = 200;
+  const cy = H / 2;
+  const R = 88;
+  const n = axes.length;
+  const angle = (i: number) => (Math.PI * 2 * i) / n - Math.PI / 2;
+  const px = (i: number, v: number) => cx + Math.cos(angle(i)) * R * (Math.max(v, 0) / 100);
+  const py = (i: number, v: number) => cy + Math.sin(angle(i)) * R * (Math.max(v, 0) / 100);
+
+  const webs = Array.from({ length: 4 }, (_, g) => {
+    const rr = (R * (g + 1)) / 4;
+    const pts = axes.map((_, i) => `${(cx + Math.cos(angle(i)) * rr).toFixed(1)} ${(cy + Math.sin(angle(i)) * rr).toFixed(1)}`).join(' ');
+    return `<polygon class="radar-web" points="${pts}"></polygon>`;
+  }).join('');
+  const spokes = axes
+    .map((_, i) => `<line class="radar-spoke" x1="${cx}" y1="${cy}" x2="${px(i, 100).toFixed(1)}" y2="${py(i, 100).toFixed(1)}"></line>`)
+    .join('');
+  const axisLabels = axes
+    .map((label, i) => {
+      const lx = px(i, 118);
+      const ly = py(i, 118);
+      return `<text class="axis" x="${lx.toFixed(1)}" y="${(ly + 3.5).toFixed(1)}" text-anchor="${lx > cx + 6 ? 'start' : lx < cx - 6 ? 'end' : 'middle'}">${esc(label)}</text>`;
+    })
+    .join('');
+  const polys = series
+    .map((s, si) => {
+      const color = CHART_COLORS[si % CHART_COLORS.length];
+      const pts = s.values.map((v, i) => `${px(i, v).toFixed(1)} ${py(i, v).toFixed(1)}`).join(' ');
+      const dash = s.dashed ? ' style="stroke-dasharray:4 3"' : '';
+      const dots = s.values
+        .map((v, i) => `<circle class="radar-dot" cx="${px(i, v).toFixed(1)}" cy="${py(i, v).toFixed(1)}" fill="${color}"${s.dashed ? ' opacity="0.55"' : ''}></circle>`)
+        .join('');
+      return `<polygon class="radar-poly" points="${pts}" stroke="${color}" fill="${color}"${dash}></polygon>${dots}`;
+    })
+    .join('');
+  const legend = series
+    .map((s, si) => {
+      const color = CHART_COLORS[si % CHART_COLORS.length];
+      return `<li><i style="background:${color}"></i><span>${esc(s.label)}</span></li>`;
+    })
+    .join('');
+
+  return chartCard(
+    'radar',
+    chart,
+    `<div class="radar-layout">
+      <svg class="insight-svg radar-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(chart.title)}雷达图">
+        ${webs}${spokes}${polys}${axisLabels}
+      </svg>
+      <ul class="radar-legend">${legend}</ul>
+    </div>`,
+  );
+}
+
+/* 转化漏斗：层级逐级流失（源自 industry-chart-builder 模板 06，纯 CSS） */
+function funnelChart(chart: FunnelChart): string {
+  const steps = chart.steps.filter((s) => Number.isFinite(s.value) && s.value >= 0);
+  const top = steps[0]?.value;
+  if (steps.length < 2 || !top) return '';
+  const rows = steps
+    .map((s, i) => {
+      const pct = 22 + Math.sqrt(s.value / top) * 78;
+      const color = CHART_COLORS[i % CHART_COLORS.length];
+      const show = s.display ?? `${fmtNum(s.value)}${esc(chart.unit)}`;
+      const drop = i > 0 ? `<span class="funnel-drop">${((s.value / steps[i - 1].value) * 100).toFixed(1)}%</span>` : '';
+      return `
+        <div class="funnel-row">
+          <div class="funnel-bar" style="width:${pct.toFixed(1)}%;background:${color}">${esc(s.label)}　${show}</div>
+          ${drop}
+        </div>`;
+    })
+    .join('');
+  return chartCard(
+    'funnel',
+    chart,
+    `<div class="funnel-chart">${rows}</div>
+    <div class="insight-caption">层级宽度按 √占比 缩放 · 单位：${esc(chart.unit)}</div>`,
+  );
+}
+
+/* 竞争格局气泡图：x 份额、y 增速、r 体量（源自 industry-chart-builder 模板 03） */
+function bubbleChart(chart: BubbleChart): string {
+  const pts = chart.points.filter((p) => p.x >= 0 && Number.isFinite(p.r) && p.r >= 0);
+  if (pts.length < 2) return '';
+  const W = 880;
+  const H = 240;
+  const padL = 52;
+  const padR = 24;
+  const padT = 20;
+  const padB = 34;
+  const iw = W - padL - padR;
+  const ih = H - padT - padB;
+  const maxX = Math.max(...pts.map((p) => p.x)) * 1.25 || 1;
+  const maxY = Math.max(...pts.map((p) => p.y)) * 1.25 || 1;
+  const maxR = Math.max(...pts.map((p) => p.r)) || 1;
+  const x = (v: number) => padL + (v / maxX) * iw;
+  const y = (v: number) => padT + ih - (v / maxY) * ih;
+  const r = (v: number) => Math.max(Math.sqrt(v / maxR) * 34, 4);
+
+  const grid = Array.from({ length: 3 }, (_, g) => {
+    const gy = padT + (g / 2) * ih;
+    return `<line class="grid" x1="${padL}" y1="${gy.toFixed(1)}" x2="${W - padR}" y2="${gy.toFixed(1)}"></line>`;
+  }).join('');
+  const circles = pts
+    .map((p, i) => {
+      const color = CHART_COLORS[i % CHART_COLORS.length];
+      const anchor = x(p.x) > W - padR - 90 ? 'end' : 'start';
+      return (
+        `<circle class="bubble-dot" cx="${x(p.x).toFixed(1)}" cy="${y(p.y).toFixed(1)}" r="${r(p.r).toFixed(1)}" fill="${color}"></circle>` +
+        `<text class="vlabel" x="${(x(p.x) + r(p.r) + 5).toFixed(1)}" y="${(y(p.y) + 3.5).toFixed(1)}" text-anchor="${anchor}">${esc(p.label)}</text>`
+      );
+    })
+    .join('');
+  const xAxisLabel = chart.xAxis ?? '市场份额（%）';
+  const yAxisLabel = chart.yAxis ?? '增速（%）';
+
+  return chartCard(
+    'bubble',
+    chart,
+    `<div class="insight-chart-wrap">
+      <svg class="insight-svg bubble-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(chart.title)}气泡图">
+        ${grid}
+        <line class="axis-line" x1="${padL}" y1="${(padT + ih).toFixed(1)}" x2="${W - padR}" y2="${(padT + ih).toFixed(1)}"></line>
+        <line class="axis-line" x1="${padL}" y1="${padT}" x2="${padL}" y2="${(padT + ih).toFixed(1)}"></line>
+        ${circles}
+        <text class="axis" x="${W - padR}" y="${(H - 8).toFixed(1)}" text-anchor="end">${esc(xAxisLabel)}</text>
+        <text class="axis" x="${padL - 8}" y="${padT + 6}" text-anchor="end">${esc(yAxisLabel)}</text>
+      </svg>
+    </div>`,
+  );
+}
+
 /* ---------------- 图表按章节归属 ---------------- */
 interface MdBlock {
   heading: string;
@@ -472,6 +616,12 @@ function chartBlockHtml(charts: ReportChart[]): string {
           return shareChart(chart, i);
         case 'timeline':
           return timelineChart(chart);
+        case 'radar':
+          return radarChart(chart);
+        case 'funnel':
+          return funnelChart(chart);
+        case 'bubble':
+          return bubbleChart(chart);
       }
     })
     .filter(Boolean)
@@ -522,17 +672,26 @@ function structureHtml(s: ReportStructure | undefined): string {
   const missing = s.missing ?? [];
   const suggested = s.suggested ?? [];
   const pct = Math.round((s.coverage ?? 0) * 100);
-  const label = s.ok
-    ? '格式体检 · 通过'
-    : `格式体检 · 缺少 ${missing.join('、')}`;
+  const q = s.quality;
+  const ok = s.ok && (!q || (q.citation_ok && q.claim_ok));
+  const parts = [s.ok ? '格式体检 · 通过' : `格式体检 · 缺少 ${missing.join('、')}`];
+  if (q) {
+    parts.push(q.citation_ok ? '引用✓' : `引用⚠${q.citation_issues}`);
+    if (q.claim_total) {
+      parts.push(q.claim_ok ? `数值主张✓${q.claim_supported}/${q.claim_total}` : `数值主张⚠${q.claim_issues}`);
+    }
+  }
+  const label = parts.join(' · ');
   const tip = [
     `要素：${(s.invariants ?? []).map((i) => `${i.label}${i.ok ? '✓' : '✗'}`).join(' ')}`,
     `主题覆盖 ${pct}%`,
+    q && !q.citation_ok ? '存在引用校验问题（编造/越界/未引用），详见后端 citation_check' : '',
+    q && !q.claim_ok ? '部分数值主张在证据池中找不到同形数字（可能是口径换算），已标注存疑' : '',
     suggested.length ? `可考虑补充：${suggested.join('、')}` : '',
   ]
     .filter(Boolean)
     .join(' · ');
-  return `<div class="report-structure${s.ok ? ' is-ok' : ' is-warn'}" title="${esc(tip)}"><span class="rs-dot"></span>${esc(label)}</div>`;
+  return `<div class="report-structure${ok ? ' is-ok' : ' is-warn'}" title="${esc(tip)}"><span class="rs-dot"></span>${esc(label)}</div>`;
 }
 
 /* ---------------- 完整报告 ---------------- */

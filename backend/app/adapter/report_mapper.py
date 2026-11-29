@@ -85,6 +85,30 @@ def markdown_to_real_report(
         has_references=bool(refs or ref_items),
     )
 
+    # 质量守门（skills/citation-grounding-check + claim-verification 机械层）：
+    # 结果并入 structure.quality，随报告一起返回，前端在格式体检条上展示
+    from .quality_guards import validate_citations, verify_numeric_claims
+
+    citation_check = validate_citations(html, refs, sources)
+    claim_texts = [t.get("text") or "" for t in takeaways]
+    if summary:
+        claim_texts.append(summary)
+    evidence_pool = [context or ""] + [s.get("title") or "" for s in sources or []]
+    claim_check = verify_numeric_claims(claim_texts, evidence_pool)
+    claim_issues = claim_check["partial_count"] + claim_check["insufficient_count"]
+    structure["quality"] = {
+        "citation_ok": bool(citation_check["ok"]),
+        "citation_issues": citation_check["fatal_count"] + citation_check["fixable_count"],
+        "claim_ok": claim_issues == 0,
+        "claim_issues": claim_issues,
+        "claim_supported": claim_check["supported_count"],
+        "claim_total": (
+            claim_check["supported_count"]
+            + claim_check["partial_count"]
+            + claim_check["insufficient_count"]
+        ),
+    }
+
     return {
         "topic": query or _extract_title(markdown_text),
         "summary": summary,
@@ -838,7 +862,7 @@ def _extract_takeaways(markdown: str) -> list[dict[str, Any]]:
     return takeaways
 
 
-_CHART_TYPES = {"trend", "compare", "share", "timeline"}
+_CHART_TYPES = {"trend", "compare", "share", "timeline", "radar", "funnel", "bubble"}
 
 # LLM 直出的图表 JSON 围栏：chart-spec / charts 直接剥离；json 围栏仅在
 # 内容确为 {"charts": [...]} 图表结构时剥离

@@ -593,6 +593,9 @@ and research data:
 
 "IMPORTANT!":
 - Every subtopic MUST be relevant to the main topic and provided research data ONLY!
+- Follow MECE: subtopics must NOT overlap with each other, and no key dimension may be missing (check coverage of market, competition, customers, trends, risks and drop dimensions the task explicitly excludes).
+- Each subtopic must be independently researchable and scoped: not so broad that retrieval diverges, not so narrow that results fragment.
+- Each subtopic must imply its own acceptance criteria: the retrieval goal and what evidence (data / cases / documents) counts as done.
 
 {format_instructions}
 """

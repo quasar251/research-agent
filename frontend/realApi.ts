@@ -64,7 +64,9 @@ export interface StageData {
   companies?: string[];
   dims?: string[];
   subtasks?: { question?: string; company?: string; dim?: string; status?: string }[];
-  sources?: { title?: string; url?: string }[];
+  sources?: { title?: string; url?: string; grade?: string; grade_reason?: string }[];
+  /** 被来源准入拒收的低质来源（P5），仅计数展示 */
+  sources_rejected?: { title?: string; url?: string; grade?: string; grade_reason?: string }[];
   claims?: { text?: string; strength?: string }[];
   claims_count?: number;
   coverage?: number;

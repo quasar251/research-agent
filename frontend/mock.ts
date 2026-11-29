@@ -82,7 +82,36 @@ export interface TimelineChart extends ChartMeta {
   items: { label: string; title: string; desc?: string }[];
 }
 
-export type ReportChart = TrendChart | CompareChart | ShareChart | TimelineChart;
+/** 能力雷达图：5-8 个维度、各对象 0-100 评分 */
+export interface RadarChart extends ChartMeta {
+  type: 'radar';
+  axes: string[];
+  series: { label: string; values: number[]; dashed?: boolean }[];
+}
+
+/** 转化漏斗：层级逐级流失 */
+export interface FunnelChart extends ChartMeta {
+  type: 'funnel';
+  unit: string;
+  steps: { label: string; value: number; display?: string }[];
+}
+
+/** 竞争格局气泡图：x 份额、y 增速、r 体量 */
+export interface BubbleChart extends ChartMeta {
+  type: 'bubble';
+  xAxis?: string;
+  yAxis?: string;
+  points: { label: string; x: number; y: number; r: number }[];
+}
+
+export type ReportChart =
+  | TrendChart
+  | CompareChart
+  | ShareChart
+  | TimelineChart
+  | RadarChart
+  | FunnelChart
+  | BubbleChart;
 
 /** 报告体检结果：必需要素是否齐备 + 推荐主题覆盖度 */
 export interface ReportStructure {
@@ -96,6 +125,15 @@ export interface ReportStructure {
   /** 推荐主题覆盖度 0~1 */
   coverage: number;
   matched?: Record<string, string>;
+  /** 质量守门结果（引用校验 + 主张核验，来自后端 quality_guards） */
+  quality?: {
+    citation_ok: boolean;
+    citation_issues: number;
+    claim_ok: boolean;
+    claim_issues: number;
+    claim_supported?: number;
+    claim_total?: number;
+  };
   depth?: ReportDepth;
 }
 

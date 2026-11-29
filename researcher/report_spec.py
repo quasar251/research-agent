@@ -155,8 +155,13 @@ CITATION_RULES = (
 )
 
 CHART_RULES = (
-    "- 报告必须至少包含 1 张图表；规模与增长类数据 → 折线/面积趋势图；市场份额类 → 条形图；"
-    "占比类 → 环形图；阶段演进类 → 路线图；风险类 → 风险矩阵；\n"
+    "- 报告必须至少包含 1 张图表；按数据形态选择最合适的图表类型：\n"
+    "  · 规模绝对值 + 增速/渗透率 → trend（折线/面积趋势，可含预测）；\n"
+    "  · 区域/渠道/客群 TopN 排名、头部对比 → compare（条形对比）；\n"
+    "  · 占比构成 → share（环形图）；阶段演进/路线 → timeline（路线图）；\n"
+    "  · 5-8 个维度的综合能力对比（企业与竞品评分） → radar（能力雷达）；\n"
+    "  · 层级逐级流失（转化、TAM-SAM-SOM） → funnel（漏斗图）；\n"
+    "  · 玩家份额 × 增速 × 体量三维对比 → bubble（竞争气泡图）。\n"
     "- 图表数据必须来自正文中的真实数字，不要臆造；若正文缺少集中表格，也要把零散数值整理成一张图表呈现；\n"
     "- 在报告正文之后、参考文献之前，用 ```chart-spec 代码块输出图表数据（JSON），前端据此渲染；"
     "格式见下方示例。"
@@ -177,16 +182,42 @@ CHART_SPEC_EXAMPLE = (
     '      "note": "数据来源：[1]"\n'
     '    },\n'
     '    {\n'
-    '      "type": "compare",\n'
-    '      "title": "头部厂商份额对比",\n'
+    '      "type": "radar",\n'
+    '      "title": "头部企业能力对比",\n'
     '      "section": "竞争格局",\n'
-    '      "unit": "%",\n'
-    '      "items": [{"label": "厂商A", "value": 35}, {"label": "厂商B", "value": 22}]\n'
+    '      "axes": ["产品力", "渠道力", "品牌力", "技术研发", "服务能力"],\n'
+    '      "series": [\n'
+    '        {"label": "本企业", "values": [85, 72, 68, 90, 78]},\n'
+    '        {"label": "头部竞品", "values": [78, 88, 92, 75, 70]}\n'
+    '      ]\n'
+    '    },\n'
+    '    {\n'
+    '      "type": "funnel",\n'
+    '      "title": "用户转化漏斗",\n'
+    '      "section": "商业模式",\n'
+    '      "unit": "万",\n'
+    '      "steps": [\n'
+    '        {"label": "曝光触达", "value": 100, "display": "100 万"},\n'
+    '        {"label": "付费转化", "value": 1.2, "display": "1.2 万"}\n'
+    '      ]\n'
+    '    },\n'
+    '    {\n'
+    '      "type": "bubble",\n'
+    '      "title": "竞争格局气泡",\n'
+    '      "section": "竞争格局",\n'
+    '      "xAxis": "市场份额（%）",\n'
+    '      "yAxis": "增速（%）",\n'
+    '      "points": [\n'
+    '        {"label": "企业A", "x": 32, "y": 12, "r": 860},\n'
+    '        {"label": "企业B", "x": 22, "y": 18, "r": 480}\n'
+    '      ]\n'
     '    }\n'
     '  ]\n'
     '}\n'
     "```\n"
-    "（type 仅支持 trend / compare / share / timeline；数值必须取自正文真实数据。）"
+    "（type 支持 trend / compare / share / timeline / radar / funnel / bubble；"
+    "radar 的 values 顺序与 axes 一一对应、统一 0-100；bubble 的 r 代表体量（如营收）。"
+    "数值必须取自正文真实数据，选不准类型时优先 trend / compare。）"
 )
 
 
@@ -220,7 +251,8 @@ def spec_prompt_block(depth: str = "deep", language: str = "chinese") -> str:
         "- Use numeric in-text citations like [1][2]; the same source keeps the same number.\n"
         "- Never write '(Publisher, Year)' or '（机构，年份）' inside the running text.\n"
         "- End the report with a 'References' chapter listing every cited source as a numbered list (1. 2. 3.), ordered by citation number; do NOT use bullet points.\n"
-        "- The report MUST contain at least one chart based on real numbers from the report body. Output chart data in a ```chart-spec fenced JSON block (type: trend/compare/share/timeline).\n"
+        "- The report MUST contain at least one chart based on real numbers from the report body. Output chart data in a ```chart-spec fenced JSON block.\n"
+        "- Pick the chart type by data shape: absolute size + growth → trend; TopN ranking / head-to-head → compare; composition → share; staged evolution → timeline; multi-dimension capability scores (5-8 axes, 0-100) → radar; stage-by-stage attrition → funnel; share × growth × size → bubble.\n"
         "- No table of contents; no duplicated summary paragraph."
     )
 
