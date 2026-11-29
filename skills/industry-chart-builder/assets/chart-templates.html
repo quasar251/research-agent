@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>行业调研通用图表模板库</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  *{box-sizing:border-box;}
+  body{
+    margin:0;padding:36px 24px 72px;
+    background:#f4f7fb;color:#0f172a;
+    font-family:'PingFang SC','Microsoft YaHei',system-ui,-apple-system,'Segoe UI',sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1320px;margin:0 auto;}
+  .page-hd{margin-bottom:26px;}
+  .page-hd h1{font-size:26px;margin:0 0 10px;letter-spacing:-.02em;}
+  .page-hd p{margin:0;color:#64748b;font-size:13.5px;line-height:1.8;}
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;}
+  @media (max-width:980px){ .grid{grid-template-columns:1fr;} }
+
+  .card{
+    background:#fff;border:1px solid #e6edf5;border-radius:16px;
+    padding:20px 22px 16px;
+    box-shadow:0 1px 2px rgba(15,23,42,.04),0 10px 28px -16px rgba(15,23,42,.18);
+    display:flex;flex-direction:column;
+  }
+  .card-hd h2{font-size:15px;margin:0 0 6px;font-weight:600;letter-spacing:-.01em;}
+  .card-hd p{font-size:12.5px;color:#64748b;margin:0 0 14px;line-height:1.6;}
+  .chart-wrap{position:relative;height:300px;}
+  .card-ft{margin-top:auto;padding-top:12px;border-top:1px dashed #e6edf5;font-size:12px;color:#94a3b8;line-height:1.6;}
+
+  /* ---------- 漏斗 ---------- */
+  .funnel{display:flex;flex-direction:column;justify-content:center;gap:9px;height:300px;padding:6px 0;}
+  .funnel-row{display:flex;justify-content:center;}
+  .funnel-bar{
+    height:44px;border-radius:9px;
+    display:flex;align-items:center;justify-content:center;
+    color:#fff;font-size:12.5px;font-weight:500;
+    white-space:nowrap;overflow:hidden;
+    box-shadow:0 4px 12px -6px rgba(15,23,42,.35);
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="page-hd">
+    <h1>行业调研 · 通用图表模板库</h1>
+    <p>8 类「结构通用、数据可换」的图表，覆盖市场规模、结构演变、竞争格局、能力评估、转化漏斗、增长归因、区域分布与趋势预测。替换数据即可复用。</p>
+  </div>
+
+  <div class="grid">
+
+    <!-- 01 -->
+    <article class="card">
+      <div class="card-hd">
+        <h2>01 · 市场规模与增速</h2>
+        <p>柱状图 + 折线双轴 ｜ 同时表达规模绝对值与增长速度</p>
+      </div>
+      <div class="chart-wrap"><canvas id="c1"></canvas></div>
+      <div class="card-ft">复用：替换时间轴与指标（销售额 / 出货量 / 用户数 / 产值），右轴改增速或渗透率。</div>
+    </article>
+
+    <!-- 02 -->
+    <article class="card">
+      <div class="card-hd">
+        <h2>02 · 市场结构演变</h2>
+        <p>100% 堆叠柱状图 ｜ 表达各细分市场占比的此消彼长</p>
+      </div>
+      <div class="chart-wrap"><canvas id="c2"></canvas></div>
+      <div class="card-ft">复用：替换为产品结构、区域结构、客户结构、收入构成，统一为百分比便于跨行业比较。</div>
+    </article>
+
+    <!-- 03 -->
+    <article class="card">
+      <div class="card-hd">
+        <h2>03 · 竞争格局气泡图</h2>
+        <p>气泡图 ｜ X 轴份额、Y 轴增速、气泡大小代表营收</p>
+      </div>
+      <div class="chart-wrap"><canvas id="c3"></canvas></div>
+      <div class="card-ft">复用：三个维度任选（份额 / 增速 / 营收 / 门店数 / 专利数），一眼看出「谁大谁快」。</div>
+    </article>
+
+    <!-- 05 -->
+    <article class="card">
+      <div class="card-hd">
+        <h2>05 · 企业能力雷达图</h2>
+        <p>雷达图 ｜ 5–8 个维度的综合能力对比</p>
+      </div>
+      <div class="chart-wrap"><canvas id="c5"></canvas></div>
+      <div class="card-ft">复用：维度控制在 5–8 个，评分统一 0–100；适合对手对比、自评、供应商评估。</div>
+    </article>
+
+    <!-- 06 -->
+    <article class="card">
+      <div class="card-hd">
+        <h2>06 · 转化漏斗</h2>
+        <p>漏斗图 ｜ 层级逐级流失，定位最大瓶颈</p>
+      </div>
+      <div class="funnel" id="funnel"></div>
+      <div class="card-ft">复用：可换成 TAM → SAM → SOM 市场规模测算漏斗，或 AARRR 用户增长漏斗。</div>
+    </article>
+
+    <!-- 07 -->
+    <article class="card">
+      <div class="card-hd">
+        <h2>07 · 增长归因瀑布图</h2>
+        <p>瀑布图 ｜ 把「从 A 到 B」的变化拆到每个驱动因素</p>
+      </div>
+      <div class="chart-wrap"><canvas id="c7"></canvas></div>
+      <div class="card-ft">复用：收入拆解、成本变动、用户增减、利润率归因，结构完全一致。</div>
+    </article>
+
+    <!-- 09 -->
+    <article class="card">
+      <div class="card-hd">
+        <h2>09 · 区域市场分布</h2>
+        <p>横向条形图 ｜ 区域 / 渠道 / 客群的规模排名</p>
+      </div>
+      <div class="chart-wrap"><canvas id="c9"></canvas></div>
+      <div class="card-ft">复用：Top N 排序展示，类别建议 ≤10 个；有地理数据时可升级为地图。</div>
+    </article>
+
+    <!-- 10 -->
+    <article class="card">
+      <div class="card-hd">
+        <h2>10 · 市场规模预测</h2>
+        <p>折线 + 预测区间 ｜ 历史实际 + 未来中性预测及上下限</p>
+      </div>
+      <div class="chart-wrap"><canvas id="c10"></canvas></div>
+      <div class="card-ft">复用：历史实线 + 预测虚线 + 乐观/悲观区间，是行业报告「趋势展望」章节的标准配置。</div>
+    </article>
+
+  </div>
+</div>
+
+<script>
+/* ============ 全局样式 ============ */
+const C = ['#2563eb','#0ea5e9','#14b8a6','#f59e0b','#ef4444','#8b5cf6','#64748b'];
+Chart.defaults.font.family = "'PingFang SC','Microsoft YaHei',system-ui,sans-serif";
+Chart.defaults.font.size = 12;
+Chart.defaults.color = '#64748b';
+Chart.defaults.plugins.legend.labels.usePointStyle = true;
+Chart.defaults.plugins.legend.labels.boxWidth = 8;
+Chart.defaults.plugins.legend.labels.padding = 16;
+Chart.defaults.plugins.tooltip.backgroundColor = 'rgba(15,23,42,.92)';
+Chart.defaults.plugins.tooltip.padding = 10;
+Chart.defaults.plugins.tooltip.cornerRadius = 8;
+Chart.defaults.plugins.tooltip.titleFont = { size: 12.5, weight: '600' };
+Chart.defaults.plugins.tooltip.bodyFont = { size: 12 };
+
+const gridX = { grid:{ display:false } };
+const gridY = { grid:{ color:'#eef2f7', drawBorder:false } };
+
+/* ============ 01 市场规模与增速 ============ */
+new Chart(document.getElementById('c1'), {
+  data: {
+    labels: ['2021','2022','2023','2024','2025E','2026E','2027E'],
+    datasets: [
+      { type:'bar', label:'市场规模（亿元）',
+        data:[120,145,178,210,252,296,350],
+        backgroundColor:'rgba(37,99,235,.85)', hoverBackgroundColor:'#1d4ed8',
+        borderRadius:5, yAxisID:'y', order:2 },
+      { type:'line', label:'同比增速（%）',
+        data:[18.5,20.8,22.8,18.0,20.0,17.5,18.2],
+        borderColor:'#f59e0b', backgroundColor:'#f59e0b',
+        borderWidth:2.5, pointRadius:4, pointHoverRadius:6,
+        tension:0.35, yAxisID:'y1', order:1 }
+    ]
+  },
+  options: {
+    responsive:true, maintainAspectRatio:false,
+    interaction:{ mode:'index', intersect:false },
+    plugins:{
+      legend:{ position:'bottom' },
+      tooltip:{ callbacks:{ label:(c)=> c.dataset.type==='line'
+        ? ` 增速 ${c.raw}%` : ` 规模 ${c.raw} 亿元` } }
+    },
+    scales:{
+      x: gridX,
+      y:{ position:'left', beginAtZero:true, title:{ display:true, text:'亿元' }, ...gridY },
+      y1:{ position:'right', beginAtZero:true, max:30, title:{ display:true, text:'%' },
+           grid:{ display:false }, ticks:{ callback:v=>v+'%' } }
+    }
+  }
+});
+
+/* ============ 02 市场结构演变 ============ */
+new Chart(document.getElementById('c2'), {
+  type:'bar',
+  data:{
+    labels:['2021','2022','2023','2024','2025E'],
+    datasets:[
+      { label:'细分市场 A', data:[38,35,32,30,28], backgroundColor:'#2563eb', borderRadius:3 },
+      { label:'细分市场 B', data:[27,28,29,30,30], backgroundColor:'#0ea5e9', borderRadius:3 },
+      { label:'细分市场 C', data:[22,23,24,25,26], backgroundColor:'#14b8a6', borderRadius:3 },
+      { label:'其他',       data:[13,14,15,15,16], backgroundColor:'#cbd5e1', borderRadius:3 }
+    ]
+  },
+  options:{
+    responsive:true, maintainAspectRatio:false,
+    interaction:{ mode:'index', intersect:false },
+    plugins:{
+      legend:{ position:'bottom' },
+      tooltip:{ callbacks:{ label:(c)=> ` ${c.dataset.label} ${c.raw}%` } }
+    },
+    scales:{
+      x:{ stacked:true, ...gridX },
+      y:{ stacked:true, min:0, max:100, ticks:{ callback:v=>v+'%' }, ...gridY }
+    }
+  }
+});
+
+/* ============ 03 竞争格局气泡图 ============ */
+new Chart(document.getElementById('c3'), {
+  type:'bubble',
+  data:{
+    datasets:[{
+      label:'主要玩家',
+      data:[
+        { x:32, y:12, r:24, name:'企业 A', rev:860 },
+        { x:22, y:18, r:18, name:'企业 B', rev:480 },
+        { x:15, y:9,  r:13, name:'企业 C', rev:260 },
+        { x:10, y:26, r:10, name:'企业 D', rev:150 },
+        { x:7,  y:15, r:8,  name:'企业 E', rev:95  },
+        { x:5,  y:6,  r:7,  name:'其他',   rev:60  }
+      ],
+      backgroundColor:['rgba(37,99,235,.72)','rgba(14,165,233,.72)','rgba(20,184,166,.72)',
+                       'rgba(245,158,11,.75)','rgba(139,92,246,.72)','rgba(148,163,184,.7)'],
+      borderColor:'rgba(255,255,255,.9)', borderWidth:2
+    }]
+  },
+  options:{
+    responsive:true, maintainAspectRatio:false,
+    plugins:{
+      legend:{ display:false },
+      tooltip:{ callbacks:{ label:(c)=>{
+        const d = c.raw;
+        return [`${d.name}`, `市场份额 ${d.x}%`, `增速 ${d.y}%`, `营收 ${d.rev} 亿元`];
+      }}}
+    },
+    scales:{
+      x:{ beginAtZero:true, title:{ display:true, text:'市场份额（%）' }, ...gridY },
+      y:{ beginAtZero:true, title:{ display:true, text:'增速（%）' }, ...gridY }
+    }
+  }
+});
+
+/* ============ 05 能力雷达图 ============ */
+new Chart(document.getElementById('c5'), {
+  type:'radar',
+  data:{
+    labels:['产品力','渠道力','品牌力','技术研发','服务能力','成本控制'],
+    datasets:[
+      { label:'本企业', data:[85,72,68,90,78,60],
+        borderColor:'#2563eb', backgroundColor:'rgba(37,99,235,.16)',
+        borderWidth:2, pointRadius:3, pointBackgroundColor:'#2563eb' },
+      { label:'头部竞品', data:[78,88,92,75,70,82],
+        borderColor:'#f59e0b', backgroundColor:'rgba(245,158,11,.14)',
+        borderWidth:2, pointRadius:3, pointBackgroundColor:'#f59e0b' },
+      { label:'行业均值', data:[62,60,58,55,58,65],
+        borderColor:'#cbd5e1', backgroundColor:'rgba(203,213,225,.10)',
+        borderWidth:1.5, borderDash:[5,4], pointRadius:0 }
+    ]
+  },
+  options:{
+    responsive:true, maintainAspectRatio:false,
+    plugins:{ legend:{ position:'bottom' } },
+    scales:{
+      r:{
+        min:0, max:100,
+        angleLines:{ color:'#eef2f7' },
+        grid:{ color:'#eef2f7' },
+        pointLabels:{ font:{ size:11.5 }, color:'#475569' },
+        ticks:{ display:false, stepSize:25 }
+      }
+    }
+  }
+});
+
+/* ============ 06 转化漏斗 ============ */
+(function(){
+  const steps = [
+    { name:'曝光触达', val:100,  display:'100 万' },
+    { name:'点击进入', val:42,   display:'42 万'  },
+    { name:'留资咨询', val:13.5, display:'13.5 万'},
+    { name:'试用体验', val:4.2,  display:'4.2 万' },
+    { name:'付费转化', val:1.2,  display:'1.2 万' }
+  ];
+  const max = steps[0].val;
+  const wrap = document.getElementById('funnel');
+  steps.forEach((s, i) => {
+    const pct = 22 + Math.sqrt(s.val / max) * 78;
+    const row = document.createElement('div');
+    row.className = 'funnel-row';
+    const bar = document.createElement('div');
+    bar.className = 'funnel-bar';
+    bar.style.width = pct + '%';
+    bar.style.background = `linear-gradient(135deg, ${C[i]}, ${C[i]}cc)`;
+    bar.textContent = `${s.name}　${s.display}`;
+    row.appendChild(bar);
+    wrap.appendChild(row);
+  });
+})();
+
+/* ============ 07 增长归因瀑布图 ============ */
+(function(){
+  const labels = ['2024 规模','新客户','老客户增购','提价','客户流失','2025 规模'];
+  const base   = [0, 210, 252, 287, 279, 0];
+  const values = [210, 42, 35, 18, 26, 279];
+  const colors = ['#334155','#14b8a6','#14b8a6','#14b8a6','#ef4444','#2563eb'];
+
+  new Chart(document.getElementById('c7'), {
+    type:'bar',
+    data:{
+      labels,
+      datasets:[
+        { label:'base', data:base, backgroundColor:'transparent',
+          hoverBackgroundColor:'transparent', stack:'s', borderSkipped:false },
+        { label:'变化', data:values, backgroundColor:colors,
+          borderRadius:4, stack:'s', borderSkipped:false }
+      ]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{
+        legend:{ display:false },
+        tooltip:{
+          filter:(item)=> item.datasetIndex === 1,
+          callbacks:{
+            title:(items)=> labels[items[0].dataIndex],
+            label:(c)=>{
+              const i = c.dataIndex;
+              if (i === 0 || i === 5) return ` 规模 ${c.raw} 亿元`;
+              return i === 4 ? ` 减少 ${c.raw} 亿元` : ` 增加 ${c.raw} 亿元`;
+            }
+          }
+        }
+      },
+      scales:{
+        x:{ stacked:true, ...gridX },
+        y:{ stacked:true, beginAtZero:true,
+            title:{ display:true, text:'亿元' }, ...gridY }
+      }
+    }
+  });
+})();
+
+/* ============ 09 区域市场分布 ============ */
+new Chart(document.getElementById('c9'), {
+  type:'bar',
+  data:{
+    labels:['华东','华南','华北','华中','西南','西北','东北'],
+    datasets:[{
+      label:'市场规模（亿元）',
+      data:[286,218,175,142,108,62,48],
+      backgroundColor:['#2563eb','#2563eb','#3b82f6','#60a5fa','#93c5fd','#bfdbfe','#dbeafe'],
+      borderRadius:5, barThickness:20
+    }]
+  },
+  options:{
+    indexAxis:'y',
+    responsive:true, maintainAspectRatio:false,
+    plugins:{
+      legend:{ display:false },
+      tooltip:{ callbacks:{ label:(c)=> ` ${c.raw} 亿元` } }
+    },
+    scales:{
+      x:{ beginAtZero:true, title:{ display:true, text:'亿元' }, ...gridY },
+      y:{ ...gridX, ticks:{ font:{ size:12 } } }
+    }
+  }
+});
+
+/* ============ 10 市场规模预测 ============ */
+new Chart(document.getElementById('c10'), {
+  type:'line',
+  data:{
+    labels:['2021','2022','2023','2024','2025','2026E','2027E','2028E'],
+    datasets:[
+      { label:'实际规模', data:[120,145,178,210,252,null,null,null],
+        borderColor:'#2563eb', backgroundColor:'rgba(37,99,235,.10)',
+        borderWidth:2.5, pointRadius:4, pointBackgroundColor:'#2563eb',
+        tension:0.35, fill:true },
+      { label:'中性预测', data:[null,null,null,null,252,296,350,412],
+        borderColor:'#2563eb', borderDash:[6,4], borderWidth:2.5,
+        pointRadius:4, pointBackgroundColor:'#fff', pointBorderWidth:2,
+        tension:0.35 },
+      { label:'乐观', data:[null,null,null,null,252,330,410,505],
+        borderColor:'transparent', backgroundColor:'rgba(37,99,235,.13)',
+        borderWidth:0, pointRadius:0, pointHoverRadius:0,
+        tension:0.35, fill:'+1' },
+      { label:'悲观', data:[null,null,null,null,252,268,300,340],
+        borderColor:'transparent', backgroundColor:'transparent',
+        borderWidth:0, pointRadius:0, pointHoverRadius:0,
+        tension:0.35, fill:false }
+    ]
+  },
+  options:{
+    responsive:true, maintainAspectRatio:false,
+    interaction:{ mode:'index', intersect:false },
+    plugins:{
+      legend:{ position:'bottom', labels:{ filter:(item)=> item.text !== '悲观' } },
+      tooltip:{
+        filter:(item)=> item.datasetIndex < 2,
+        callbacks:{ label:(c)=> ` ${c.dataset.label} ${c.raw} 亿元` }
+      }
+    },
+    scales:{
+      x: gridX,
+      y:{ beginAtZero:true, title:{ display:true, text:'亿元' }, ...gridY }
+    }
+  }
+});
+</script>
+</body>
+</html>
