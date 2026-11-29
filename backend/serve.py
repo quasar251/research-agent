@@ -1,42 +1,22 @@
-"""启动入口：有 API key 用真实 LLM，无 key 用离线 MockLLM（前端联调不依赖真实模型）。
+"""启动入口：uvicorn 启动适配层，端口 8000。
 
-运行：uv run python backend/serve.py
+启动命令：
+  python backend/serve.py
+
+无 API key 时 Researcher 会报错；阶段 1（大纲）不消耗 API 可正常运行，
+阶段 2（完整研究）需要 OPENAI_API_KEY / TAVILY_API_KEY。
 """
-from __future__ import annotations
-
+import os
 import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+# 把 backend/ 加入 sys.path，使 app.* 可导入
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from app.config import Settings  # noqa: E402
+import uvicorn  # noqa: E402
+
 from app.main import create_app  # noqa: E402
 
-
-def main() -> None:
-    settings = Settings.from_env()
-    if settings.llm.api_key:
-        from app.llm.client import from_settings
-
-        llm = from_settings(settings)
-        print(f"[serve] 真实 LLM：{settings.llm.model}")
-    else:
-        from app.llm.mock import OfflineMockLLM
-
-        llm = OfflineMockLLM()
-        print("[serve] 无 API key，使用离线 MockLLM（演示数据）")
-
-    app = create_app(
-        llm,
-        checkpoint_db="checkpoints.sqlite",
-        task_db="tasks.sqlite",
-        task_timeout_s=settings.task_timeout_s,
-    )
-
-    import uvicorn
-
-    uvicorn.run(app, host="127.0.0.1", port=8000)
-
+app = create_app()
 
 if __name__ == "__main__":
-    main()
+    uvicorn.run(app, host="127.0.0.1", port=8000)

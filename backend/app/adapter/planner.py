@@ -1,0 +1,156 @@
+"""规划与大纲生成：调用 LLM 生成调研规划（阶段一）与报告大纲（阶段二后）。
+
+两级 HITL 的内容来源：
+  - 调研规划：阶段一，用户审核研究方向与子任务
+  - 报告大纲：检索完成后，用户审核章节结构
+
+均以 JSON 输出，便于结构化展示与后续注入 researcher。
+"""
+import json
+from typing import Any, Optional
+
+from researcher.utils.llm import create_chat_completion
+
+PLAN_SYSTEM_PROMPT = (
+    "你是资深行业研究员，擅长把一个宽泛的调研主题拆解成清晰、可执行的研究计划。"
+)
+
+OUTLINE_SYSTEM_PROMPT = (
+    "你是资深报告架构师，擅长根据研究素材设计信息密度高、逻辑递进的章节大纲。"
+)
+
+PLAN_PROMPT = """为以下调研主题制定一份研究规划。
+
+调研主题：{query}
+{feedback_block}
+请仅输出 JSON（不要 markdown 代码块），结构如下：
+{{
+  "dims": ["研究维度1", "研究维度2"],
+  "subtasks": ["子任务1：可直接检索的具体问题", "子任务2：..."],
+  "deliverables": ["拟产出1", "拟产出2"]
+}}
+
+要求：
+- dims：3-5 个研究维度（如"市场规模与增长""竞争格局""技术趋势""风险与机会"）
+- subtasks：按主题复杂度生成 3-6 个子任务，每个必须是可以直接拿去检索的具体问题。主题聚焦单一时取 3-4 个，主题宽泛跨界时取 5-6 个，不要为凑数量拆分出重复或无检索价值的问题
+- deliverables：2-4 项本次调研能交付的内容
+- 全部使用中文"""
+
+OUTLINE_PROMPT = """基于以下研究素材，为调研报告设计章节大纲。
+
+调研主题：{query}
+{feedback_block}
+研究素材（节选）：
+{context}
+{outline_block}
+
+请仅输出 JSON（不要 markdown 代码块），结构如下：
+{{"sections": ["章节标题1", "章节标题2"]}}
+
+要求：
+- {count_hint}
+- 章节标题要是具体的研究主题，不要"引言""背景""结论"这类空泛标题
+- 章节顺序体现逻辑递进（如先规模后结构、先现状后趋势）
+- 全部使用中文"""
+
+
+def _parse_json(text: str) -> dict[str, Any]:
+    """从 LLM 输出中解析 JSON（容忍代码块包裹 / 轻微格式错误）。"""
+    if not text:
+        return {}
+    raw = text.strip()
+    # 去掉 ```json ... ``` 包裹
+    if raw.startswith("```"):
+        raw = raw.split("```")[1] if "```" in raw[3:] else raw[3:]
+        raw = raw.strip()
+        if raw.lower().startswith("json"):
+            raw = raw[4:].strip()
+    try:
+        data = json.loads(raw)
+    except Exception:
+        try:
+            import json_repair
+
+            data = json_repair.loads(raw)
+        except Exception:
+            return {}
+    return data if isinstance(data, dict) else {}
+
+
+async def _ask(prompt: str, system: str, cfg: Any) -> str:
+    """调用 LLM 获取文本回复（非流式）。"""
+    try:
+        content = await create_chat_completion(
+            model=cfg.fast_llm_model,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+            temperature=0.3,
+            llm_provider=cfg.fast_llm_provider,
+            stream=False,
+            websocket=None,
+            max_tokens=cfg.fast_token_limit,
+            llm_kwargs=cfg.llm_kwargs,
+        )
+        return content or ""
+    except Exception:
+        return ""
+
+
+def _feedback_block(feedback: str) -> str:
+    """把用户反馈转成 prompt 段落（无反馈时返回空串）。"""
+    if not feedback or not feedback.strip():
+        return ""
+    return (
+        "\n用户对上一版内容的修改意见（请据此调整）：\n"
+        f"{feedback.strip()}\n"
+    )
+
+
+async def generate_plan(query: str, cfg: Any, feedback: str = "") -> dict[str, Any]:
+    """生成调研规划。
+
+    Returns:
+        {"dims": [...], "subtasks": [...], "deliverables": [...]}
+        LLM 失败时返回空 dict（调用方回退到默认维度）。
+    """
+    content = await _ask(
+        PLAN_PROMPT.format(query=query, feedback_block=_feedback_block(feedback)),
+        PLAN_SYSTEM_PROMPT,
+        cfg,
+    )
+    data = _parse_json(content)
+
+    dims = [str(d).strip() for d in (data.get("dims") or []) if str(d).strip()]
+    subtasks = [str(s).strip() for s in (data.get("subtasks") or []) if str(s).strip()]
+    deliverables = [str(d).strip() for d in (data.get("deliverables") or []) if str(d).strip()]
+
+    return {"dims": dims, "subtasks": subtasks, "deliverables": deliverables}
+
+
+async def generate_outline(
+    query: str, context: Any, cfg: Any, feedback: str = "", depth: str = "deep"
+) -> list[str]:
+    """根据研究素材生成报告大纲（章节标题列表）。
+
+    章节骨架来自单一真源 researcher/report_spec.py。
+    """
+    from researcher.report_spec import chapters_for_depth, outline_prompt_block
+
+    ctx = context if isinstance(context, str) else "\n".join(str(c) for c in (context or []))
+    spec_count = len(chapters_for_depth(depth))
+    content = await _ask(
+        OUTLINE_PROMPT.format(
+            query=query,
+            context=ctx[:8000],
+            feedback_block=_feedback_block(feedback),
+            outline_block=outline_prompt_block(depth=depth),
+            count_hint=f"参考下列 {spec_count} 个规范章节设计大纲，实际章节数按研究素材丰富度弹性决定：素材充分可拆分细化为更多章节，素材单薄可合并相邻章节，但执行摘要、核心结论、信息来源等必需章节不得缺失",
+        ),
+        OUTLINE_SYSTEM_PROMPT,
+        cfg,
+    )
+    data = _parse_json(content)
+    sections = [str(s).strip() for s in (data.get("sections") or []) if str(s).strip()]
+    return sections

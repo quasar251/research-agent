@@ -1,4 +1,4 @@
-import { reports, type Report, type ReportDepth } from './mock';
+import { reports, seedConversations, type Report, type ReportDepth } from './mock';
 import { fmtTime, usageFor } from './common';
 
 /* ================================================================
@@ -10,7 +10,7 @@ import { fmtTime, usageFor } from './common';
 
 export type ChatMessage =
   | { type: 'user'; text: string }
-  | { type: 'research'; reportId: string; depth: ReportDepth; stage?: number; hitlDone?: boolean }
+  | { type: 'research'; reportId: string; depth: ReportDepth; stage?: number; hitlDone?: boolean; real?: boolean }
   | { type: 'follow-user'; text: string }
   | { type: 'follow-agent'; label: string; bullets: string[]; time: string; model?: string };
 
@@ -72,6 +72,7 @@ function normalizeMessage(raw: unknown): ChatMessage | null {
     depth?: ReportDepth;
     stage?: number;
     hitlDone?: boolean;
+    real?: boolean;
     label?: string;
     bullets?: string[];
     time?: string;
@@ -79,7 +80,7 @@ function normalizeMessage(raw: unknown): ChatMessage | null {
   };
   if (m.type === 'user' && typeof m.text === 'string') return { type: 'user', text: m.text };
   if ((m.type === 'research' || m.type === 'report') && m.reportId) {
-    return { type: 'research', reportId: m.reportId, depth: m.depth ?? 'deep', stage: m.stage, hitlDone: m.hitlDone };
+    return { type: 'research', reportId: m.reportId, depth: m.depth ?? 'deep', stage: m.stage, hitlDone: m.hitlDone, real: m.real };
   }
   if (m.type === 'follow-user' && typeof m.text === 'string') return { type: 'follow-user', text: m.text };
   if (m.type === 'follow-agent' && Array.isArray(m.bullets)) {
@@ -116,12 +117,7 @@ export function loadConvs(): boolean {
 }
 
 export function seedConvs(): void {
-  const seeds: { reportId: string; time: string; depth: ReportDepth }[] = [
-    { reportId: 'ai-agent', time: '今天 14:20', depth: 'deep' },
-    { reportId: 'humanoid', time: '昨天 09:41', depth: 'deep' },
-    { reportId: 'perovskite', time: '11-04 16:05', depth: 'simple' },
-  ];
-  conversations = seeds.map((s) => {
+  conversations = seedConversations.map((s) => {
     const r = reports[s.reportId];
     return {
       id: `c${++convSeq}`,

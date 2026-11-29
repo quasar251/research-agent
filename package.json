@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:log": "vite > log/frontend.out.log 2> log/frontend.err.log",
     "build": "tsc && vite build",
     "preview": "vite preview"
   },

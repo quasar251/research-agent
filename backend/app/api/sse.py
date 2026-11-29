@@ -1,57 +1,371 @@
-"""接口层：SSE 流式推送调研进度（api.md §3.3）。
+"""SSE 端点：研究流程的流式推送（两级 HITL 状态机）。
 
-即开即跑：用 runtime.run + on_node 回调把阶段推进事件实时推给前端，
-跑完后结果落 TaskStore，前端再 GET /research/{run_id} 取报告。
+阶段推进（run.stage）：
+  plan     → LLM 生成调研规划          → approval("plan")    → 下一步 research
+  research → 按审核子任务检索 + 生成大纲 → approval("outline") → 下一步 report
+  outline  → 仅重新生成大纲（retry）     → approval("outline") → 下一步 report
+  report   → 按审核大纲撰写完整报告      → done
+
+SSE 订阅：
+  GET /research/{run_id}/events?intent=&depth=&model=   首次：执行 plan
+  GET /research/{run_id}/events?resume=true            续跑：执行 run.stage 指向的阶段
+
+worker 与 SSE 解耦：SSE 断开不中断研究，跑完写 store；重新订阅可恢复观察。
+
+契约对齐 frontend/realApi.ts 的 RealEvent：
+  {type:"stage", stage, data?} | {type:"approval", hint?, data?} | {type:"done"}
+  | {type:"error", message?} | {type:"progress", data}
 """
-from __future__ import annotations
-
 import asyncio
-import json
+import time
+from typing import Optional
 
-from fastapi import APIRouter, Request
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter
+from starlette.responses import StreamingResponse
+
+from ..store.runs import get_store
+from ..adapter.researcher import (
+    CONTEXT_DIR,
+    load_context,
+    run_stage_outline,
+    run_stage_plan,
+    run_stage_report,
+    run_stage_research,
+)
+from ..adapter.event_emitter import (
+    approval_event,
+    done_event,
+    error_event,
+    progress_event,
+    stage_event,
+)
+from ..adapter.stage_splitter import build_outline_stage_data, build_plan_stage_data
 
 router = APIRouter()
 
+_SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "Connection": "keep-alive",
+    "X-Accel-Buffering": "no",
+}
+
+# 内部阶段 → 前端展示阶段（恢复订阅首帧要落在保存阶段，不能固定发 collect）
+_STAGE_TO_DISPLAY = {
+    "plan": "align",
+    "research": "collect",
+    "outline": "synthesize",
+    "report": "synthesize",
+    "done": "synthesize",
+}
+
+# 正在运行的 worker：run_id -> 事件队列
+_runners: dict[str, asyncio.Queue] = {}
+
+
+def _merge_stage_seconds(run: dict, new: Optional[dict] = None) -> dict:
+    """合并阶段耗时：保留已有的 align（规划），叠加新阶段。"""
+    merged = dict(run.get("stage_seconds") or {})
+    merged.update(new or {})
+    return merged
+
 
 @router.get("/research/{run_id}/events")
-async def stream_research(run_id: str, intent: str, request: Request, depth: str = "simple"):
-    """SSE 流式推送：每个阶段推进推送一次 node 事件，结束推 [DONE]。"""
-    runtime = request.app.state.runtime
-    store = request.app.state.task_store
+async def research_events(
+    run_id: str,
+    intent: str = "",
+    depth: str = "deep",
+    model: str = "flash",
+    resume: bool = False,
+):
+    store = get_store()
+    if resume:
+        return await _resume_stream(run_id, store)
+    return await _phase1_stream(run_id, intent, depth, model, store)
 
-    async def event_stream():
-        loop = asyncio.get_running_loop()
-        q: asyncio.Queue = asyncio.Queue()
 
-        def on_node(node: str) -> None:
-            # 回调在线程池线程，用 call_soon_threadsafe 转回事件循环
-            loop.call_soon_threadsafe(q.put_nowait, {"node": node})
+async def _phase1_stream(run_id: str, intent: str, depth: str, model: str, store):
+    """首次订阅：执行阶段 1（LLM 生成调研规划）→ approval("plan")。"""
+    if not store.get(run_id):
+        store.create(run_id, intent, depth, model)
+    store.update(run_id, stage="plan", status="running", note="会话启动，开始生成调研规划")
 
-        store.create(run_id, intent)
-        store.update(run_id, "running")
+    q: asyncio.Queue = asyncio.Queue()
+    _runners[run_id] = q
+    asyncio.create_task(_run_worker(run_id, store, q))
 
-        def run_sync() -> None:
-            try:
-                result = runtime.run(run_id, "demo", intent, depth, None, on_node)
-            except Exception:  # noqa: BLE001 - 失败态
-                result = {"__error__": True}
-            loop.call_soon_threadsafe(q.put_nowait, {"__done__": result})
+    return StreamingResponse(_live_gen(q), media_type="text/event-stream", headers=_SSE_HEADERS)
 
-        asyncio.create_task(asyncio.to_thread(run_sync))
 
+async def _resume_stream(run_id: str, store):
+    """续跑订阅：按 run.stage 推进；已有结果直接返回结果事件。"""
+    run = store.get(run_id)
+    if not run:
+        async def gen_missing():
+            yield error_event("run not found")
+
+        return StreamingResponse(gen_missing(), media_type="text/event-stream", headers=_SSE_HEADERS)
+
+    status = run.get("status")
+
+    # 已有结果：直接返回，不重复研究
+    if status == "completed":
+        async def gen_done():
+            yield done_event()
+
+        return StreamingResponse(gen_done(), media_type="text/event-stream", headers=_SSE_HEADERS)
+
+    if status == "failed":
+        async def gen_failed():
+            yield error_event(run.get("error") or "研究失败")
+
+        return StreamingResponse(gen_failed(), media_type="text/event-stream", headers=_SSE_HEADERS)
+
+    # worker 已在跑：轮询 store 状态（不重复启动 worker）
+    if run_id in _runners:
+        async def gen_watch():
+            watching = store.get(run_id) or run
+            yield stage_event(_STAGE_TO_DISPLAY.get(watching.get("stage") or "", "collect"))
+            while True:
+                r = store.get(run_id) or {}
+                st = r.get("status")
+                if st == "completed":
+                    yield done_event()
+                    return
+                if st == "failed":
+                    yield error_event(r.get("error") or "研究失败")
+                    return
+                if st == "waiting_approval":
+                    yield approval_event(r.get("awaiting") or "plan", r.get("stage_data"), r.get("stage_seconds"))
+                    return
+                await asyncio.sleep(2)
+
+        return StreamingResponse(gen_watch(), media_type="text/event-stream", headers=_SSE_HEADERS)
+
+    # 审批门控：worker 已退出但状态停在审批点 → 只重放审批事件，不跳过用户确认
+    if status == "waiting_approval":
+        async def gen_approval():
+            r = store.get(run_id) or run
+            yield approval_event(
+                r.get("awaiting") or "plan", r.get("stage_data"), r.get("stage_seconds")
+            )
+
+        return StreamingResponse(gen_approval(), media_type="text/event-stream", headers=_SSE_HEADERS)
+
+    # 启动新 worker 执行 run.stage 指向的阶段（后端重启后也能从持久化状态续跑）
+    store.update(run_id, status="running", note="从持久化状态断点续跑")
+    q: asyncio.Queue = asyncio.Queue()
+    _runners[run_id] = q
+    asyncio.create_task(_run_worker(run_id, store, q))
+
+    return StreamingResponse(_live_gen(q), media_type="text/event-stream", headers=_SSE_HEADERS)
+
+
+async def _live_gen(q: asyncio.Queue):
+    """消费 worker 事件队列（SSE 断开不取消 worker）。"""
+    while True:
+        item = await q.get()
+        if item is None:
+            break
+        yield item
+
+
+async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
+    """后台 worker：按 run.stage 执行阶段，遇审核点暂停等待用户确认。"""
+    started = time.monotonic()
+
+    async def on_progress(stage: str) -> None:
+        # 每次阶段回调都实时落盘，SSE 断开也能从状态恢复进度
+        store.record_progress(run_id, stage, f"运行中进入：{stage}")
+        await q.put(stage_event(stage))
+
+    async def emit_progress(detail: dict) -> None:
+        # 检索中实时里程碑（子任务开始/完成）：直接推 SSE；
+        # 子任务完成态同时落盘到 run.collect_done，刷新/重开会话时恢复任务清单打勾
+        await q.put(progress_event(detail))
+        if detail.get("kind") == "subquery_done":
+            store.record_collect_done(
+                run_id, detail.get("query") or "", detail.get("summary") or ""
+            )
+            srcs = detail.get("sources") or []
+            if srcs:
+                store.record_sources(run_id, srcs)
+
+    try:
         while True:
-            item = await q.get()
-            if "__done__" in item:
-                result = item["__done__"]
-                if result.get("__error__"):
-                    store.update(run_id, "failed")
-                elif result.get("__interrupt__"):
-                    store.update(run_id, "waiting_approval")
-                else:
-                    store.update(run_id, "completed", result)
-                yield "data: [DONE]\n\n"
-                return
-            yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
+            run = store.get(run_id) or {}
+            stage = run.get("stage") or "plan"
+            query = run.get("intent", "")
+            depth = run.get("depth", "simple")
+            model = run.get("model", "flash")
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+            if stage == "plan":
+                plan = await run_stage_plan(query, model, run.get("plan_feedback") or "")
+                plan_data = build_plan_stage_data(plan)
+                plan_seconds = round(time.monotonic() - started, 1)
+                stage_seconds = dict(run.get("stage_seconds") or {})
+                stage_seconds["align"] = plan_seconds
+                store.update(
+                    run_id,
+                    stage="research",
+                    awaiting="plan",
+                    status="waiting_approval",
+                    stage_data=plan_data,
+                    plan=plan,
+                    stage_seconds=stage_seconds,
+                    elapsed_seconds=round(
+                        (run.get("elapsed_seconds") or 0) + plan_seconds, 1
+                    ),
+                    note="调研规划生成完成，等待用户确认",
+                )
+                store.register_artifact(
+                    run_id,
+                    "plan",
+                    "plan",
+                    "plan",
+                    "plan",
+                    dims=len(plan_data.get("dims") or []),
+                    subtasks=len(plan_data.get("subtasks") or []),
+                )
+                await q.put(stage_event("align"))
+                await q.put(approval_event("plan", plan_data, stage_seconds))
+                return
+
+            if stage == "research":
+                subtasks = (run.get("plan") or {}).get("subtasks") or []
+                result = await run_stage_research(
+                    query, model, depth, subtasks, on_progress, run_id,
+                    emit_progress=emit_progress,
+                )
+
+                # 检索完成 → 生成报告大纲 → 等待审核（两级 HITL 对所有 depth 统一生效）
+                # deep 模式检索阶段也可用 multi_agents 产出 context/sources，大纲审核后再撰写
+                outline = await run_stage_outline(
+                    query,
+                    result.get("context", ""),
+                    model,
+                    run.get("outline_feedback") or "",
+                    depth,
+                )
+                outline_data = build_outline_stage_data(outline)
+                stage_seconds = _merge_stage_seconds(run, result.get("stage_seconds"))
+                store.update(
+                    run_id,
+                    stage="report",
+                    awaiting="outline",
+                    status="waiting_approval",
+                    stage_data=outline_data,
+                    outline=outline,
+                    sources=result.get("sources"),
+                    costs=result.get("costs", 0.0),
+                    stage_seconds=stage_seconds,
+                    elapsed_seconds=round(
+                        (run.get("elapsed_seconds") or 0) + (time.monotonic() - started), 1
+                    ),
+                    note="检索与大纲生成完成，等待用户确认",
+                )
+                store.register_artifact(
+                    run_id, "context", "context", "research",
+                    f"{CONTEXT_DIR}/{run_id}.md",
+                    chars=len(result.get("context") or ""),
+                )
+                store.register_artifact(
+                    run_id, "sources", "sources", "research", "sources",
+                    count=len(result.get("sources") or []),
+                )
+                store.register_artifact(
+                    run_id, "outline", "outline", "outline", "outline",
+                    sections=len(outline or []),
+                )
+                await q.put(approval_event("outline", outline_data, stage_seconds))
+                return
+
+            if stage == "outline":
+                # retry：仅重新生成大纲（复用已有 context，不重复检索）
+                context = load_context(run_id)
+                outline = await run_stage_outline(
+                    query, context, model, run.get("outline_feedback") or "", depth
+                )
+                outline_data = build_outline_stage_data(outline)
+                store.update(
+                    run_id,
+                    stage="report",
+                    awaiting="outline",
+                    status="waiting_approval",
+                    stage_data=outline_data,
+                    outline=outline,
+                    elapsed_seconds=round(
+                        (run.get("elapsed_seconds") or 0) + (time.monotonic() - started), 1
+                    ),
+                    note="大纲按反馈重新生成，等待用户确认",
+                )
+                store.register_artifact(
+                    run_id, "outline", "outline", "outline", "outline",
+                    sections=len(outline or []),
+                )
+                await q.put(approval_event("outline", outline_data, run.get("stage_seconds")))
+                return
+
+            if stage == "report":
+                # 报告阶段一进入就推 synthesize：前端据此立即显示实时进度条，
+                # 而不是等 run_stage_report 写完报告后才突然出现（显示 00:00）
+                await on_progress("synthesize")
+                context = load_context(run_id)
+                report_result = await run_stage_report(
+                    query,
+                    model,
+                    depth,
+                    context=context,
+                    outline=run.get("outline"),
+                    sources=run.get("sources"),
+                    costs=run.get("costs", 0.0),
+                    stage_seconds=run.get("stage_seconds"),
+                )
+                metrics = dict(report_result["metrics"])
+                metrics["stage_seconds"] = _merge_stage_seconds(
+                    run, metrics.get("stage_seconds")
+                )
+                metrics["elapsed_seconds"] = round(
+                    (run.get("elapsed_seconds") or 0) + (time.monotonic() - started), 1
+                )
+                store.update(
+                    run_id,
+                    stage="done",
+                    status="completed",
+                    report=report_result["report"],
+                    metrics=metrics,
+                    note="报告撰写完成",
+                )
+                report_payload = report_result["report"] or {}
+                store.register_artifact(
+                    run_id, "report", "report", "report", "report",
+                    sections=len(report_payload.get("sections") or [])
+                    if isinstance(report_payload, dict) else 0,
+                )
+                store.register_artifact(
+                    run_id, "metrics", "metrics", "report", "metrics",
+                    cost=metrics.get("cost", 0.0),
+                )
+                await q.put(done_event())
+                return
+
+            # 未知阶段：直接结束
+            store.update(run_id, stage="done", status="completed", note="未知阶段，直接结束")
+            await q.put(done_event())
+            return
+
+    except asyncio.CancelledError:
+        store.update(run_id, status="failed", error="研究被取消", note="研究被取消")
+        raise
+    except Exception as e:
+        store.update(run_id, status="failed", error=str(e), note=f"研究失败：{e}")
+        try:
+            await q.put(error_event(str(e)))
+        except Exception:
+            pass
+    finally:
+        # 阶段结束（到达审核点或完成），释放注册表以便下次 resume 启动新 worker
+        _runners.pop(run_id, None)
+        try:
+            await q.put(None)  # 结束信号
+        except Exception:
+            pass

@@ -61,12 +61,16 @@ function stepperHtml(labels: string[] = STEP_LABELS): string {
   return labels.map((label, i) => {
     const line = i < labels.length - 1 ? `<div class="stepper-line" data-line="${i}"></div>` : '';
     return `
-      <div class="stepper-item" data-step="${i}"><div class="stepper-dot">${i + 1}</div><div class="stepper-label">${label}</div></div>
+      <div class="stepper-item" data-step="${i}">
+        <div class="stepper-dot">${i + 1}</div>
+        <div class="stepper-label">${label}</div>
+        <div class="stepper-status">待开始</div>
+      </div>
       ${line}`;
   }).join('');
 }
 
-function wfNode(key: 'm' | 's' | 'a' | 'c', color: string, letter: string, name: string): string {
+function wfNode(key: 'm' | 's' | 'w', color: string, letter: string, name: string): string {
   return `<div class="wf-node" data-agent="${key}">
     <div class="wf-icon" style="background-color:${color}">${letter}</div>
     <div class="wf-info"><div class="wf-name">${name}</div><div class="wf-status" data-status="${key}">待命</div></div>
@@ -90,10 +94,8 @@ export function ensureFollowDock(): HTMLElement {
           <label class="follow-model" title="选择追问模型">
             <span class="model-select-wrapper">
               <select class="model-select follow-model-select" id="followModelSelect" title="选择追问模型" aria-label="选择追问模型">
-                <option value="pro">研小报 Pro</option>
-                <option value="turbo">研小报 Turbo</option>
-                <option value="claude">Claude</option>
-                <option value="gpt">GPT-4o</option>
+                <option value="flash">deepseek-flash（快）</option>
+                <option value="pro">deepseek-v4-pro（强推理）</option>
               </select>
               <svg class="model-select-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </span>
@@ -151,8 +153,9 @@ export function followAgentHtml(
 }
 
 /** 调研主卡片骨架 HTML */
-export function cardHtml(id: string, r: Report, depth: ReportDepth, query?: string): string {
+export function cardHtml(id: string, r: Report, depth: ReportDepth, query?: string, stepLabels?: string[]): string {
   const model = MODEL_LABEL[state.model] ?? state.model;
+  const labels = stepLabels ?? (depth === 'simple' ? STEP_LABELS_SIMPLE : STEP_LABELS);
   return `
     <div class="research-card" data-card="${id}" data-reportid="${r.id}" data-depth="${depth}">
       <header class="research-header">
@@ -163,17 +166,17 @@ export function cardHtml(id: string, r: Report, depth: ReportDepth, query?: stri
         <button class="back-btn" data-act="exit-reader">${BACK_SVG}返回调研过程</button>
       </header>
       <div class="main-card">
-        <div class="stepper-container">${stepperHtml(depth === 'simple' ? STEP_LABELS_SIMPLE : STEP_LABELS)}</div>
+        <div class="stepper-container">${stepperHtml(labels)}</div>
         <div class="card-body">
           <div class="dag-sidebar">
             <div class="sidebar-title">${depth === 'simple' ? 'Agent 轻量流水线' : 'Agent 协同工作流'}</div>
             <div class="workflow-container">
               <svg class="workflow-svg"></svg>
-              ${wfNode('m', 'var(--agent-m)', 'M', 'Master 规划&写作')}
-              ${wfNode('s', 'var(--agent-s)', 'S', 'Scout 检索')}
-              ${wfNode('a', 'var(--agent-a)', 'A', 'Analyst 分析')}
-              ${wfNode('c', 'var(--agent-c)', 'C', 'Critic 审查')}
+              ${wfNode('m', 'var(--agent-m)', 'R', '规划 Planning')}
+              ${wfNode('s', 'var(--agent-s)', 'S', '检索 Retrieval')}
+              ${wfNode('w', 'var(--agent-c)', 'W', '撰写 Writing')}
             </div>
+            <div class="sidebar-hint">规划 → 检索 → 撰写 串联执行；左侧回环箭头表示「打回重写」链路。</div>
           </div>
           <div class="main-content">
             <div class="collab-status-banner"><div class="dag-dot"></div><span class="banner-text">准备启动...</span></div>
@@ -193,8 +196,11 @@ export function cardHtml(id: string, r: Report, depth: ReportDepth, query?: stri
             <span class="agent-time">${fmtTime(new Date())}</span>
             ${usageChip(usageFor(depth))}
             <span class="msg-cost">${esc(model)} · ${esc(r.updatedAt)}</span>
+            <span class="msg-cost" data-el="elapsed">耗时 —</span>
           </div>
-          <button class="btn btn-disabled" data-act="reader">多 Agent 拓扑协同中...</button>
+          <div class="card-footer-actions">
+            <button class="btn btn-disabled" data-act="reader">多 Agent 拓扑协同中...</button>
+          </div>
         </div>
       </div>
     </div>`;

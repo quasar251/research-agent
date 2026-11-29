@@ -1,4 +1,4 @@
-import { reports, type ReportDepth } from './mock';
+import { reports, seedTasksData, type ReportDepth } from './mock';
 import { esc } from './common';
 
 /* ================================================================
@@ -27,17 +27,18 @@ export function setTasksRefresh(fn: () => void): void {
 }
 
 export function seedTasks(): void {
-  tasks = [
-    { id: `t${++taskSeq}`, reportId: 'ai-agent', depth: 'deep', freq: '每周', time: '09:00' },
-    { id: `t${++taskSeq}`, reportId: 'perovskite', depth: 'simple', freq: '每月', time: '08:30' },
-  ];
+  tasks = seedTasksData.map((s) => ({
+    id: `t${++taskSeq}`,
+    reportId: s.reportId,
+    depth: s.depth,
+    freq: s.freq as ScheduledTask['freq'],
+    time: s.time,
+  }));
 }
 
-const ALL_REPORT_IDS = ['ai-agent', 'humanoid', 'perovskite'];
-
-/** 调研行业 <option> 列表（对比弹窗与定时任务弹窗共用） */
+/** 调研行业 <option> 列表（对比弹窗与定时任务弹窗共用，由后端 reports 动态生成） */
 export function reportOptions(selected: string): string {
-  return ALL_REPORT_IDS
+  return Object.keys(reports)
     .map((id) => `<option value="${id}" ${id === selected ? 'selected' : ''}>${esc(reports[id].topic)}</option>`)
     .join('');
 }

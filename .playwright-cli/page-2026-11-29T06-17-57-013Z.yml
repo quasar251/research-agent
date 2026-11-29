@@ -1,0 +1,148 @@
+- generic [ref=e3]:
+  - complementary [ref=e4]:
+    - generic [ref=e5]:
+      - generic "研小报" [ref=e6]
+      - generic [ref=e11]:
+        - generic [ref=e12]: 研小报
+        - generic [ref=e13]: deep research · 行业调研助手
+    - generic [ref=e14]: REAL · 真实数据
+    - button "＋ 新建调研" [ref=e15] [cursor=pointer]:
+      - generic [ref=e16]: ＋
+      - text: 新建调研
+    - generic [ref=e17]:
+      - generic [ref=e18]:
+        - generic [ref=e19]:
+          - text: 历史对话
+          - generic [ref=e20]: "4"
+          - button "清空" [ref=e21] [cursor=pointer]
+        - generic [ref=e22]:
+          - generic [ref=e23]:
+            - button "2026生物医药 失败 真实调研 · 2026-11-29 14:11:06" [ref=e24] [cursor=pointer]:
+              - generic [ref=e25]:
+                - generic [ref=e26]: 2026生物医药
+                - generic [ref=e27]: 失败
+              - generic [ref=e28]: 真实调研 · 2026-11-29 14:11:06
+            - button "✕" [ref=e30] [cursor=pointer]
+          - generic [ref=e31]:
+            - button "2026生物医药 待审批 真实调研 · 2026-11-29 14:08:07" [ref=e32] [cursor=pointer]:
+              - generic [ref=e33]:
+                - generic [ref=e34]: 2026生物医药
+                - generic [ref=e35]: 待审批
+              - generic [ref=e36]: 真实调研 · 2026-11-29 14:08:07
+            - button "✕" [ref=e38] [cursor=pointer]
+          - generic [ref=e39]:
+            - button "2026年储能行业技术路线与竞争格局 待审批 真实调研 · 2026-11-29 13:36:39" [ref=e40] [cursor=pointer]:
+              - generic [ref=e41]:
+                - generic [ref=e42]: 2026年储能行业技术路线与竞争格局
+                - generic [ref=e43]: 待审批
+              - generic [ref=e44]: 真实调研 · 2026-11-29 13:36:39
+            - button "✕" [ref=e46] [cursor=pointer]
+          - generic [ref=e47]:
+            - button "2026年储能行业技术路线与竞争格局 已完成 真实调研 · 2026-11-29 13:26:06" [ref=e48] [cursor=pointer]:
+              - generic [ref=e49]:
+                - generic [ref=e50]: 2026年储能行业技术路线与竞争格局
+                - generic [ref=e51]: 已完成
+              - generic [ref=e52]: 真实调研 · 2026-11-29 13:26:06
+            - button "✕" [ref=e54] [cursor=pointer]
+      - generic [ref=e56]:
+        - text: 定时任务
+        - button "＋" [ref=e57] [cursor=pointer]
+    - button "用户控制台" [ref=e58] [cursor=pointer]
+    - generic [ref=e62]:
+      - generic [ref=e64]: Agent 在线
+      - generic [ref=e65]: 今日 ¥0.00
+  - main [ref=e66]:
+    - generic [ref=e67]:
+      - generic [ref=e68]:
+        - button "<" [ref=e69] [cursor=pointer]
+        - generic [ref=e70]: 调研台 / 新建任务
+      - generic [ref=e71]:
+        - button "⇄ 双行业对比" [ref=e72] [cursor=pointer]
+        - button "☾" [ref=e73] [cursor=pointer]
+        - generic [ref=e74]: 真实模式 · 待命中
+    - generic [ref=e77]:
+      - generic [aria-hidden]:
+        - generic:
+          - generic: 汽车出口
+          - generic: 美妆零售
+          - generic: AI 智能体
+          - generic: 人形机器人
+          - generic: 钙钛矿光伏
+          - generic: 跨境电商
+          - generic: 汽车出口
+          - generic: 美妆零售
+          - generic: AI 智能体
+          - generic: 人形机器人
+          - generic: 钙钛矿光伏
+          - generic: 跨境电商
+        - generic:
+          - generic: 新能源汽车
+          - generic: 半导体
+          - generic: 生物医药
+          - generic: 低空经济
+          - generic: 储能
+          - generic: 具身智能
+          - generic: 新能源汽车
+          - generic: 半导体
+          - generic: 生物医药
+          - generic: 低空经济
+          - generic: 储能
+          - generic: 具身智能
+        - generic:
+          - generic: 消费电子
+          - generic: SaaS 出海
+          - generic: 工业软件
+          - generic: 氢能
+          - generic: 智能驾驶
+          - generic: 医疗器械
+          - generic: 消费电子
+          - generic: SaaS 出海
+          - generic: 工业软件
+          - generic: 氢能
+          - generic: 智能驾驶
+          - generic: 医疗器械
+        - generic:
+          - generic: 宠物经济
+          - generic: 出海品牌
+          - generic: 数字营销
+          - generic: 算力租赁
+          - generic: 光伏组件
+          - generic: 创新药
+          - generic: 宠物经济
+          - generic: 出海品牌
+          - generic: 数字营销
+          - generic: 算力租赁
+          - generic: 光伏组件
+          - generic: 创新药
+        - generic:
+          - generic: 连锁餐饮
+          - generic: 预制菜
+          - generic: 咖啡连锁
+          - generic: 银发经济
+          - generic: 合成生物
+          - generic: 卫星互联网
+          - generic: 连锁餐饮
+          - generic: 预制菜
+          - generic: 咖啡连锁
+          - generic: 银发经济
+          - generic: 合成生物
+          - generic: 卫星互联网
+      - generic [ref=e78]:
+        - generic [ref=e79]: INDUSTRY INTELLIGENCE
+        - heading [level=1] [ref=e80]:
+          - text: 想了解哪个行业？把问题交给
+          - emphasis [ref=e81]: 研小报
+          - text: 。
+        - paragraph [ref=e82]: 选「简单 / 深度」，输入主题即可生成报告，过程中可随时确认或提出修改意见。
+      - generic [ref=e83]:
+        - generic [ref=e84]:
+          - generic [ref=e85]:
+            - generic [ref=e86]:
+              - button "简单" [ref=e87] [cursor=pointer]
+              - button "深度" [ref=e88] [cursor=pointer]
+            - combobox "选择模型" [ref=e91] [cursor=pointer]:
+              - option "deepseek-flash（快）" [selected]
+              - option "deepseek-v4-pro（强推理）"
+          - textbox "输入你想调研的行业或主题…" [ref=e92]
+          - button "发送" [ref=e93] [cursor=pointer]
+        - generic [ref=e94]: 模型 · deepseek-flash（快） · 真实模式 · 对接后端 /research（LLM + Tavily 检索）· Enter 发送

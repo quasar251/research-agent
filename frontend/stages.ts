@@ -309,3 +309,48 @@ function buildSimpleStages(r: Report): StageDef[] {
 
   return [stage1, stage2, stage3];
 }
+
+/**
+ * 真实模式四阶段：对齐真实后端 LangGraph 节点（align → collect → verify → synthesize）。
+ * 报告数据在调研完成前不可用，故阶段卡片用通用文案，结果摘要由引擎动态填入。
+ * deep 模式在 align（规划）后设一次 HITL 审批闸口，与后端 interrupt 语义一致。
+ */
+export function buildRealStages(depth: ReportDepth): StageDef[] {
+  const align: StageDef = {
+    title: '阶段一 · 规划拆解',
+    cards: [
+      {
+        title: '研究 Agent 正在规划调研…',
+        logs: ['解析调研主题…', '拆解子任务与调研维度…', '匹配执行 Agent…'],
+        ms: 3500,
+      },
+    ],
+    result: '<div class="doc-text">调研计划已生成，等待确认。</div>',
+    hitl: depth === 'deep' ? '调研计划已生成，请确认是否继续？' : null,
+  };
+  const collect: StageDef = {
+    title: '阶段二 · 检索抓取',
+    cards: [
+      {
+        title: '研究 Agent 正在检索数据…',
+        logs: ['连接搜索引擎检索真实网页…', '抓取并汇总来源内容…', '去重与可信度过滤…'],
+        ms: 4500,
+      },
+    ],
+    result: '<div class="doc-text">检索完成，已获取真实来源。</div>',
+    hitl: null,
+  };
+  const synth: StageDef = {
+    title: '阶段三 · 生成报告',
+    cards: [
+      {
+        title: '研究 Agent 正在撰写报告…',
+        logs: ['整合检索内容…', '按大纲排版…', '生成引用索引…'],
+        ms: 3500,
+      },
+    ],
+    result: '<div class="doc-text">报告已生成。</div>',
+    hitl: null,
+  };
+  return [align, collect, synth];
+}

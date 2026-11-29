@@ -39,8 +39,65 @@ export interface BarItem {
   pct: number;
 }
 
-export type SectionKind = 'prose' | 'bullets' | 'chart' | 'bars' | 'swot' | 'risk';
+export type SectionKind = 'prose' | 'bullets' | 'chart' | 'bars' | 'swot' | 'risk' | 'markdown';
 export type ReportDepth = 'simple' | 'deep';
+
+export interface ChartPoint {
+  label: string;
+  value: number;
+}
+
+export interface ChartItem extends ChartPoint {
+  color?: string;
+}
+
+export interface ChartMeta {
+  title: string;
+  subtitle?: string;
+  note?: string;
+  /** 归属章节关键词：图表插入到标题匹配该词的章节末尾 */
+  section?: string;
+}
+
+export interface TrendChart extends ChartMeta {
+  type: 'trend';
+  unit: string;
+  points: ChartPoint[];
+}
+
+export interface CompareChart extends ChartMeta {
+  type: 'compare';
+  unit: string;
+  items: ChartPoint[];
+}
+
+export interface ShareChart extends ChartMeta {
+  type: 'share';
+  unit: string;
+  items: ChartItem[];
+}
+
+export interface TimelineChart extends ChartMeta {
+  type: 'timeline';
+  items: { label: string; title: string; desc?: string }[];
+}
+
+export type ReportChart = TrendChart | CompareChart | ShareChart | TimelineChart;
+
+/** 报告体检结果：必需要素是否齐备 + 推荐主题覆盖度 */
+export interface ReportStructure {
+  ok: boolean;
+  /** 必需要素（执行摘要 / 核心结论 / 参考文献） */
+  invariants?: { key: string; label: string; ok: boolean }[];
+  /** 缺失的必需要素 */
+  missing: string[];
+  /** 未覆盖的推荐主题（软提示） */
+  suggested?: string[];
+  /** 推荐主题覆盖度 0~1 */
+  coverage: number;
+  matched?: Record<string, string>;
+  depth?: ReportDepth;
+}
 
 export interface SwotItem {
   strengths: string[];
@@ -76,12 +133,16 @@ export interface Report {
   updatedAt: string;
   tags: string[];
   headline: { label: string; value: string };
+  /** 头部第二个指标：demo 为「三年 CAGR」；真实报告按实际可得数据给（CAGR / 引用来源…） */
+  metric2?: { label: string; value: string };
   cagr: string;
   summary: string;
   takeaways: Takeaway[];
   followUpHints: string[];
   citations: Citation[];
   sections: Section[];
+  charts?: ReportChart[];
+  structure?: ReportStructure;
 }
 
 export interface HistoryItem {
@@ -111,6 +172,45 @@ export const history: HistoryItem[] = [];
 export const suggestions: string[] = [];
 export const backendStages: StageDefLookup = {};
 
+/** 启动种子会话（由后端 seedConversations 注入） */
+export interface SeedConversation {
+  reportId: string;
+  depth: ReportDepth;
+  time: string;
+}
+export const seedConversations: SeedConversation[] = [];
+
+/** 启动种子定时任务（由后端 tasks 注入） */
+export interface SeedTask {
+  reportId: string;
+  depth: ReportDepth;
+  freq: string;
+  time: string;
+}
+export const seedTasksData: SeedTask[] = [];
+
+/** 模型计费表（由后端 models 注入） */
+export interface ModelUsage {
+  inT: number;
+  outT: number;
+  cost: number;
+}
+export const models: Record<string, ModelUsage> = {};
+
+/** 深度计费费率（由后端 rates 注入；下方为后端缺失时的兜底默认值） */
+export interface RateConfig {
+  deep: { inT: number; outT: number };
+  simple: { inT: number; outT: number };
+  inRate: number;
+  outRate: number;
+}
+export const rates: RateConfig = {
+  deep: { inT: 4200, outT: 11800 },
+  simple: { inT: 1800, outT: 3200 },
+  inRate: 0.00001,
+  outRate: 0.00003,
+};
+
 let dataReady = false;
 
 export function isDataReady(): boolean {
@@ -122,6 +222,10 @@ export function setBackendData(
   newSuggestions: string[],
   newStages: StageDefLookup,
   newHistory: HistoryItem[] = [],
+  newModels: Record<string, ModelUsage> = {},
+  newRates: RateConfig | null = null,
+  newSeedConversations: SeedConversation[] = [],
+  newTasks: SeedTask[] = [],
 ): void {
   Object.keys(reports).forEach((k) => delete reports[k]);
   Object.assign(reports, newReports);
@@ -129,6 +233,11 @@ export function setBackendData(
   history.splice(0, history.length, ...newHistory);
   Object.keys(backendStages).forEach((k) => delete backendStages[k]);
   Object.assign(backendStages, newStages);
+  Object.keys(models).forEach((k) => delete models[k]);
+  Object.assign(models, newModels);
+  if (newRates) Object.assign(rates, newRates);
+  seedConversations.splice(0, seedConversations.length, ...newSeedConversations);
+  seedTasksData.splice(0, seedTasksData.length, ...newTasks);
   dataReady = Object.keys(reports).length > 0;
 }
 

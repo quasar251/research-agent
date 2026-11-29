@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>研小报 · 真实调研测试台</title>
+<style>
+  :root {
+    --bg: #0f1117; --panel: #171a23; --panel2: #1e222e; --line: #2a2f3d;
+    --fg: #e6e8ee; --muted: #9aa3b2; --accent: #6ea8fe; --ok: #4ade80;
+    --warn: #fbbf24; --bad: #f87171; --chip: #232838;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+    font-family: -apple-system, "Segoe UI", "Noto Sans SC", sans-serif; line-height: 1.5; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 24px 20px 80px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px; margin-bottom: 16px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 0 0 6px; }
+  textarea, input[type=text] { width: 100%; background: var(--panel2); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 14px;
+    font-family: inherit; resize: vertical; }
+  .row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+  .row > div { flex: 1; min-width: 200px; }
+  select { width: 100%; background: var(--panel2); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 14px; }
+  button { background: var(--accent); color: #08101f; border: 0; border-radius: 8px;
+    padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.ghost { background: var(--chip); color: var(--fg); }
+  button.ok { background: var(--ok); color: #052e16; }
+  button.danger { background: var(--bad); color: #2a0606; }
+  .url { font-size: 12px; }
+  #log { background: #0b0d13; border: 1px solid var(--line); border-radius: 8px;
+    padding: 12px; height: 200px; overflow: auto; font-family: ui-monospace, Menlo, monospace;
+    font-size: 12.5px; white-space: pre-wrap; color: #c9d4e6; }
+  .ev { color: var(--muted); }
+  .ev.stage { color: var(--accent); }
+  .ev.ok { color: var(--ok); }
+  .ev.err { color: var(--bad); }
+  .ev.appr { color: var(--warn); font-weight: 600; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px;
+    background: var(--chip); color: var(--muted); margin-left: 6px; }
+  .report h2 { font-size: 18px; margin: 6px 0 10px; }
+  .report .summary { background: var(--panel2); padding: 12px; border-radius: 8px;
+    margin-bottom: 14px; }
+  .sec { border-left: 3px solid var(--accent); padding: 6px 0 6px 12px; margin: 12px 0; }
+  .sec h3 { margin: 0 0 6px; font-size: 15px; }
+  .sec ul { margin: 4px 0; padding-left: 18px; }
+  .sec p { margin: 4px 0; }
+  .tk { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 8px 0;
+    background: var(--panel2); }
+  .tk .s { font-size: 11px; padding: 1px 7px; border-radius: 999px; margin-right: 6px; }
+  .s.high { background: #14321f; color: var(--ok); }
+  .s.medium { background: #322a12; color: var(--warn); }
+  .s.low { background: #321414; color: var(--bad); }
+  .s.inferred { background: #232838; color: var(--muted); }
+  .cite { font-size: 12px; color: var(--accent); margin: 4px 0; word-break: break-all; }
+  .partial { background: #322a12; color: var(--warn); padding: 8px 10px; border-radius: 8px;
+    margin-bottom: 12px; font-size: 13px; }
+  .hidden { display: none; }
+  .follow-item { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+  .follow-item b { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>研小报 · 真实调研测试台</h1>
+  <div class="sub">对接后端 <code>/research</code> 真实 API（simple / deep，含 HITL 审批与追问）</div>
+
+  <div class="card">
+    <div class="row">
+      <div>
+        <label>后端地址（含端口，无尾斜杠）</label>
+        <input class="url" id="base" type="text" value="http://127.0.0.1:8000" />
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <label>调研意图</label>
+    <textarea id="intent" rows="3" placeholder="例如：调研 AI 智能体行业（聚焦 3 家头部公司，维度含市场规模、竞争格局、技术趋势）">调研 AI 智能体行业（聚焦 3 家头部公司，维度含市场规模、竞争格局、技术趋势）</textarea>
+    <div class="row" style="margin-top:12px;">
+      <div style="flex:0 0 180px;">
+        <label>调研深度</label>
+        <select id="depth">
+          <option value="simple">simple（简单）</option>
+          <option value="deep">deep（深度，含审批）</option>
+        </select>
+      </div>
+      <div style="flex:0 0 180px;">
+        <label>模型</label>
+        <select id="model">
+          <option value="flash">flash（deepseek-chat 快）</option>
+          <option value="pro">pro（deepseek-reasoner 强）</option>
+        </select>
+      </div>
+      <div style="flex:0 0 auto; align-self:flex-end;">
+        <button id="start">开始调研</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <label>运行状态</label>
+    <div id="runid" class="pill">空闲</div>
+    <div id="log" style="margin-top:10px;"></div>
+    <div id="approval" class="hidden" style="margin-top:12px;">
+      <div style="color:var(--warn);margin-bottom:8px;">⏸ 深度调研已停在 HITL 审批点，请选择：</div>
+      <button class="ok" id="confirm">✓ 通过（confirm）</button>
+      <button class="danger" id="retry">↻ 重做对齐（retry）</button>
+    </div>
+  </div>
+
+  <div class="card report hidden" id="reportCard">
+    <h2 id="rTopic"></h2>
+    <div id="rPartial" class="partial hidden">⚠ 本次为降级产出（partial=true）：部分结果，未完整覆盖。</div>
+    <div class="summary" id="rSummary"></div>
+    <div id="rCoverage" class="sub"></div>
+    <div id="rTakeaways"></div>
+    <div id="rSections"></div>
+    <div id="rCitations"></div>
+  </div>
+
+  <div class="card hidden" id="followCard">
+    <label>追问（基于本次报告）</label>
+    <div class="row">
+      <div>
+        <input id="q" type="text" placeholder="例如：哪家公司的技术路线最值得关注？" />
+      </div>
+      <div style="flex:0 0 auto;">
+        <button class="ghost" id="ask">追问</button>
+      </div>
+    </div>
+    <div id="followList"></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let es = null;          // EventSource
+let currentId = null;   // run_id
+
+function base() { return $('base').value.trim().replace(/\/+$/, ''); }
+function log(msg, cls) {
+  const el = $('log');
+  const line = document.createElement('div');
+  line.className = 'ev ' + (cls || '');
+  const t = new Date().toLocaleTimeString();
+  line.textContent = `[${t}] ${msg}`;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+function closeEs() { if (es) { es.close(); es = null; } }
+
+function resetUI() {
+  $('runid').textContent = '空闲';
+  $('approval').classList.add('hidden');
+  $('reportCard').classList.add('hidden');
+  $('followCard').classList.add('hidden');
+}
+
+function genRunId() {
+  if (crypto && crypto.randomUUID) return crypto.randomUUID().replace(/-/g, '').slice(0, 8);
+  return Math.random().toString(16).slice(2, 10);
+}
+
+async function startResearch() {
+  const intent = $('intent').value.trim();
+  const depth = $('depth').value;
+  const model = $('model').value;
+  if (!intent) { alert('请输入调研意图'); return; }
+  resetUI();
+  $('log').innerHTML = '';
+  $('start').disabled = true;
+  currentId = genRunId();
+  $('runid').textContent = 'run_id: ' + currentId + '  ·  ' + model;
+  log('开始调研（model=' + model + '）…', 'stage');
+  subscribeEvents(currentId, intent, depth, model);
+}
+
+function subscribeEvents(id, intent, depth, model) {
+  closeEs();
+  const q = new URLSearchParams({ intent, depth, model }).toString();
+  es = new EventSource(`${base()}/research/${id}/events?${q}`);
+  es.onmessage = (ev) => {
+    let payload;
+    try { payload = JSON.parse(ev.data); } catch { return; }
+    handleEvent(payload);
+  };
+  es.onerror = () => {
+    log('SSE 连接中断', 'err');
+    closeEs();
+    $('start').disabled = false;
+  };
+}
+
+function handleEvent(p) {
+  if (p.type === 'stage') {
+    log('阶段推进：' + p.stage, 'stage');
+  } else if (p.type === 'status') {
+    log('状态：' + p.status, 'ev');
+  } else if (p.type === 'approval') {
+    log('⏸ 需要审批（hint: ' + (p.hint || '') + '），请在下方操作', 'appr');
+    $('approval').classList.remove('hidden');
+    closeEs();
+    $('start').disabled = false;
+  } else if (p.type === 'done') {
+    log('✓ 调研完成，拉取报告…', 'ok');
+    closeEs();
+    $('start').disabled = false;
+    loadReport(currentId);
+  } else if (p.type === 'error') {
+    log('✗ 错误：' + p.message + (p.error ? ' (' + p.error + ')' : ''), 'err');
+    closeEs();
+    $('start').disabled = false;
+  } else {
+    log(JSON.stringify(p), 'ev');
+  }
+}
+
+async function sendAction(decision) {
+  if (!currentId) return;
+  $('approval').classList.add('hidden');
+  try {
+    log('提交审批：' + decision + ' …（后端将同步继续调研）', 'appr');
+    const resp = await fetch(`${base()}/research/${currentId}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: decision }),
+    });
+    if (!resp.ok) { log('审批失败：HTTP ' + resp.status, 'err'); return; }
+    const data = await resp.json();
+    log('审批完成，状态：' + data.status, 'ok');
+    // action 端点同步跑完 resume，直接拉取报告
+    await loadReport(currentId);
+  } catch (e) {
+    log('审批网络错误：' + e.message, 'err');
+  }
+}
+
+async function loadReport(id) {
+  try {
+    const resp = await fetch(`${base()}/research/${id}`);
+    const data = await resp.json();
+    if (data.status === 'completed' && data.report) renderReport(data.report);
+    else if (data.status === 'failed') log('任务失败：' + (data.error || ''), 'err');
+    else log('当前状态：' + data.status, 'ev');
+  } catch (e) { log('拉取报告错误：' + e.message, 'err'); }
+}
+
+function renderReport(r) {
+  if (!r) return;
+  $('reportCard').classList.remove('hidden');
+  $('followCard').classList.remove('hidden');
+  $('rTopic').textContent = r.topic || '（无主题）';
+  $('rSummary').textContent = r.summary || '（无摘要）';
+  $('rCoverage').textContent = '覆盖度 coverage：' + (r.coverage ?? 'N/A');
+  $('rPartial').classList.toggle('hidden', !r.partial);
+
+  // takeaways
+  const tk = $('rTakeaways'); tk.innerHTML = '<h3 style="margin:14px 0 6px;font-size:15px;">核心结论</h3>';
+  (r.takeaways || []).forEach((t) => {
+    const d = document.createElement('div'); d.className = 'tk';
+    const cls = (t.strength || '').toLowerCase();
+    d.innerHTML = `<span class="s ${cls}">${(t.strength||'').toUpperCase()}</span>${escapeHtml(t.text||'')}`;
+    tk.appendChild(d);
+  });
+
+  // sections
+  const sec = $('rSections'); sec.innerHTML = '';
+  (r.sections || []).forEach((s) => {
+    const d = document.createElement('div'); d.className = 'sec';
+    let body = '';
+    if (Array.isArray(s.bullets) && s.bullets.length) body = '<ul>' + s.bullets.map(b=>`<li>${escapeHtml(b)}</li>`).join('') + '</ul>';
+    else if (s.content) body = `<p>${escapeHtml(s.content)}</p>`;
+    d.innerHTML = `<h3>[${escapeHtml(s.kind||'')}] ${escapeHtml(s.heading||'')}</h3>${body}`;
+    sec.appendChild(d);
+  });
+
+  // citations
+  const cit = $('rCitations'); cit.innerHTML = '<h3 style="margin:14px 0 6px;font-size:15px;">引用来源</h3>';
+  (r.citations || []).forEach((c) => {
+    const d = document.createElement('div'); d.className = 'cite';
+    d.innerHTML = `· ${escapeHtml(c.title||'')} — <a href="${escapeHtml(c.url||'#')}" target="_blank" style="color:var(--accent)">${escapeHtml(c.url||'')}</a>`;
+    cit.appendChild(d);
+  });
+  if (!(r.citations || []).length) cit.innerHTML += '<div class="sub">（本次无引用来源）</div>';
+}
+
+async function followUp() {
+  if (!currentId) return;
+  const q = $('q').value.trim();
+  if (!q) return;
+  const list = $('followList');
+  const item = document.createElement('div'); item.className = 'follow-item';
+  item.innerHTML = `<b>问：</b>${escapeHtml(q)} <span class="s inferred">…思考中</span>`;
+  list.appendChild(item);
+  try {
+    const resp = await fetch(`${base()}/research/${currentId}/follow`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: q }),
+    });
+    const data = await resp.json();
+    item.innerHTML = `<b>问：</b>${escapeHtml(q)}<br><b>答：</b>${escapeHtml(data.answer || '')}`;
+  } catch (e) {
+    item.innerHTML = `<b>问：</b>${escapeHtml(q)}<br><span class="ev err">追问失败：${escapeHtml(e.message)}</span>`;
+  }
+  $('q').value = '';
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+$('start').onclick = startResearch;
+$('confirm').onclick = () => sendAction('confirm');
+$('retry').onclick = () => sendAction('retry');
+$('ask').onclick = followUp;
+$('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') followUp(); });
+</script>
+</body>
+</html>

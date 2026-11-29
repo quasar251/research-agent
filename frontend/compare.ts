@@ -10,12 +10,13 @@ import { reportOptions } from './tasks';
 
 function compareColumn(r: Report): string {
   const takes = r.takeaways.slice(0, 3).map((t) => `<li>${esc(t.text)}</li>`).join('');
+  const m2 = r.metric2 ?? { label: 'CAGR', value: r.cagr };
   return `
     <div class="compare-col">
       <div class="cmp-kicker">${esc(r.domain)}</div>
       <h3 class="cmp-title">${esc(r.topic)}</h3>
       <div class="cmp-metric"><span>${esc(r.headline.label)}</span><b>${esc(r.headline.value)}</b></div>
-      <div class="cmp-cagr">CAGR <b>${esc(r.cagr)}</b></div>
+      <div class="cmp-cagr">${esc(m2.label)} <b>${esc(m2.value)}</b></div>
       <div class="cmp-tags">${r.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
       <ol class="cmp-takeaways">${takes}</ol>
     </div>`;

@@ -1,267 +1,209 @@
-"""状态模块：台账实体 schema。
+"""会话全局状态 schema（单会话 = run_id）。
 
-本文是设计真源 `agent-core.md` §4 的落地，定义调研任务的图状态与台账实体。
+状态落在既有 data/reports.json 的单个 run 记录里，分三层：
+  兼容层  status / intent / stage / plan / report / metrics ...（前端契约不变）
+  progress 当前阶段、进度百分比、追加式阶段历史（回答「到哪个阶段了」）
+  artifacts 中间产物注册表（回答「中间产物是什么、在哪」）
 
-引用语义：所有台账实体用**全局唯一 id** 标识；跨实体引用一律用 id
-（`*_refs` 字段），不内联对象，保证状态是单一事实源、无冗余副本。
+artifacts[name].ref 约定：
+  - 普通字符串（如 "plan"）→ 同记录里的扁平字段名
+  - 以 "data/" 开头 → 磁盘文件路径
 """
-from __future__ import annotations
-
-from datetime import datetime, timezone
-from enum import Enum
-from typing import Literal
-
-from pydantic import BaseModel, Field, computed_field
-
-
-def _utcnow() -> datetime:
-    """统一的 UTC 时间戳，用于溯源字段。"""
-    return datetime.now(timezone.utc)
-
-
-# ---------------------------------------------------------------------------
-# 枚举
-# ---------------------------------------------------------------------------
-
-
-class AgentRole(str, Enum):
-    """四个 Agent 角色（见 `state.md` §1.1）。"""
-
-    LEAD = "lead"                # 规划者
-    COLLECTOR = "collector"      # 搜集
-    VERIFIER = "verifier"        # 核查
-    SYNTHESIZER = "synthesizer"  # 合成
-
-
-class StageName(str, Enum):
-    """四阶段（见 `state.md` §1.2）。"""
-
-    ALIGN = "align"
-    COLLECT = "collect"
-    VERIFY = "verify"
-    SYNTHESIZE = "synthesize"
-
-
-class CellStatus(str, Enum):
-    """研究矩阵格子状态。"""
-
-    COVERED = "covered"        # 已覆盖
-    GAP = "gap"                # 缺口
-    UNRESOLVED = "unresolved"  # 无法解决
-
-
-class TaskStatus(str, Enum):
-    """子任务执行状态。"""
-
-    PENDING = "pending"
-    RUNNING = "running"
-    COMPLETED = "completed"
-    UNRESOLVED = "unresolved"
-
-
-class EvidenceStrength(str, Enum):
-    """证据强度四档（见 `security.md` §5）。"""
-
-    SOLID = "solid"            # 实锤
-    INFERRED = "inferred"      # 推断
-    CONSENSUS = "consensus"    # 共识
-    DIVIDED = "divided"        # 分歧
-
-
-class ClaimStatus(str, Enum):
-    """结论状态。"""
-
-    DRAFT = "draft"            # 草稿
-    VERIFIED = "verified"      # 已验证
-    DISTILLED = "distilled"    # 已沉淀（转正为长期记忆）
-
-
-SourceLevel = Literal[1, 2, 3]  # 来源等级三级治理
-
-
-# ---------------------------------------------------------------------------
-# 台账实体
-# ---------------------------------------------------------------------------
-
-
-class MatrixCell(BaseModel):
-    """研究矩阵的一个格子（公司 × 维度）。"""
-
-    company: str
-    dim: str
-    status: CellStatus = CellStatus.GAP
-    evidence_refs: list[str] = Field(default_factory=list)
-    claim_refs: list[str] = Field(default_factory=list)
-    summary: str = ""
-
-
-class ResearchMatrix(BaseModel):
-    """研究矩阵：公司清单 × 维度清单 的填充进度。"""
-
-    companies: list[str] = Field(default_factory=list)
-    dims: list[str] = Field(default_factory=list)
-    cells: list[MatrixCell] = Field(default_factory=list)
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def coverage(self) -> float:
-        """覆盖度 0~1，由格子状态派生（covered 占比），驱动缺口填补。"""
-        if not self.cells:
-            return 0.0
-        covered = sum(1 for c in self.cells if c.status == CellStatus.COVERED)
-        return round(covered / len(self.cells), 4)
-
-
-class Subtask(BaseModel):
-    """子任务台账条目。"""
-
-    id: str
-    question: str
-    role: AgentRole
-    stage: StageName
-    company: str  # 绑定的矩阵格子坐标（公司）
-    dim: str      # 绑定的矩阵格子坐标（维度）
-    status: TaskStatus = TaskStatus.PENDING
-    dependencies: list[str] = Field(default_factory=list)
-    retry_count: int = 0
-    retry_limit: int = 3
-    output_ref: str | None = None  # 指向结论台账 id
-
-
-class Evidence(BaseModel):
-    """证据台账条目：已采集来源的登记。"""
-
-    id: str
-    url: str
-    fetched_at: datetime = Field(default_factory=_utcnow)
-    credibility: float = Field(ge=0.0, le=1.0)
-    source_level: SourceLevel = 2
-
-
-class Claim(BaseModel):
-    """结论台账条目（Claim）：带证据的结论。"""
-
-    id: str
-    text: str
-    strength: EvidenceStrength
-    evidence_refs: list[str] = Field(default_factory=list)
-    role: AgentRole
-    created_at: datetime = Field(default_factory=_utcnow)
-    status: ClaimStatus = ClaimStatus.DRAFT
-
-
-class HumanIntervention(BaseModel):
-    """人工干预记录：谁在哪个检查点做了什么决策。"""
-
-    checkpoint_id: str
-    operator: str
-    decision: str
-    timestamp: datetime = Field(default_factory=_utcnow)
-
-
-class Checkpoint(BaseModel):
-    """检查点：super-step 的状态快照。"""
-
-    id: str
-    snapshot: dict
-    timestamp: datetime = Field(default_factory=_utcnow)
-    predecessor_id: str | None = None
-
-
-# ---------------------------------------------------------------------------
-# 根状态
-# ---------------------------------------------------------------------------
-
-
-class RootState(BaseModel):
-    """根状态：把全部台账组织起来，含运行元数据。"""
-
-    run_id: str
-    user_id: str
-    intent: str
-    stage: StageName
-    matrix: ResearchMatrix = Field(default_factory=ResearchMatrix)
-    subtasks: list[Subtask] = Field(default_factory=list)
-    evidences: list[Evidence] = Field(default_factory=list)
-    claims: list[Claim] = Field(default_factory=list)
-    interventions: list[HumanIntervention] = Field(default_factory=list)
-    checkpoints: list[Checkpoint] = Field(default_factory=list)
-
-
-# ---------------------------------------------------------------------------
-# 结构化报告（Synthesizer 产出，对齐前端 Report 接口）
-# ---------------------------------------------------------------------------
-
-
-class ReportTakeaway(BaseModel):
-    """报告核心结论（对齐前端 Takeaway）。"""
-
-    text: str
-    strength: EvidenceStrength
-    refs: list[int] = Field(default_factory=list)  # 指向 citations 下标
-
-
-class ReportCitation(BaseModel):
-    """报告引用（对齐前端 Citation）。"""
-
-    title: str
-    source: str
-    date: str = ""
-    strength: EvidenceStrength | None = None
-
-
-class ReportSeriesPoint(BaseModel):
-    """折线图数据点（对齐前端 SeriesPoint）。"""
-
-    year: str
-    value: float
-
-
-class ReportBarItem(BaseModel):
-    """条形图条目（对齐前端 BarItem）。"""
-
-    name: str
-    pct: float
-
-
-class ReportSwot(BaseModel):
-    """SWOT 四象限（对齐前端 SwotItem）。"""
-
-    strengths: list[str] = Field(default_factory=list)
-    weaknesses: list[str] = Field(default_factory=list)
-    opportunities: list[str] = Field(default_factory=list)
-    threats: list[str] = Field(default_factory=list)
-
-
-class ReportRisk(BaseModel):
-    """风险矩阵条目（对齐前端 RiskItem）。"""
-
-    name: str
-    likelihood: int = Field(ge=1, le=5)
-    impact: int = Field(ge=1, le=5)
-
-
-class ReportSection(BaseModel):
-    """报告章节（对齐前端 Section）。kind 决定用哪组字段渲染。"""
-
-    heading: str
-    kind: str  # prose / bullets / chart / bars / swot / risk
-    paragraphs: list[str] = Field(default_factory=list)  # prose
-    bullets: list[str] = Field(default_factory=list)     # bullets
-    series: list[ReportSeriesPoint] = Field(default_factory=list)  # chart
-    unit: str = ""                                       # chart 单位
-    bars: list[ReportBarItem] = Field(default_factory=list)  # bars
-    swot: ReportSwot | None = None                       # swot
-    risks: list[ReportRisk] = Field(default_factory=list)  # risk
-
-
-class ReportModel(BaseModel):
-    """结构化报告（对齐前端 Report 接口）。"""
-
-    topic: str
-    summary: str
-    takeaways: list[ReportTakeaway] = Field(default_factory=list)
-    citations: list[ReportCitation] = Field(default_factory=list)
-    sections: list[ReportSection] = Field(default_factory=list)
-    coverage: float = 0.0
-    partial: bool = False  # 降级产出时置 True（reliability.md §2 部分结果显式标注）
+import time
+from typing import Any
+
+# 内部阶段（与 sse.py 状态机一致）；与前端展示阶段 align/collect/synthesize 解耦
+STAGE_ORDER = ["plan", "research", "outline", "report", "done"]
+STAGE_LABELS = {
+    "plan": "任务规划",
+    "research": "数据检索与深度分析",
+    "outline": "大纲设计",
+    "report": "报告生成",
+    "done": "已完成",
+}
+
+# 进入阶段时的基准进度；waiting_approval 停在该阶段刻度
+STAGE_PROGRESS = {
+    "plan": 0.05,
+    "research": 0.45,
+    "outline": 0.75,
+    "report": 0.90,
+    "done": 1.0,
+}
+
+HISTORY_LIMIT = 100  # 阶段历史上限，防止状态无限膨胀
+
+# 人工审批（HITL）阶段名：内部阶段 → 展示名
+HITL_STAGE_LABELS = {
+    "plan": "调研规划",
+    "outline": "报告大纲",
+}
+
+
+def now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def new_progress() -> dict[str, Any]:
+    return {
+        "stage": "plan",          # 内部阶段机（plan/research/outline/report/done）
+        "phase": "plan",          # 最近一次运行中展示阶段（align/collect/synthesize）
+        "label": STAGE_LABELS["plan"],
+        "status": "pending",
+        "percent": 0.0,
+        "history": [],
+        "updated_at": now(),
+    }
+
+
+def new_artifacts() -> dict[str, dict[str, Any]]:
+    return {}
+
+
+def new_run(run_id: str, intent: str, depth: str, model: str) -> dict[str, Any]:
+    """构造一个会话的初始全局状态（兼容字段 + progress + artifacts）。"""
+    return {
+        "run_id": run_id,
+        "status": "pending",
+        "intent": intent,
+        "depth": depth,
+        "model": model,
+        "created_at": now(),
+        "updated_at": now(),
+        # 阶段机
+        "stage": "plan",
+        "awaiting": None,
+        # 兼容层的中间产物（内容本体仍在这里，artifacts 只登记索引）
+        "plan": None,
+        "outline": None,
+        "sources": None,
+        "stage_data": None,
+        "report": None,
+        "metrics": None,
+        "costs": 0.0,
+        "stage_seconds": {},
+        "elapsed_seconds": 0.0,
+        # HITL 反馈与错误
+        "plan_feedback": "",
+        "outline_feedback": "",
+        # HITL 审批事件流（阶段 / 动作 / 用户输入），追加式
+        "hitl_events": [],
+        "error": None,
+        # 新增：实时进度 + 中间产物注册表
+        "progress": new_progress(),
+        "artifacts": new_artifacts(),
+    }
+
+
+def make_artifact(kind: str, stage: str, ref: str, **extra: Any) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "kind": kind,
+        "stage": stage,
+        "stage_label": STAGE_LABELS.get(stage, stage),
+        "ref": ref,
+        "created_at": now(),
+    }
+    entry.update(extra)
+    return entry
+
+
+def add_history(progress: dict[str, Any], note: str = "") -> None:
+    """向 progress.history 追加一条阶段事件（原地修改，去重 + 限长）。"""
+    history = progress.setdefault("history", [])
+    event = {
+        "stage": progress.get("stage", ""),
+        "label": progress.get("label", ""),
+        "status": progress.get("status", ""),
+        "percent": progress.get("percent", 0.0),
+        "at": now(),
+        "note": note or "",
+    }
+    last = history[-1] if history else None
+    if last and all(last.get(k) == event[k] for k in ("stage", "status", "note")):
+        return
+    history.append(event)
+    if len(history) > HISTORY_LIMIT:
+        del history[: len(history) - HISTORY_LIMIT]
+
+
+def sync_progress(run: dict[str, Any], note: str = "") -> None:
+    """把顶层 stage/status 映射到 progress，并在变化时追加历史。原地修改。"""
+    progress = run.setdefault("progress", new_progress())
+    stage = run.get("stage") or "plan"
+    status = run.get("status") or "pending"
+    stage_changed = stage != progress.get("stage")
+    changed = stage_changed or status != progress.get("status")
+    progress["stage"] = stage
+    progress["label"] = STAGE_LABELS.get(stage, stage)
+    progress["status"] = status
+    # 新建但尚未开始（pending）的会话保持 0%；进入阶段或实际运行后才推进刻度
+    if stage_changed or status != "pending":
+        progress["percent"] = max(
+            float(progress.get("percent") or 0.0), STAGE_PROGRESS.get(stage, 0.0)
+        )
+    progress["updated_at"] = now()
+    if changed or note:
+        add_history(progress, note)
+
+
+def record_step(run: dict[str, Any], stage: str, note: str = "") -> None:
+    """记录一次运行中进度回调：只更新展示 phase，不覆盖内部阶段机 stage。原地修改。"""
+    progress = run.setdefault("progress", new_progress())
+    if stage and stage != progress.get("phase"):
+        progress["phase"] = stage
+    progress["updated_at"] = now()
+    add_history(progress, note or f"进入阶段：{stage}")
+
+
+def state_view(run: dict[str, Any]) -> dict[str, Any]:
+    """对外的结构化全局状态视图（GET /research/{run_id}/state）。
+
+    next_action 告诉点击会话卡片的客户端下一步该做什么：
+      report → 直接渲染报告；approval → 恢复审批面板；resume → 从保存阶段续跑；
+      error → 展示错误；none → 仅展示状态。
+    """
+    progress = run.get("progress") or new_progress()
+    status = run.get("status")
+    if status == "completed":
+        next_action = "report"
+    elif status == "waiting_approval":
+        next_action = "approval"
+    elif status == "failed":
+        next_action = "error"
+    elif status in ("running", "pending"):
+        next_action = "resume"
+    else:
+        next_action = "none"
+    return {
+        "run_id": run.get("run_id"),
+        "status": status,
+        "next_action": next_action,
+        "meta": {
+            "intent": run.get("intent"),
+            "depth": run.get("depth"),
+            "model": run.get("model"),
+            "created_at": run.get("created_at"),
+            "updated_at": run.get("updated_at"),
+            "awaiting": run.get("awaiting"),
+            "error": run.get("error"),
+        },
+        "progress": {
+            "stage": progress.get("stage") or run.get("stage"),
+            "phase": progress.get("phase") or progress.get("stage") or run.get("stage"),
+            "label": progress.get("label") or STAGE_LABELS.get(run.get("stage", ""), ""),
+            "status": progress.get("status") or run.get("status"),
+            "percent": progress.get("percent", 0.0),
+            "history": list(progress.get("history") or []),
+            "updated_at": progress.get("updated_at"),
+        },
+        "artifacts": {
+            name: dict(entry) for name, entry in (run.get("artifacts") or {}).items()
+        },
+        # HITL 反馈原文：前端恢复/回放时回显用户填的修改意见
+        "feedback": {
+            "plan": run.get("plan_feedback") or "",
+            "outline": run.get("outline_feedback") or "",
+        },
+        # HITL 审批事件（阶段 / 动作 / 用户输入），同一阶段可有多条
+        "hitl_events": [dict(e) for e in (run.get("hitl_events") or []) if isinstance(e, dict)],
+    }

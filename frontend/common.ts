@@ -1,4 +1,5 @@
 import type { ReportDepth } from './mock';
+import { models, rates } from './mock';
 
 /* ---------------- HTML 转义 ---------------- */
 export function escapeHtml(s: string): string {
@@ -25,43 +26,41 @@ export const state = {
   depth: 'deep' as ReportDepth,
   /** 深度是否已锁定（一次对话只做一次） */
   depthLocked: false,
-  /** 当前模型 */
-  model: 'pro',
+  /** 当前模型（flash=deepseek-chat 快，pro=deepseek-reasoner 强推理） */
+  model: 'flash',
 };
 
 export const MODEL_LABEL: Record<string, string> = {
-  pro: '研小报 Pro',
-  turbo: '研小报 Turbo',
-  claude: 'Claude',
-  gpt: 'GPT-4o',
+  flash: 'deepseek-flash（快）',
+  pro: 'deepseek-v4-pro（强推理）',
 };
 
-/* ---------------- 用量与成本（Mock） ---------------- */
+/* ---------------- 运行模式（demo 已下线，固定真实模式） ---------------- */
+export type RunMode = 'demo' | 'real';
+export const runMode = {
+  current: 'real' as RunMode,
+  set(m: RunMode): void {
+    this.current = m;
+  },
+};
+
+/* ---------------- 用量与成本（数据由后端 /demo/bootstrap 下发） ---------------- */
 export interface Usage {
   inT: number;
   outT: number;
   cost: number;
 }
 
-export const SUP_USAGE: Usage = { inT: 600, outT: 1400, cost: 0.05 };
-
-/** 追问按所选模型计费（Mock） */
-export const MODEL_USAGE: Record<string, Usage> = {
-  pro: SUP_USAGE,
-  turbo: { inT: 400, outT: 900, cost: 0.02 },
-  claude: { inT: 700, outT: 1500, cost: 0.09 },
-  gpt: { inT: 650, outT: 1400, cost: 0.07 },
-};
-
+/** 模型计费：优先取后端下发的 models，缺失时退到 pro 兜底 */
 export function usageForModel(model: string): Usage {
-  return MODEL_USAGE[model] ?? SUP_USAGE;
+  return models[model] ?? models['pro'] ?? { inT: 0, outT: 0, cost: 0 };
 }
 
+/** 深度计费：费率取后端下发的 rates（缺失时用默认兜底） */
 export function usageFor(depth: ReportDepth): Usage {
-  const inT = depth === 'deep' ? 4200 : 1800;
-  const outT = depth === 'deep' ? 11800 : 3200;
-  const cost = Math.round((inT * 0.00001 + outT * 0.00003) * 100) / 100;
-  return { inT, outT, cost };
+  const cfg = depth === 'deep' ? rates.deep : rates.simple;
+  const cost = Math.round((cfg.inT * rates.inRate + cfg.outT * rates.outRate) * 100) / 100;
+  return { inT: cfg.inT, outT: cfg.outT, cost };
 }
 
 export function usageChip(u: Usage): string {

@@ -7,7 +7,7 @@
 
 ## 1. 职责
 
-Supervisor + **阶段感知 + 依赖感知**，而非关键词路由，也非无差别并行 fan-out。阶段映射见 `state.md` §1.2。
+Supervisor + **阶段感知 + 依赖感知 + 有节制并行**，而非关键词路由，也非无差别并行 fan-out（每任务一 agent 是反模式）。阶段映射见 `state.md` §1.2。
 
 关键定位：Supervisor 是调度器组件，**不是 Agent 角色**——它不产出结论，只负责「谁在何时做什么」。
 
@@ -18,6 +18,24 @@ Supervisor + **阶段感知 + 依赖感知**，而非关键词路由，也非无
 - **调度计划**：运行标识、阶段序列、预期产出表、派发单元列表。
 - **派发单元**：子任务 id、指派角色、依赖、预期产出。
 - **聚合结果**：预期产出 vs 实际落地，输出缺口单元（重派）、unresolved 清单（重试上限后显式标记）。
+
+### 2.1 分组粒度与 worker 池（多 agent 并行）
+
+多 agent 并行**不按「任务数」开 agent**——每格子一 agent 是反模式（worker 数 = 任务数会导致内存/协调/限流三杀）。正确做法是**固定 worker 池复用 + 按业务单元分组**：
+
+- **分组粒度按业务单元，不按格子**：collect 按「公司」分组，一个 worker 一次处理一家公司的全部维度格子（一次检索 + 一次抽取该公司的多条结论），而非 `公司 × 维度` 的每个格子各开一个 worker。
+- **worker 池固定并发度**：并发度是独立旋钮（默认 4），与分组粒度解耦；公司数多于并发度时按批次排队，worker 复用处理多批任务。
+- **阶段内 map-reduce**：每个阶段内部是「并行 worker + 单点 reduce」，图节点仍保持四阶段线性（见 `graph.py`），缺口重派、HITL、checkpoint 语义不变。
+
+各阶段的并行 / 单点划分：
+
+| 阶段 | 并行单元（分组键） | 单点汇聚 |
+| --- | --- | --- |
+| collect | 公司 | 回填矩阵格子 covered（先广后深：搜索概览 + 抓正文替代摘要） |
+| verify | 单条结论（grader 分级） | reflector：单源孤证降级 + 矛盾检测 + 缺口发现（生成补充子问题） |
+| synthesize | 维度（section_writer 写章节草稿） | 主编：去重 + summary + 组装报告 |
+
+**先广后深检索**（collect 内的「深」）：搜索只给摘要，深度调研要读正文。collector 对每个子任务检索后，抓取前 `_MAX_FETCH`（默认 3）个结果的正文（8K 字符/页截断），失败降级为摘要。抓取能力见 `tool.md`（`fetch` 权限），注入链路 `serve → runtime → graph → collector`，search 非 None 时默认启用 `HttpxFetcher`。
 
 ---
 
@@ -61,7 +79,7 @@ Supervisor + **阶段感知 + 依赖感知**，而非关键词路由，也非无
 ## 7. 关键设计点
 
 - **对比预期与落地**：只重派缺口，重试上限后用 unresolved 显式标记。
-- **聚合不用简单拼接**：核查 Agent 做证据分级与交叉验证（证据侧），合成 Agent 做结论去重与一致性校验（结论侧）。
+- **聚合不用简单拼接**：核查 Agent 做证据分级与交叉验证（证据侧），反思 Agent 做缺口发现与矛盾检测（充分性侧），合成 Agent 做结论去重与一致性校验（结论侧）。
 - **阶段感知 + 依赖感知**：先对齐、再搜集、后缺口；依赖未满足的子任务不提前派发。
 
 ---
@@ -75,10 +93,20 @@ Supervisor + **阶段感知 + 依赖感知**，而非关键词路由，也非无
 
 ### 8.2 并发与背压
 
-- fan-out 并发上限（默认 4 路），超出排队。
+- worker 池固定并发度，默认 4（LLM agent 场景收益甜点区 3~8），超出排队；并发度与分组粒度解耦，不按任务数开 worker。
 - 背压：LLM 限流（429）时暂停派发，指数退避后恢复（见 `reliability.md` §2）。
+- 去重：并行下同一来源 / 结论 / 章节靠**确定性 id 幂等合并**——Evidence id 用 URL 哈希、Claim / Subtask 用 `_upsert_by_id`、章节用维度 key，谁先谁后落库均不重复（见 `state.md` §2）。
 
 ### 8.3 幂等
 
 - 派发单元以子任务 id 幂等，重派用 `_upsert_by_id` 合并，不重复创建条目。
 - 静默缺口禁止：缺口必须重派或标 unresolved，见 `reliability.md` §1。
+
+### 8.4 反思轮次与循环终止
+
+- reflector 在 verify 阶段单点执行，判断调研是否充分（sufficient）：
+  - `sufficient=false` → 生成最多 3 个补充子问题（missing，限定在矩阵已有坐标内），驱动回 collect 再检索一轮（替换而非追加，不重跑已覆盖格子）；
+  - `sufficient=true` → 进入 synthesize。
+- **反思轮次上限按深度差异化**：deep 2 轮、simple 1 轮（`_DEEP_REFLECT_ROUNDS` / `_SIMPLE_REFLECT_ROUNDS`），达到上限后强制收敛（不再生成补充）。
+- **三重停止**：反思 loop 上限 + token 预算（`_DEFAULT_TOKEN_BUDGET`，默认 300K，见 `reliability.md`）+ 任务墙钟超时，保证循环终止。
+- **单源孤证降级**：无 ≥2 个独立来源的 solid/consensus 结论降为 inferred（成熟方案「关键论断 ≥2 来源」硬规则）。

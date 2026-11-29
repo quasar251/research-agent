@@ -1,0 +1,17 @@
+{
+  "query": "行业调研",
+  "max_sections": 2,
+  "max_plan_revisions": 1,
+  "publish_formats": {
+    "markdown": true
+  },
+  "include_human_feedback": false,
+  "follow_guidelines": false,
+  "model": "gpt-5.4",
+  "guidelines": [
+    "报告必须使用中文撰写",
+    "每个子章节必须包含带超链接的引用来源；若无可用来源，则删除该子章节或并入前一章节",
+    "报告需覆盖：市场规模与竞争格局、技术与渠道趋势、风险与机会"
+  ],
+  "verbose": false
+}

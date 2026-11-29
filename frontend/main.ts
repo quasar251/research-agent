@@ -7,6 +7,7 @@ import {
   setDepthUI,
   setStatus,
   MODEL_LABEL,
+  runMode,
 } from './common';
 import {
   conversations,
@@ -24,7 +25,9 @@ import {
   showWelcome,
   sendMessage,
   bindChatEvents,
+  openRealRun,
 } from './dialog';
+import { realHistory, loadRealHistory, setHistoryRefresh, deleteRealHistoryItem } from './history';
 import { welcomeHtml } from './views';
 import { openConsole, isConsoleOpen, closeConsole } from './console';
 import {
@@ -88,14 +91,47 @@ function convItemHtml(c: (typeof conversations)[number]): string {
     </div>`;
 }
 
+const REAL_STATUS_LABEL: Record<string, string> = {
+  completed: '已完成',
+  running: '进行中',
+  pending: '排队中',
+  waiting_approval: '待审批',
+  failed: '失败',
+};
+
+function realItemHtml(r: (typeof realHistory)[number]): string {
+  const label = REAL_STATUS_LABEL[r.status] ?? r.status;
+  return `
+    <div class="history-item" data-realrun="${r.run_id}">
+      <button class="hi-body" data-realrun="${r.run_id}" title="点击载入此调研">
+        <div class="hi-top">
+          <div class="hi-title">${esc(r.intent || '(未命名)')}</div>
+          <div class="hi-cost">${esc(label)}</div>
+        </div>
+        <div class="hi-meta">
+          <span class="hi-domain">真实调研 · ${esc((r.created_at || '').replace('T', ' '))}</span>
+        </div>
+      </button>
+      <button class="hi-del" data-del="${r.run_id}" title="删除此调研">✕</button>
+    </div>`;
+}
+
 function renderSidebar(): void {
   const convList = document.getElementById('convList')!;
   const taskList = document.getElementById('taskList')!;
   const convCount = document.getElementById('convCount')!;
   const spend = document.getElementById('totalSpend')!;
-  convList.innerHTML = conversations.map(convItemHtml).join('');
-  taskList.innerHTML = tasks.map(taskItemHtml).join('');
-  convCount.textContent = String(conversations.length);
+  if (runMode.current === 'real') {
+    // 真实模式：历史由后端 TaskStore 提供，前端只加载渲染
+    convList.innerHTML = realHistory.map(realItemHtml).join('') ||
+      '<div class="hi-meta" style="padding:8px 4px;">暂无历史，先发起一次真实调研</div>';
+    taskList.innerHTML = '';
+    convCount.textContent = String(realHistory.length);
+  } else {
+    convList.innerHTML = conversations.map(convItemHtml).join('');
+    taskList.innerHTML = tasks.map(taskItemHtml).join('');
+    convCount.textContent = String(conversations.length);
+  }
   spend.textContent = `今日 ¥${todaySpend.toFixed(2)}`;
 }
 
@@ -121,7 +157,7 @@ function shell(): string {
             <div class="brand-sub">deep research · 行业调研助手</div>
           </div>
         </div>
-        <div class="demo-badge">DEMO · 虚拟数据</div>
+        <div class="demo-badge">REAL · 真实数据</div>
         <button class="new-btn" id="newBtn"><span class="plus">＋</span> 新建调研</button>
 
         <div class="side-scroll">
@@ -173,10 +209,8 @@ function shell(): string {
               <span class="divider"></span>
               <div class="model-select-wrapper">
                 <select class="model-select" id="modelSelect" title="选择模型">
-                  <option value="pro">研小报 Pro</option>
-                  <option value="turbo">研小报 Turbo</option>
-                  <option value="claude">Claude</option>
-                  <option value="gpt">GPT-4o</option>
+                  <option value="flash">deepseek-flash（快）</option>
+                  <option value="pro">deepseek-v4-pro（强推理）</option>
                 </select>
                 <svg class="model-select-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
               </div>
@@ -184,7 +218,7 @@ function shell(): string {
             <textarea id="input" class="search-input" rows="1" placeholder="输入你想调研的行业或主题…"></textarea>
             <button id="send" class="send-btn" aria-label="发送">发送</button>
           </div>
-          <div class="hint"><span class="model-hint" id="modelHint"></span>Enter 发送 · Shift+Enter 换行 · 深度/追问/定时任务 · 本 Demo 全部为虚拟数据</div>
+          <div class="hint"><span class="model-hint" id="modelHint"></span>真实模式 · 对接后端 /research（LLM + Tavily 检索）· Enter 发送</div>
         </footer>
       </main>
     </div>`;
@@ -257,6 +291,20 @@ function bind(): void {
 
   document.getElementById('convList')!.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
+    // 真实模式：删除按钮 / 点击后端历史条目 → 从后端加载该次调研
+    if (runMode.current === 'real') {
+      const del = target.closest<HTMLElement>('.hi-del');
+      if (del?.dataset.del) {
+        if (confirm('确定删除该调研记录？')) void deleteRealHistoryItem(del.dataset.del);
+        return;
+      }
+      const r = target.closest<HTMLElement>('[data-realrun]');
+      if (r?.dataset.realrun) {
+        if (isConsoleOpen()) closeConsole();
+        void openRealRun(r.dataset.realrun);
+      }
+      return;
+    }
     const del = target.closest<HTMLElement>('.hi-del');
     if (del) {
       deleteConversation(del.dataset.del ?? '');
@@ -297,16 +345,28 @@ app.innerHTML = shell();
 applySidebar(sidebarPinned);
 setSidebarRefresh(renderSidebar);
 setTasksRefresh(renderSidebar);
+setHistoryRefresh(renderSidebar);
 const chat = document.getElementById('chat')!;
 
 /** 数据由 Python 后端提供：先拉取，再渲染界面（未就绪时给出明确提示） */
 async function boot(): Promise<void> {
+  // 真实模式：不依赖 mock 后端，直接进入可交互界面（send 走 /research）
+  if (runMode.current === 'real') {
+    chat.innerHTML = welcomeHtml([]);
+    floatComposer();
+    bind();
+    await loadRealHistory(); // 从后端 TaskStore 加载历史
+    setStatus('真实模式 · 待命中', 'idle');
+    return;
+  }
+
   chat.innerHTML = '<div class="boot-loading">正在从后端加载演示数据…</div>';
   await loadDemoData();
 
   if (!isDataReady()) {
-    chat.innerHTML = '<div class="boot-error">后端未就绪：请运行 <code>uv run python backend/serve_demo.py</code> 后刷新页面。</div>';
+    chat.innerHTML = '<div class="boot-error">后端未就绪：请运行 <code>python backend_mock/server.py</code> 后刷新页面，或切换到「真实模式」。</div>';
     setStatus('后端未连接', 'idle');
+    bind();
     return;
   }
 

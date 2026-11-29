@@ -122,5 +122,5 @@ test/  ──import──▶  backend.app  ◀──import──  eval/
 ## 5. 关键边界（LangGraph 划分）
 
 1. **State 分两半**：图状态（含 reducer、检查点）交给 LangGraph；台账实体 schema 自研，作为 LangGraph 状态字段。
-2. **Orchestration 分两半**：图编排（节点、条件边、fan-out）交给 LangGraph；Supervisor 调度逻辑（阶段机、依赖感知、缺口重派）自研，跑在节点函数里。
+2. **Orchestration 分两半**：图编排（节点、条件边）交给 LangGraph；Supervisor 调度逻辑（阶段机、依赖感知、缺口重派）与阶段内 worker 池并发（按公司/维度分组，见 `orchestration.md` §2.1）自研，跑在节点函数里。
 3. **指标共享**：指标派生逻辑在 `observability/metrics.py`，`eval/process.py` 复用打分，不重复实现。

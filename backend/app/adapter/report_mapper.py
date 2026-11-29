@@ -1,0 +1,1072 @@
+"""报告映射：researcher 的 markdown 报告 → 前端 RealReport 结构。
+
+前端 realApi.ts 的 RealReport：
+  {topic, summary, coverage, partial, cagr,
+   takeaways:[{text, strength, refs}],
+   citations:[{title, source, date, strength}],
+   sections:[{heading, kind, paragraphs, bullets, series, unit, bars, swot, risks}]}
+
+researcher 产出 markdown 字符串 + sources 列表。
+本模块解析 markdown 切分为 sections，sources 转为 citations。
+swot/risks/bars/series 等结构化组件降级为 prose（前端自动回退到纯文本）。
+
+参考资料：正文里的「参考资料」章节与解析出的 refs 合并成一份清单，
+放在报告末尾（section heading = 「参考资料」），正文角标 [n] 仍可跳转到对应条目。
+"""
+import json
+import re
+from typing import Any, Optional
+
+
+def markdown_to_real_report(
+    markdown_text: str,
+    sources: Optional[list[dict[str, Any]]] = None,
+    query: str = "",
+    context: str = "",
+    depth: str = "deep",
+) -> dict[str, Any]:
+    """把 researcher 的 markdown 报告转换为前端 RealReport 结构。
+
+    整体 markdown → HTML（支持表格/代码块），存为单个 kind="markdown" 的 section，
+    前端 report.ts 的 markdown 分支用 innerHTML 渲染。
+
+    depth 决定结构校验用哪套骨架（见 researcher/report_spec.py）。
+    """
+    import markdown as md
+
+    takeaways = _extract_takeaways(markdown_text)
+
+    # 正文里的「参考资料」章节：剥离出来，稍后与后端 refs 合并成一份「参考资料」清单
+    body_md, ref_items = _extract_reference_items(markdown_text)
+
+    # 前端已有独立展示区（摘要卡片 / KEY TAKEAWAYS / REF 引用区），
+    # 剥离 markdown 中的同名章节，避免内容重复
+    body = _strip_sections(body_md, _SUMMARY_HEADS)
+    if takeaways:
+        body = _strip_sections(body, _CONCLUSION_HEADS)
+
+    # 剥离 LLM 直出的 chart-spec / charts JSON 围栏（已单独提取为 charts，
+    # 留在正文会以代码块形式显示原始 JSON）
+    body = _strip_chart_blocks(body)
+
+    html = md.markdown(body, extensions=["tables", "fenced_code"])
+    html, refs = _linkify_inline_citations(html, context, sources, ref_items=ref_items)
+
+    # refs 仍为空时用检索 sources 兜底，保证报告末尾有参考资料清单
+    if not refs and sources:
+        refs = _refs_from_sources(sources)
+
+    sections = [{"heading": "", "kind": "markdown", "paragraphs": [html]}]
+    ref_html = _build_reference_section(refs, ref_items)
+    if ref_html:
+        sections.append({"heading": "参考资料", "kind": "markdown", "paragraphs": [ref_html]})
+    citations = (
+        [
+            {"title": r["label"], "source": r["url"], "date": "", "strength": "inferred"}
+            for r in refs
+        ]
+        if refs
+        else _build_citations(sources)
+    )
+    summary = _extract_summary(markdown_text)
+    if summary:
+        # 摘要里的引用也换成编号，保持与正文一致
+        summary = _numericize_plain_text(summary, refs)
+    charts = _extract_charts(markdown_text)
+    if not charts:
+        # 兜底：从正文真实数值生成至少一张图表，保证报告含图表
+        charts = _fallback_chart(markdown_text)
+    structure = _check_structure(
+        html,
+        depth,
+        has_summary=bool(summary),
+        # 前端在 takeaways 为空时会从摘要回退生成核心结论，故摘要存在即视为满足
+        has_takeaways=bool(takeaways) or bool(summary),
+        has_references=bool(refs or ref_items),
+    )
+
+    return {
+        "topic": query or _extract_title(markdown_text),
+        "summary": summary,
+        "takeaways": takeaways,
+        "charts": charts,
+        "citations": citations,
+        "sections": sections,
+        "structure": structure,
+        "coverage": min(1.0, len(sources or []) / 10) if sources else 0.5,
+        "cagr": _extract_cagr(markdown_text),
+        "partial": False,
+    }
+
+
+# CAGR 表述：显式缩写 + 中文说法（「年复合增长率」「年均增长率」等）
+_CAGR_PATTERNS = (
+    r"CAGR[^0-9%]{0,12}(\d+(?:\.\d+)?)\s*%",
+    r"(?:年复合增长率|复合增长率|年均复合增长率|年均增长率)[^0-9%]{0,12}(\d+(?:\.\d+)?)\s*%",
+)
+
+
+def _extract_cagr(markdown: str) -> Optional[str]:
+    """从报告正文提取复合增长率（如「CAGR 约 82%」→ "82%"）。
+
+    报告里没有这个指标时返回 None —— 前端会改用其它真实数据（如引用来源数），
+    不再显示空的「三年 CAGR —」。
+    """
+    for pattern in _CAGR_PATTERNS:
+        m = re.search(pattern, markdown, re.I)
+        if m:
+            value = float(m.group(1))
+            if 0 <= value <= 1000:
+                return f"{value:g}%"
+    return None
+
+
+def _build_org_url_map(
+    context: str, sources: Optional[list[dict[str, Any]]] = None
+) -> dict[str, str]:
+    """从 research context 建立「机构名 → URL」映射。
+
+    context 每个来源块形如：
+        Source: https://example.com/x
+        Title: 标题
+        Content: 标题
+        证券之星
+        2026-05-12 ...
+    机构名常出现在 Content 的前几行（如「证券之星」「毕马威KPMG」）。
+    """
+    org_map: dict[str, str] = {}
+    if not context:
+        return org_map
+
+    blocks = re.split(r"(?m)^Source:\s*", context)
+    for block in blocks[1:]:
+        url_match = re.match(r"(\S+)", block)
+        if not url_match:
+            continue
+        url = url_match.group(1).strip()
+        if not url.startswith(("http://", "https://")):
+            continue
+        # 收集来源块里的机构名候选：仅 Content 前几行（作者/机构行）+ Title 分隔符尾部
+        lines = [ln.strip() for ln in block[:1200].split("\n") if ln.strip()]
+        candidates: list[str] = []
+        for ln in lines[:8]:
+            if ln.startswith(("Title:", "Content:")):
+                cand = re.sub(r"^(?:Title|Content):\s*", "", ln).strip()
+                # 标题常用 — _ | 分隔站点名，取最后一段作为机构名
+                for sep in ("—", "－", "_", "|", "｜"):
+                    if sep in cand:
+                        tail = cand.rsplit(sep, 1)[-1].strip()
+                        if 2 <= len(tail) <= 14:
+                            candidates.append(tail)
+            else:
+                candidates.append(ln)
+        for cand in candidates:
+            # 机构名特征：2-14 字符，含中文或已知英文机构，不含日期/长句
+            if 2 <= len(cand) <= 14 and not re.search(r"\d{4}[-/年]", cand):
+                if re.search(r"[\u4e00-\u9fff]", cand) or re.search(
+                    r"(?i)kpmg|pwc|spg|deloitte|ey|cn\w+", cand
+                ):
+                    if not re.search(r"文章|阅读|查看|发布于|来源|作者|相关|研究员|北京|上海", cand):
+                        org_map.setdefault(cand, url)
+
+    # 域名兜底：常见机构域名 → 中文名（context 里机构名埋在正文中段时）
+    domain_orgs = {
+        "spgchinaratings": "标普信评",
+        "pwccn": "普华永道",
+        "kpmg": "毕马威",
+        "deloitte": "德勤",
+        "ey.com": "安永",
+        "nea.gov.cn": "国家能源局",
+        "cnesa": "CNESA",
+        "faxiangongchang": "天下工厂产业研究院",
+        "infolink-group": "InfoLink",
+        "cninsights": "中信证券研究",
+    }
+    # 从所有已知 URL（sources + 已提取映射）里按域名兜底
+    all_urls = {v for v in org_map.values()}
+    for s in sources or []:
+        for key in ("url", "raw_url", "title"):
+            val = s.get(key) if isinstance(s, dict) else None
+            if isinstance(val, str) and val.startswith(("http://", "https://")):
+                all_urls.add(val)
+    for domain, org in domain_orgs.items():
+        for url in all_urls:
+            if domain in url.lower():
+                org_map[org] = url
+                # 清除误抓：「国家能源局」散落在标普 PDF 正文被当作该 PDF 的机构名
+                for k, v in list(org_map.items()):
+                    if v == url and k != org and k in org:
+                        org_map.pop(k, None)
+                break
+    return org_map
+
+
+def _linkify_inline_citations(
+    html: str,
+    context: str,
+    sources: Optional[list[dict[str, Any]]] = None,
+    ref_items: Optional[list[dict[str, Any]]] = None,
+) -> tuple[str, list[dict[str, str]]]:
+    """把正文里的「（机构名，日期）」改成编号角标 [n]，并返回参考文献清单。
+
+    - 正文只留 [n]，不再出现机构名与日期，避免打断阅读；
+    - 角标可点击跳转到报告末尾的参考文献列表；
+    - LLM 直出的纯文本 [n] 角标转成可点击链接，编号以正文「参考文献 /
+      信息来源」章节的条目顺序为基准（ref_items）；
+    - 裸 URL 仍然转成可点击链接。
+    """
+    from html.parser import HTMLParser
+
+    # 以正文献目清单为编号基准：ref_items[i] 固定占编号 i+1
+    base_refs: list[dict[str, str]] = []
+    for item in ref_items or []:
+        text = re.sub(r"https?://\S+", "", item.get("text") or "")
+        text = text.strip(" ；;，,、-")
+        if not text:
+            continue
+        urls = item.get("urls") or []
+        base_refs.append({"label": text, "url": urls[0] if urls else ""})
+
+    org_map = _build_org_url_map(context, sources)
+    cands: list[dict[str, str]] = list(base_refs)  # 候选引用（稍后按出现顺序编号）
+    cand_index: dict[str, int] = {}
+    for i, r in enumerate(cands):
+        if r["url"]:
+            cand_index[r["url"]] = i
+
+    def add_cand(label: str, url: str) -> int:
+        """登记候选引用，相同来源复用同一条。"""
+        key = url or label
+        if key in cand_index:
+            return cand_index[key]
+        # 无 URL 的引用按机构名匹配基准条目，避免同一来源产生两条参考文献
+        if not url and base_refs:
+            name = re.split(r"[,，;；]", label)[0].strip()
+            if len(name) >= 2:
+                for i, r in enumerate(cands[: len(base_refs)]):
+                    rl = r.get("label") or ""
+                    if name in rl or rl in name:
+                        cand_index[key] = i
+                        return i
+        cand_index[key] = len(cands)
+        cands.append({"label": label, "url": url})
+        return cand_index[key]
+
+    def token(label: str, url: str) -> str:
+        # 去掉「数据来源：」这类前缀，避免同一来源产生两条参考文献
+        label = re.sub(r"^(数据来源|资料来源|来源)\s*[:：]\s*", "", label).strip()
+        return f"\x00C{add_cand(label, url)}\x00"
+
+    # 1) 已经是「机构名，日期」链接的 → 占位标记
+    def link_repl(m: re.Match[str]) -> str:
+        href = m.group(1)
+        text = m.group(2).strip()
+        if not _is_cite_label(text):
+            return m.group(0)
+        return token(text, href)
+
+    html = re.sub(r'<a\s+href="([^"]+)"[^>]*>([^<]{1,60})</a>', link_repl, html)
+
+    # 2) 纯文本「（机构名，日期）」/「（机构名，日期；机构名2，日期2）」→ 编号角标
+    cite_re = re.compile(r"（([^（）]{2,80})）")
+
+    base_n = len(base_refs)
+
+    def num_repl(m: re.Match[str]) -> str:
+        n = int(m.group(1))
+        if 1 <= n <= base_n:
+            label = cands[n - 1]["label"]
+            return (
+                f'<a class="cite-ref" href="#ref-{n}" '
+                f'title="{html_escape(label)}">[{n}]</a>'
+            )
+        return m.group(0)
+
+    class _Linkifier(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=False)
+            self.out: list[str] = []
+            self.skip = 0  # 在 <a>/<script>/<style> 内不处理
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+            if tag in ("a", "script", "style"):
+                self.skip += 1
+            attr_s = " ".join(f'{k}="{v or ""}"' for k, v in attrs)
+            self.out.append(f"<{tag}{(' ' + attr_s) if attr_s else ''}>")
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag in ("a", "script", "style") and self.skip > 0:
+                self.skip -= 1
+            self.out.append(f"</{tag}>")
+
+        def handle_startendtag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+            attr_s = " ".join(f'{k}="{v or ""}"' for k, v in attrs)
+            self.out.append(f"<{tag}{(' ' + attr_s) if attr_s else ''}/>")
+
+        def handle_data(self, data: str) -> None:
+            if self.skip == 0:
+                # 0) LLM 直出的纯文本 [n] 角标 → 可点击链接（编号与 ref_items 对齐）
+                if base_n and "[" in data:
+                    data = re.sub(r"\[(\d{1,2})\]", num_repl, data)
+                # 1) 裸 URL 文本 → 可点击链接（参考来源章节里的 URL）
+                if "http://" in data or "https://" in data:
+                    url_re = re.compile(r"(https?://[^\s<>\"'，。；）)]+)")
+                    data = url_re.sub(
+                        lambda m: f'<a href="{html_escape(m.group(1))}" target="_blank" rel="noopener noreferrer">{html_escape(m.group(1))}</a>',
+                        data,
+                    )
+            if self.skip == 0 and ("（" in data or "(" in data):
+
+                def repl(m: re.Match[str]) -> str:
+                    inner = m.group(1)
+                    parts = [p.strip() for p in re.split(r"[；;]", inner) if p.strip()]
+                    linked: list[str] = []
+                    for part in parts:
+                        if re.fullmatch(r"\x00C\d+\x00", part):
+                            linked.append(part)  # 已是占位标记，去掉外层括号
+                            continue
+                        lm = re.search(r'href="([^"]+)"[^>]*>([^<]{1,80})</a>', part)
+                        if lm and not lm.group(2).startswith("http"):
+                            # 括号内的链接视为引用，登记为编号（标题过长时截断）
+                            label = lm.group(2).strip()
+                            linked.append(token(label[:30], lm.group(1)))
+                            continue
+                        if not _is_cite_label(part):
+                            return m.group(0)  # 不是「机构，日期」形式，整段原样保留
+                        name = re.split(r"[,，]", part)[0].strip()
+                        url = org_map.get(name)
+                        if not url:
+                            for k, v in org_map.items():
+                                if name and (name in k or k in name):
+                                    url = v
+                                    break
+                        linked.append(token(part.replace(" ", ""), url))
+                    return "".join(linked)
+
+                def repl_half(m: re.Match[str]) -> str:
+                    # 半角括号用途极广（公式、括注、英文括注），仅当内容是「机构,年份」引用标记时才转换
+                    inner = m.group(1).strip()
+                    if not _is_cite_label(inner):
+                        return m.group(0)
+                    name = re.split(r"[,，]", inner)[0].strip()
+                    url = org_map.get(name)
+                    if not url:
+                        for k, v in org_map.items():
+                            if name and (name in k or k in name):
+                                url = v
+                                break
+                    return token(inner.replace(" ", ""), url)
+
+                data = cite_re.sub(repl, data)
+                data = re.sub(r"\(([^()]{2,80})\)", repl_half, data)
+            self.out.append(data)
+
+        def handle_entityref(self, name: str) -> None:
+            self.out.append(f"&{name};")
+
+        def handle_charref(self, name: str) -> None:
+            self.out.append(f"&#{name};")
+
+        def handle_comment(self, data: str) -> None:
+            self.out.append(f"<!--{data}-->")
+
+    p = _Linkifier()
+    p.feed(html)
+    html = "".join(p.out)
+
+    # 去掉包裹引用角标的外层括号（角标可能跨标签，故在拼装后统一处理）
+    html = re.sub(r"（\s*((?:\x00C\d+\x00)+)\s*）", r"\1", html)
+
+    # 3) 编号：基准条目（ref_items）固定占 1..N，其余按正文首次出现顺序接续编号，
+    #    保证 [n] 与参考文献列表一致
+    order: list[int] = list(range(base_n))
+    number: dict[int, int] = {i: i + 1 for i in range(base_n)}
+    for m in re.finditer(r"\x00C(\d+)\x00", html):
+        idx = int(m.group(1))
+        if idx not in number:
+            number[idx] = len(order) + 1
+            order.append(idx)
+
+    def token_repl(m: re.Match[str]) -> str:
+        idx = int(m.group(1))
+        n = number[idx]
+        label = cands[idx]["label"]
+        return f'<a class="cite-ref" href="#ref-{n}" title="{html_escape(label)}">[{n}]</a>'
+
+    html = re.sub(r"\x00C(\d+)\x00", token_repl, html)
+    html = re.sub(r"（\s*((?:<a class=\"cite-ref\"[^>]*>\[\d+\]</a>)+)\s*）", r"\1", html)
+    refs = [cands[i] for i in order]
+    return html, refs
+
+
+def _is_cite_label(text: str) -> bool:
+    """判断链接文本是否为「机构名，日期」形式的引用标记。"""
+    t = text.strip()
+    if "，" not in t and "," not in t:
+        return False
+    m = re.match(r"^[^，,；;（）()]{2,24}[，,]\s*(\d{4}[^（）()]{0,12})?$", t)
+    return bool(m and m.group(1))
+
+
+def _numericize_plain_text(text: str, refs: list[dict[str, str]]) -> str:
+    """把纯文本里的「（机构名，日期）」换成已有参考文献的编号。"""
+    if not text:
+        return text
+    index: dict[str, int] = {}
+    for i, ref in enumerate(refs, start=1):
+        index.setdefault(ref.get("label", ""), i)
+
+    def repl(m: re.Match[str]) -> str:
+        inner = m.group(1)
+        parts = [p.strip() for p in re.split(r"[；;]", inner) if p.strip()]
+        out: list[str] = []
+        for part in parts:
+            n = index.get(part)
+            if n and _is_cite_label(part):
+                out.append(f"[{n}]")
+            else:
+                out.append(part)
+        if not out or len("".join(out)) == 0:
+            return m.group(0)
+        if "[" not in "".join(out):
+            return m.group(0)
+        return "".join(out)
+
+    return re.sub(r"（([^（）]{2,80})）", repl, text)
+
+
+def _extract_headings(html: str) -> list[str]:
+    """抽取渲染后 HTML 里的标题文本（h1~h4）。"""
+    heads: list[str] = []
+    for m in re.finditer(r"<h([1-4])[^>]*>(.*?)</h\1>", html, re.S | re.I):
+        text = re.sub(r"<[^>]+>", "", m.group(2))
+        text = (
+            text.replace("&amp;", "&")
+            .replace("&quot;", '"')
+            .replace("&#39;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .strip()
+        )
+        if text:
+            heads.append(text)
+    return heads
+
+
+def _check_structure(
+    html: str,
+    depth: str = "deep",
+    has_summary: bool = False,
+    has_takeaways: bool = False,
+    has_references: bool = False,
+) -> dict[str, Any]:
+    """报告体检：必需要素（摘要/核心结论/参考文献）+ 推荐主题覆盖度。
+
+    规范模块来自 researcher/report_spec.py；不可用时返回放行结果。
+    """
+    try:
+        from researcher.report_spec import check_report
+    except Exception:  # pragma: no cover - 规范模块缺失时不阻断报告生成
+        return {
+            "ok": True,
+            "invariants": [],
+            "missing": [],
+            "suggested": [],
+            "coverage": 0.0,
+            "matched": {},
+            "depth": depth,
+        }
+
+    result = check_report(
+        headings=_extract_headings(html),
+        has_summary=has_summary,
+        has_takeaways=has_takeaways,
+        has_references=has_references,
+        depth=depth,
+    )
+    result["depth"] = depth
+    return result
+
+
+def _build_reference_section(
+    refs: list[dict[str, str]], extra_items: Optional[list[dict[str, Any]]] = None
+) -> str:
+    """生成报告末尾的参考资料列表 HTML（编号与正文角标一致）。
+
+    extra_items：正文「参考资料」章节里的条目，会被合并进同一张清单
+    （条目文字取正文里的详细版本，链接取后端解析出的原文地址）。
+    """
+    entries = _merge_reference_items(refs, extra_items or [])
+    if not entries:
+        return ""
+    items = []
+    for e in entries:
+        attr = f' id="{e["id"]}"' if e.get("id") else ""
+        items.append(f"<li{attr}>{e['html']}</li>")
+    return (
+        '<div class="ref-list"><div class="ref-title">参考资料 SOURCES</div>'
+        f"<ol>{''.join(items)}</ol></div>"
+    )
+
+
+def _ref_link_html(url: str) -> str:
+    """参考文献条目的「原文」链接。"""
+    if not url:
+        return ""
+    return (
+        f' <a class="ref-link" href="{html_escape(url)}" target="_blank" '
+        'rel="noopener noreferrer">原文</a>'
+    )
+
+
+def _merge_reference_items(
+    refs: list[dict[str, str]], items: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """把正文「参考资料」条目与后端 refs 合并成一份清单。
+
+    以带锚点的后端 refs 为主干（正文角标 [n] 要能跳到对应条目），
+    匹配上的条目用正文里的详细标题；正文里多出来的条目追加在末尾。
+    """
+    used: set[int] = set()
+    matched: dict[int, int] = {}
+
+    # 1) URL 精确匹配
+    for i, ref in enumerate(refs):
+        url = ref.get("url") or ""
+        if not url:
+            continue
+        for j, item in enumerate(items):
+            if j not in used and url in item["urls"]:
+                matched[i] = j
+                used.add(j)
+                break
+
+    # 2) 机构名匹配（正文条目里出现同一机构名即认为是同一来源）
+    for i, ref in enumerate(refs):
+        if i in matched:
+            continue
+        org = re.split(r"[,，;；]", ref.get("label") or "")[0].strip()
+        if len(org) < 2:
+            continue
+        norm_org = re.sub(r"\s+", "", org)
+        for j, item in enumerate(items):
+            if j in used:
+                continue
+            if norm_org in re.sub(r"\s+", "", item["text"]):
+                matched[i] = j
+                used.add(j)
+                break
+
+    entries: list[dict[str, Any]] = []
+    for i, ref in enumerate(refs):
+        url = ref.get("url") or ""
+        if i in matched:
+            item = items[matched[i]]
+            # 条目自带链接时不再重复挂「原文」
+            html = _render_ref_item(item["text"]) + ("" if item["urls"] else _ref_link_html(url))
+        else:
+            html = html_escape(ref.get("label") or "") + _ref_link_html(url)
+        entries.append({"id": f"ref-{i + 1}", "html": html})
+
+    # 正文里未被后端 refs 覆盖的条目：追加在末尾
+    for j, item in enumerate(items):
+        if j in used:
+            continue
+        entries.append({"id": "", "html": _render_ref_item(item["text"])})
+    return entries
+
+
+def _render_ref_item(text: str) -> str:
+    """把参考资料条目渲染成 HTML（markdown 链接 / 裸 URL 可点击）。"""
+    links: list[str] = []
+
+    def _md_link(m: re.Match[str]) -> str:
+        links.append(
+            f'<a href="{html_escape(m.group(2))}" target="_blank" rel="noopener noreferrer">'
+            f"{html_escape(m.group(1))}</a>"
+        )
+        return f"\x00L{len(links) - 1}\x00"
+
+    text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", _md_link, text)
+    text = html_escape(text)
+    text = re.sub(
+        r"(https?://[^\s<>\"'，。；）)]+)",
+        r'<a href="\1" target="_blank" rel="noopener noreferrer">\1</a>',
+        text,
+    )
+    text = re.sub(r"\x00L(\d+)\x00", lambda m: links[int(m.group(1))], text)
+    return text.strip()
+
+
+# 正文「参考资料」章节：标题行（Markdown 标题或加粗段落）与条目
+# 兼容「## 12. 信息来源」这类带序号的标题
+_REF_TITLE_RE = re.compile(
+    r"^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*(?:\d{1,2}\s*[.)、．]\s*)?"
+    r"(?:参考文献|參考文獻|参考资料|资料来源|信息来源|references)"
+    r"(?:\s+[A-Za-z]+)?\s*(?:\*\*|__)?\s*:?\s*$",
+    re.IGNORECASE,
+)
+_REF_ITEM_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)、]\s*)(.+?)\s*$")
+
+
+def _extract_reference_items(markdown_text: str) -> tuple[str, list[dict[str, Any]]]:
+    """剥离正文里的「参考资料」章节，取出其中的条目。
+
+    返回 (剥离后的正文, [{"text": 纯文本, "urls": [url, ...]}])。
+    标题既支持 Markdown 标题（## 参考资料），也支持加粗段落（**参考资料**）。
+    """
+    lines = markdown_text.split("\n")
+    title_idx = -1
+    for i, line in enumerate(lines):
+        if _REF_TITLE_RE.match(line):
+            title_idx = i
+            break
+    if title_idx < 0:
+        return markdown_text, []
+
+    items: list[dict[str, Any]] = []
+    for line in lines[title_idx + 1 :]:
+        if re.match(r"^#{1,6}\s", line.strip()):
+            break  # 遇到下一个标题，参考资料章节结束
+        m = _REF_ITEM_RE.match(line)
+        if not m:
+            continue
+        text = _clean_inline_md(m.group(1))
+        if not text:
+            continue
+        urls = re.findall(r"https?://[^\s<>\"'，。；）)]+", text)
+        items.append({"text": text, "urls": urls})
+    return "\n".join(lines[:title_idx]), items
+
+
+def html_escape(text: str) -> str:
+    """最小 HTML 转义（用于属性值/文本）。"""
+    return (
+        str(text)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+# 章节标题匹配（用于剥离与前端独立展示区重复的章节）
+_SUMMARY_HEADS = (r"摘要", r"内容摘要", r"abstract", r"executive summary")
+_CONCLUSION_HEADS = (r"结论", r"总结", r"结语", r"展望", r"研判")
+_REFERENCE_HEADS = (
+    r"参考文献",
+    r"參考文獻",
+    r"参考资料",
+    r"资料来源",
+    r"信息来源",
+    r"references",
+)
+
+
+def _strip_sections(markdown_text: str, patterns: tuple[str, ...]) -> str:
+    """剥离标题匹配 patterns 的章节（含标题行及其下内容，直到下一个标题）。
+
+    用于避免与前端独立展示区（摘要卡片 / KEY TAKEAWAYS / REF 引用区）内容重复。
+    """
+    out: list[str] = []
+    skipping = False
+    for line in markdown_text.split("\n"):
+        stripped = line.strip()
+        if re.match(r"^#{1,6}\s", stripped):
+            title = re.sub(r"^#{1,6}\s*", "", stripped)
+            if any(re.search(p, title, re.IGNORECASE) for p in patterns):
+                skipping = True
+                continue
+            if skipping:
+                # 遇到下一个标题则恢复收集
+                skipping = False
+        if skipping:
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
+def _parse_sections(markdown: str) -> list[dict[str, Any]]:
+    """解析 markdown，按 ## / ### 标题切分 sections。"""
+    sections: list[dict[str, Any]] = []
+    current_heading = ""
+    current_lines: list[str] = []
+
+    for line in markdown.split("\n"):
+        if line.startswith("## ") or line.startswith("### "):
+            if current_heading or current_lines:
+                sections.append(_build_section(current_heading, current_lines))
+            current_heading = line.lstrip("# ").strip()
+            current_lines = []
+        else:
+            current_lines.append(line)
+
+    if current_heading or current_lines:
+        sections.append(_build_section(current_heading, current_lines))
+
+    # 如果没有 ## 标题，把整个 markdown 作为一个 section
+    if not sections:
+        sections.append(_build_section("概述", markdown.split("\n")))
+
+    return sections
+
+
+def _build_section(heading: str, lines: list[str]) -> dict[str, Any]:
+    """构建单个 section：解析段落和列表项。"""
+    text = "\n".join(lines).strip()
+    # 按空行分段
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+    # 提取列表项
+    bullets = [
+        l.lstrip("-* ").strip()
+        for l in lines
+        if l.strip().startswith("- ") or l.strip().startswith("* ")
+    ]
+
+    # 尝试识别 swot / risks 结构（researcher 有时产出）
+    swot = _try_extract_swot(heading, lines)
+    risks = _try_extract_risks(heading, lines)
+
+    kind = "prose"
+    if swot:
+        kind = "swot"
+    elif risks:
+        kind = "risk"
+
+    section: dict[str, Any] = {
+        "heading": heading or "概述",
+        "kind": kind,
+        "paragraphs": paragraphs,
+        "bullets": bullets,
+    }
+    if swot:
+        section["swot"] = swot
+    if risks:
+        section["risks"] = risks
+    return section
+
+
+def _try_extract_swot(heading: str, lines: list[str]) -> Optional[dict[str, list[str]]]:
+    """如果标题含 SWOT，尝试从列表项分类提取。"""
+    if not re.search(r"swot", heading, re.IGNORECASE):
+        return None
+    swot: dict[str, list[str]] = {"strengths": [], "weaknesses": [], "opportunities": [], "threats": []}
+    current_key = None
+    for l in lines:
+        text = l.strip()
+        if re.search(r"优势|strength", text, re.IGNORECASE):
+            current_key = "strengths"
+        elif re.search(r"劣势|weakness", text, re.IGNORECASE):
+            current_key = "weaknesses"
+        elif re.search(r"机会|opportun", text, re.IGNORECASE):
+            current_key = "opportunities"
+        elif re.search(r"威胁|threat", text, re.IGNORECASE):
+            current_key = "threats"
+        elif (text.startswith("- ") or text.startswith("* ")) and current_key:
+            swot[current_key].append(text.lstrip("-* ").strip())
+    # 至少有一项才返回
+    if any(swot.values()):
+        return swot
+    return None
+
+
+def _try_extract_risks(heading: str, lines: list[str]) -> Optional[list[dict[str, Any]]]:
+    """如果标题含风险/risk，尝试提取风险项。"""
+    if not re.search(r"风险|risk", heading, re.IGNORECASE):
+        return None
+    risks: list[dict[str, Any]] = []
+    for l in lines:
+        text = l.strip()
+        if text.startswith("- ") or text.startswith("* "):
+            risks.append({"name": text.lstrip("-* ").strip(), "likelihood": 3, "impact": 3})
+    return risks if risks else None
+
+
+def _build_citations(sources: Optional[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """把 researcher sources 转换为前端 RealCitation。"""
+    result = []
+    for s in sources or []:
+        result.append(
+            {
+                "title": s.get("title", s.get("raw_url", "")),
+                "source": s.get("url", s.get("raw_url", "")),
+                "date": "",
+                "strength": "inferred",
+            }
+        )
+    return result
+
+
+def _extract_takeaways(markdown: str) -> list[dict[str, Any]]:
+    """提取核心结论（要点/结论类标题下的列表项或结论段落）。"""
+    takeaways: list[dict[str, Any]] = []
+    lines = markdown.split("\n")
+    in_section = False
+    for line in lines:
+        stripped = line.strip()
+        if re.match(r"^#{1,6}\s", stripped):
+            in_section = bool(
+                re.search(r"要点|结论|核心判断|总结|takeaway|key\s", stripped, re.IGNORECASE)
+            )
+            continue
+        if not in_section:
+            continue
+        if stripped.startswith("- ") or stripped.startswith("* "):
+            item = _clean_inline_md(stripped[2:].strip())
+            if item and not _is_lead_in(item):
+                takeaways.append({"text": item, "strength": "inferred", "refs": []})
+        elif len(stripped) > 12:
+            # 结论段落：先清 markdown 标记，再取首句作为要点
+            cleaned = _clean_inline_md(stripped)
+            head = re.split(r"[。；;]", cleaned)[0].strip()
+            if len(head) >= 10 and not _is_lead_in(head):
+                takeaways.append({"text": head + "。", "strength": "inferred", "refs": []})
+        if len(takeaways) >= 4:
+            break
+
+    # 报告没有明确的「结论」章节时，从摘要拆句兜底，避免前端整块跳过核心结论
+    if not takeaways:
+        summary = _extract_summary(markdown)
+        text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", summary)
+        text = _clean_inline_md(text)
+        for sentence in re.split(r"(?<=[。！？])", text):
+            item = sentence.strip()
+            if 12 <= len(item) <= 140 and not _is_lead_in(item):
+                takeaways.append({"text": item, "strength": "inferred", "refs": []})
+            if len(takeaways) >= 4:
+                break
+    return takeaways
+
+
+_CHART_TYPES = {"trend", "compare", "share", "timeline"}
+
+# LLM 直出的图表 JSON 围栏：chart-spec / charts 直接剥离；json 围栏仅在
+# 内容确为 {"charts": [...]} 图表结构时剥离
+_CHART_FENCE_RE = re.compile(r"```(?:chart-spec|charts)\s*\n.*?\n```\s*", re.S | re.I)
+_JSON_FENCE_RE = re.compile(r"```json\s*\n(.*?)\n```\s*", re.S | re.I)
+
+
+def _strip_chart_blocks(markdown: str) -> str:
+    """把正文中的图表 JSON 围栏剥离，避免以代码块形式显示原始 JSON。"""
+
+    def json_repl(m: re.Match[str]) -> str:
+        try:
+            data = json.loads(m.group(1))
+        except (json.JSONDecodeError, TypeError):
+            return m.group(0)
+        if isinstance(data, dict) and isinstance(data.get("charts"), list):
+            return ""
+        return m.group(0)
+
+    out = _CHART_FENCE_RE.sub("", markdown)
+    out = _JSON_FENCE_RE.sub(json_repl, out)
+    return out
+
+
+def _refs_from_sources(sources: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """无正文参考文献时，用检索 sources 兜底生成参考资料条目。"""
+    refs: list[dict[str, str]] = []
+    for s in sources[:12]:
+        url = (s.get("url") or s.get("raw_url") or "").strip()
+        label = (s.get("title") or url).strip()
+        if len(label) > 80:
+            label = label[:80] + "…"
+        if not label:
+            continue
+        refs.append({"label": label, "url": url})
+    return refs
+
+
+def _extract_charts(markdown: str) -> list[dict[str, Any]]:
+    """优先读取显式 chart-spec 代码块；没有则从第一张数值表格生成对比图。"""
+    spec = _extract_chart_spec(markdown)
+    if spec:
+        return spec
+    table_chart = _table_to_chart(markdown)
+    return [table_chart] if table_chart else []
+
+
+def _extract_chart_spec(markdown: str) -> list[dict[str, Any]]:
+    match = re.search(r"```(?:chart-spec|charts)\s*\n(.*?)\n```", markdown, re.S | re.I)
+    if not match:
+        return []
+    try:
+        data = json.loads(match.group(1))
+    except (json.JSONDecodeError, TypeError):
+        return []
+    charts = data.get("charts") if isinstance(data, dict) else data
+    if not isinstance(charts, list):
+        return []
+
+    result: list[dict[str, Any]] = []
+    for chart in charts:
+        if not isinstance(chart, dict) or chart.get("type") not in _CHART_TYPES:
+            continue
+        for key in ("items", "points"):
+            for item in chart.get(key) or []:
+                if isinstance(item, dict) and "label" not in item and "name" in item:
+                    item["label"] = item.pop("name")
+        result.append(chart)
+        if len(result) >= 4:
+            break
+    return result
+
+
+def _table_to_chart(markdown: str) -> Optional[dict[str, Any]]:
+    lines = markdown.split("\n")
+    heading = ""
+    for i, line in enumerate(lines):
+        head = re.match(r"^#{1,4}\s+(.*)$", line.strip())
+        if head:
+            heading = head.group(1).strip()
+            continue
+        if not line.strip().startswith("|") or i + 1 >= len(lines):
+            continue
+        header = _split_md_row(line)
+        sep = lines[i + 1].strip()
+        if len(header) < 2 or "-" not in sep or not re.match(r"^\|?[\s:\-|]+\|?$", sep):
+            continue
+
+        rows: list[list[str]] = []
+        for raw in lines[i + 2 :]:
+            if not raw.strip().startswith("|"):
+                break
+            cells = _split_md_row(raw)
+            if len(cells) == len(header):
+                rows.append(cells)
+            if len(rows) >= 10:
+                break
+        if len(rows) < 2:
+            continue
+
+        best_col: Optional[int] = None
+        best_values: list[tuple[str, float, str]] = []
+        for col in range(1, len(header)):
+            values: list[tuple[str, float, str]] = []
+            for row in rows:
+                number = _first_number(row[col])
+                if number is not None:
+                    values.append((row[0], number, row[col]))
+            if len(values) >= 2 and len(values) > len(best_values):
+                best_col, best_values = col, values
+        if best_col is None:
+            continue
+
+        return {
+            "type": "compare",
+            "title": f"{header[best_col]}对比",
+            "subtitle": "由报告中的数值表格自动生成",
+            "section": heading,
+            "unit": _guess_unit(best_values[0][2]),
+            "items": [{"label": label, "value": value} for label, value, _ in best_values],
+            "note": f"数据来源：报告表格「{header[0]} / {header[best_col]}」。",
+        }
+    return None
+
+
+# 兜底图表：从正文中抽取「数值 + 单位」的真实数据，保证报告至少含一张图表
+_FALLBACK_UNIT_RE = re.compile(r"([\d,]+(?:\.\d+)?)\s*(%|％|倍|亿元|亿美元|万元|万亿|亿|万|个|家|起|项|篇|人|名|座|款)")
+
+
+def _fallback_chart(markdown: str) -> list[dict[str, Any]]:
+    """无 chart-spec / 数值表格时，从正文真实数值中兜底生成一张对比图。
+
+    只使用报告原文中出现的真实数字，不臆造；按单位分桶，取数据点最多的单位出图。
+    """
+    text_lines: list[str] = []
+    in_code = False
+    for line in markdown.split("\n"):
+        s = line.strip()
+        if s.startswith("```"):
+            in_code = not in_code
+            continue
+        if in_code or s.startswith("#") or s.startswith("|"):
+            continue
+        text_lines.append(line)
+    text = "\n".join(text_lines)
+
+    buckets: dict[str, list[tuple[str, float]]] = {}
+    for m in _FALLBACK_UNIT_RE.finditer(text):
+        raw_val, unit = m.group(1), m.group(2)
+        try:
+            value = float(raw_val.replace(",", ""))
+        except ValueError:
+            continue
+        # 取数值前 22 字符内的末尾名词短语作为标签
+        start = max(0, m.start() - 22)
+        ctx = re.sub(r"\s+", "", text[start:m.start()])
+        lm = re.search(r"([\u4e00-\u9fffA-Za-z0-9（）()]{2,16})$", ctx)
+        label = (lm.group(1) if lm else raw_val).strip("（）()，。；：:、 ")
+        if len(label) < 2:
+            label = f"指标{raw_val}"
+        buckets.setdefault(unit, []).append((label, value))
+
+    for unit, points in sorted(buckets.items(), key=lambda kv: -len(kv[1])):
+        seen: dict[str, float] = {}
+        for label, value in points:
+            seen.setdefault(label, value)
+        items = [{"label": k, "value": v} for k, v in seen.items()]
+        if len(items) >= 2:
+            return [
+                {
+                    "type": "compare",
+                    "title": f"关键{unit}指标对比",
+                    "subtitle": "由正文真实数值自动生成",
+                    "section": "正文数据",
+                    "unit": unit,
+                    "items": items[:6],
+                    "note": "数据来源：报告正文（数值取自原文）。",
+                }
+            ]
+    return []
+
+
+def _split_md_row(line: str) -> list[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _first_number(cell: str) -> Optional[float]:
+    match = re.search(r"-?\d+(?:\.\d+)?", cell.replace(",", ""))
+    return float(match.group()) if match else None
+
+
+def _guess_unit(cell: str) -> str:
+    cleaned = re.sub(r"[\d.,]+", "", cell)
+    cleaned = re.sub(r"[—\-~至到]+", "", cleaned).strip()
+    return cleaned[:12]
+
+
+# 引导语特征（如「综合以上分析，本报告作出以下判断：」），不作为核心结论
+_LEAD_IN_RE = re.compile(r"综上|综合|以下判断|如下|总而言之|换言之|总体来看|如上所述|具体而言")
+
+
+def _is_lead_in(text: str) -> bool:
+    """判断是否为引导语（短且无实质结论），不计入核心结论。"""
+    if len(text) > 45:
+        return False
+    return bool(_LEAD_IN_RE.search(text)) or text.endswith(("：", ":"))
+
+
+def _clean_inline_md(text: str) -> str:
+    """去掉行内 markdown 标记（**加粗**、*斜体*、`代码`），避免要点里出现残留标记。"""
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
+    text = re.sub(r"\*([^*]+?)\*", r"\1", text)
+    text = re.sub(r"`(.+?)`", r"\1", text)
+    return text.strip()
+
+
+def _extract_summary(markdown: str) -> str:
+    """提取报告摘要：第一段非标题、非列表的文本。"""
+    for line in markdown.split("\n"):
+        line = line.strip()
+        if line and not line.startswith("#") and not line.startswith("-") and not line.startswith("*"):
+            return line
+    return ""
+
+
+def _extract_title(markdown: str) -> str:
+    """提取报告标题：第一个 # 标题。"""
+    for line in markdown.split("\n"):
+        if line.startswith("# "):
+            return line[2:].strip()
+    return ""

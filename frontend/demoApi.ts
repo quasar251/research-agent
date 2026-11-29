@@ -2,13 +2,25 @@
 import type { Report, ReportDepth, StageDefLookup } from './mock';
 import { setBackendData } from './mock';
 
-const BASE = 'http://127.0.0.1:8000/demo';
+// 数据由轻量 Python mock 后端（backend_mock/server.py，默认 8011）提供。
+// 可用 Vite 环境变量 VITE_API_BASE 覆盖，例如 .env 中 VITE_API_BASE=http://127.0.0.1:9000/demo
+const BASE: string =
+  (import.meta as any).env?.VITE_API_BASE ?? 'http://127.0.0.1:8011/demo';
 
 export interface BootstrapPayload {
   reports: Record<string, Report>;
   suggestions: string[];
   history: { id: string; title: string; domain: string; time: string }[];
   stages: StageDefLookup;
+  models: Record<string, { inT: number; outT: number; cost: number }>;
+  rates: {
+    deep: { inT: number; outT: number };
+    simple: { inT: number; outT: number };
+    inRate: number;
+    outRate: number;
+  };
+  seedConversations: { reportId: string; depth: ReportDepth; time: string }[];
+  tasks: { reportId: string; depth: ReportDepth; freq: string; time: string }[];
   server_time: string;
 }
 
@@ -32,7 +44,16 @@ export async function loadDemoData(): Promise<BootstrapPayload | null> {
     const resp = await fetch(`${BASE}/bootstrap`);
     if (!resp.ok) return null;
     const data = (await resp.json()) as BootstrapPayload;
-    setBackendData(data.reports, data.suggestions, data.stages);
+    setBackendData(
+      data.reports,
+      data.suggestions,
+      data.stages,
+      data.history,
+      data.models,
+      data.rates,
+      data.seedConversations,
+      data.tasks,
+    );
     return data;
   } catch {
     return null;

@@ -1,187 +1,133 @@
-"""接口层：任务创建（异步）与查询（api.md）。"""
-from __future__ import annotations
+"""REST 端点：research 任务的 CRUD + action + follow。
 
-import asyncio
-import uuid
+契约对齐 frontend/realApi.ts：
+  GET    /research?limit=N      → {items, next_cursor?}
+  GET    /research/{run_id}     → {run_id, status, report?, metrics?, stage_data?, error?}
+  DELETE /research/{run_id}     → {run_id, deleted: true}
+  POST   /research/{run_id}/action  body {action, feedback?} → {run_id, status}
+  POST   /research/{run_id}/follow  body {question}          → {run_id, answer}
 
-from fastapi import APIRouter, Header, HTTPException, Request
+action 是 HITL 触发信号（阶段 2 由 resume SSE 订阅执行）：
+  confirm → 状态改为 running，前端 resume 订阅 SSE 跑阶段 2（真实进度）
+  retry   → 状态改回 waiting_approval，前端重新走审批
+"""
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from ..llm.client import LLMError
-from .store import TaskStore
+from ..store.runs import get_store
 
 router = APIRouter()
 
-# LLM 业务码 → HTTP 状态码 + 业务码（api.md §4）
-_LLM_ERROR_HTTP = {
-    "auth": 401,
-    "rate_limited": 429,
-    "circuit_open": 503,
-    "invalid_param": 400,
-    "internal": 500,
-}
-_LLM_ERROR_CODE = {
-    "auth": "AUTH_FAILED",
-    "rate_limited": "RATE_LIMITED",
-    "circuit_open": "CIRCUIT_OPEN",
-    "invalid_param": "INVALID_PARAM",
-    "internal": "INTERNAL",
-}
-
-
-def _raise_llm(exc: LLMError) -> "HTTPException":
-    """把 LLMError 映射为结构化 HTTPException（api.md §4）。"""
-    status = _LLM_ERROR_HTTP.get(exc.code, 500)
-    return HTTPException(status_code=status, detail=_LLM_ERROR_CODE.get(exc.code, "INTERNAL"))
-
-
-class ResearchRequest(BaseModel):
-    intent: str
-    depth: str = "simple"  # simple / deep（deep 为深度调研，含 HITL 审批）
-
 
 class ActionRequest(BaseModel):
-    action: str  # confirm / retry
-    feedback: str = ""  # 可选：retry 时的补充说明
+    action: str  # "confirm" | "retry"
+    feedback: str = ""
 
 
 class FollowRequest(BaseModel):
-    question: str  # 基于已产出报告提出的追问
-
-
-def _task_store(request: Request) -> TaskStore:
-    return request.app.state.task_store
-
-
-async def _run_task(runtime, store: TaskStore, run_id: str, intent: str, depth: str) -> None:
-    """后台执行调研，更新任务状态。同步 runtime.run 放入线程池避免阻塞事件循环。
-
-    deep 模式在 HITL 审批点暂停时标记 waiting_approval。
-    """
-    store.update(run_id, "running")
-    try:
-        result = await asyncio.to_thread(runtime.run, run_id, "demo", intent, depth)
-        if result.get("__interrupt__"):
-            store.update(run_id, "waiting_approval")
-        else:
-            store.update(run_id, "completed", result)
-    except LLMError as exc:
-        # 记录业务码，供 GET 返回结构化错误（api.md §4）
-        store.update(run_id, "failed", error=exc.code)
-    except Exception:  # noqa: BLE001 - 失败态
-        store.update(run_id, "failed", error="internal")
-
-
-@router.post("/research")
-async def create_research(
-    req: ResearchRequest,
-    request: Request,
-    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
-):
-    """创建调研任务（异步）：立即返回 run_id，后台执行。
-
-    - intent 为空 → 400 INVALID_PARAM（api.md §4）
-    - 携带 Idempotency-Key 时幂等：同 key 重复提交返回同一 run_id（api.md §5）
-    """
-    intent = (req.intent or "").strip()
-    if not intent:
-        raise HTTPException(status_code=400, detail="INVALID_PARAM")
-    store = _task_store(request)
-
-    # 幂等：已有同 key 的任务则直接返回，不重复创建
-    if idempotency_key:
-        existing = store.get_by_idempotency(idempotency_key)
-        if existing:
-            task = store.get(existing)
-            return {"run_id": existing, "status": task["status"] if task else "pending"}
-
-    run_id = uuid.uuid4().hex[:8]
-    store.create(run_id, intent)
-    if idempotency_key:
-        store.set_idempotency(idempotency_key, run_id)
-    asyncio.create_task(_run_task(request.app.state.runtime, store, run_id, intent, req.depth))
-    return {"run_id": run_id, "status": "pending"}
+    question: str
 
 
 @router.get("/research")
-async def list_research(
-    request: Request, limit: int = 20, cursor: str | None = None
-):
-    """会话/历史列表（api-integration.md §7），统一 limit / cursor 分页（api.md §5）。"""
-    return _task_store(request).list(limit=limit, cursor=cursor)
+async def list_runs(limit: int = 30):
+    store = get_store()
+    items = store.list(limit)
+    summaries = [
+        {
+            "run_id": r["run_id"],
+            "status": r["status"],
+            "intent": r["intent"],
+            "created_at": r["created_at"],
+            "error": r.get("error"),
+            "stage": r.get("stage"),
+            "progress": (r.get("progress") or {}).get("percent", 0.0),
+            "artifacts": list((r.get("artifacts") or {}).keys()),
+        }
+        for r in items
+    ]
+    return {"items": summaries}
+
+
+@router.get("/research/{run_id}/state")
+async def get_run_state(run_id: str):
+    """会话全局状态：阶段 / 进度 / 历史 / 中间产物注册表。"""
+    store = get_store()
+    state = store.state_view(run_id)
+    if not state:
+        raise HTTPException(404, "run not found")
+    return state
 
 
 @router.get("/research/{run_id}")
-async def get_research(run_id: str, request: Request):
-    """查询任务状态与结果。waiting_approval 时额外返回 approval_hint（api.md §3.2）。"""
-    task = _task_store(request).get(run_id)
-    if task is None:
-        raise HTTPException(status_code=404, detail="RUN_NOT_FOUND")
-    if task["status"] != "completed":
-        resp = {"run_id": run_id, "status": task["status"]}
-        if task["status"] == "waiting_approval":
-            resp["approval_hint"] = "align"
-        if task["status"] == "failed" and task.get("error"):
-            resp["error"] = _LLM_ERROR_CODE.get(task["error"], "INTERNAL")
-        return resp
-    return {
-        "run_id": run_id,
-        "status": "completed",
-        "report": task["report"],
-        "metrics": task["metrics"],
-    }
+async def get_run(run_id: str):
+    store = get_store()
+    run = store.get(run_id)
+    if not run:
+        raise HTTPException(404, "run not found")
+    return run
+
+
+@router.delete("/research/{run_id}")
+async def delete_run(run_id: str):
+    store = get_store()
+    ok = store.delete(run_id)
+    if not ok:
+        raise HTTPException(404, "run not found")
+    return {"run_id": run_id, "deleted": True}
 
 
 @router.post("/research/{run_id}/action")
-async def research_action(run_id: str, req: ActionRequest, request: Request):
-    """HITL 审批：confirm 继续，retry 打回重新规划（api.md §3.4）。
+async def handle_action(run_id: str, body: ActionRequest):
+    store = get_store()
+    run = store.get(run_id)
+    if not run:
+        raise HTTPException(404, "run not found")
 
-    对非 waiting_approval 任务发 action → 409 WRONG_STATE（api.md §4）。
-    """
-    store = _task_store(request)
-    task = store.get(run_id)
-    if task is None:
-        raise HTTPException(status_code=404, detail="RUN_NOT_FOUND")
-    if task["status"] != "waiting_approval":
-        raise HTTPException(status_code=409, detail="WRONG_STATE")
-
-    decision = req.action
-    if decision not in {"confirm", "retry"}:
-        raise HTTPException(status_code=400, detail="INVALID_PARAM")
-
-    try:
-        result = await asyncio.to_thread(
-            lambda: request.app.state.runtime.resume(run_id, decision, feedback=req.feedback)
+    if body.action == "confirm":
+        # 推进：解除审核锁，等前端 resume 订阅触发 run.stage 指向的阶段
+        stage = run.get("awaiting") or "plan"
+        store.append_hitl_event(run_id, stage=stage, action="confirm", feedback=body.feedback or "")
+        store.update(
+            run_id, awaiting=None, status="running",
+            note=f"用户确认了{stage}审批",
         )
-    except LLMError as exc:
-        raise _raise_llm(exc)
-    if result.get("__interrupt__"):
-        store.update(run_id, "waiting_approval")
-    else:
-        store.update(run_id, "completed", result)
-    return {"run_id": run_id, "status": store.get(run_id)["status"]}
+        return {"run_id": run_id, "status": "running", "stage": run.get("stage")}
+
+    elif body.action == "retry":
+        # 重新生成当前待审核内容：规划重做，大纲重做（复用已有检索素材）
+        # 保存用户反馈，worker 据此调整生成结果
+        awaiting = run.get("awaiting")
+        stage = "plan" if awaiting == "plan" else "outline"
+        feedback_key = "plan_feedback" if stage == "plan" else "outline_feedback"
+        feedback = (body.feedback or "").strip()
+        # 反馈原文写进阶段历史，前端 HITL 面板才能回显用户填了什么
+        note = f"用户打回{awaiting or '当前'}审批并要求重做"
+        if feedback:
+            note += f"：{feedback[:200]}"
+        # 结构化审批事件（阶段 / 动作 / 输入内容），同一阶段可有多条
+        store.append_hitl_event(run_id, stage=stage, action="retry", feedback=feedback)
+        store.update(
+            run_id,
+            stage=stage,
+            awaiting=None,
+            status="running",
+            note=note,
+            **{feedback_key: feedback},
+        )
+        return {"run_id": run_id, "status": "running", "stage": stage}
+
+    raise HTTPException(400, f"unknown action: {body.action}")
 
 
 @router.post("/research/{run_id}/follow")
-async def research_follow(run_id: str, req: FollowRequest, request: Request):
-    """基于已产出报告回答追问（复用调研结论，不重新检索）。
+async def handle_follow(run_id: str, body: FollowRequest):
+    store = get_store()
+    run = store.get(run_id)
+    if not run:
+        raise HTTPException(404, "run not found")
 
-    - 任务不存在 → 404；未完成 → 409 WRONG_STATE；question 空 → 400 INVALID_PARAM
-    """
-    store = _task_store(request)
-    task = store.get(run_id)
-    if task is None:
-        raise HTTPException(status_code=404, detail="RUN_NOT_FOUND")
-    if task["status"] != "completed":
-        raise HTTPException(status_code=409, detail="WRONG_STATE")
-
-    question = (req.question or "").strip()
-    if not question:
-        raise HTTPException(status_code=400, detail="INVALID_PARAM")
-
-    try:
-        result = await asyncio.to_thread(request.app.state.runtime.follow_up, run_id, question)
-    except LLMError:
-        # runtime 无缓存结果（如服务重启后），视为状态不可用
-        raise HTTPException(status_code=409, detail="WRONG_STATE")
-    return {"run_id": run_id, "answer": result["answer"]}
+    # 简化：基于报告摘要回答（后续可接入 Researcher chat 能力）
+    report = run.get("report") or {}
+    summary = report.get("summary", "") if isinstance(report, dict) else ""
+    answer = f"基于已有调研，关于「{body.question}」：{summary or '暂无相关数据，请先完成一次完整调研'}"
+    return {"run_id": run_id, "answer": answer}
