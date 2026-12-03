@@ -4,6 +4,40 @@ import type { ReportChart, ReportStructure } from './mock';
 
 export const REAL_BASE = 'http://127.0.0.1:8000';
 
+/* ---------------- 请求重试：后端冷启动时前端无需手动刷新 ---------------- */
+
+/** 等待（毫秒） */
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+/**
+ * 带退避重试的 fetch。
+ *
+ * 后端冷启动要等 uvicorn + 适配层 import 完成（端口稍晚才监听），
+ * 首次打开页面时直接 fetch 会 Connection refused，界面就永远空着，
+ * 必须手动刷新。这里对「网络错误 / 5xx」自动重试（合计约 8s 窗口）。
+ */
+async function fetchRetry(url: string, init?: RequestInit, retries = 6): Promise<Response> {
+  let lastError: unknown = null;
+  for (let i = 0; i <= retries; i += 1) {
+    try {
+      const resp = await fetch(url, init);
+      // 5xx 视为暂时性故障，继续重试；4xx 直接返回给调用方
+      if (resp.status >= 500 && i < retries) {
+        await delay(Math.min(300 * 2 ** i, 2000));
+        continue;
+      }
+      return resp;
+    } catch (err) {
+      lastError = err;
+      if (i >= retries) break;
+      await delay(Math.min(300 * 2 ** i, 2000));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('网络请求失败');
+}
+
 export interface RealTakeaway {
   text?: string;
   strength?: string;
@@ -158,7 +192,7 @@ export function resumeRealResearch(
 /** 拉取真实报告（completed 时才返回 report）。 */
 export async function getRealReport(runId: string): Promise<RealReport | null> {
   try {
-    const resp = await fetch(`${REAL_BASE}/research/${runId}`);
+    const resp = await fetchRetry(`${REAL_BASE}/research/${runId}`);
     if (!resp.ok) return null;
     const data = await resp.json();
     if (data.status === 'completed' && data.report) return data.report as RealReport;
@@ -174,7 +208,32 @@ export interface RealRunSummary {
   status: string;
   intent: string;
   created_at: string;
+  updated_at?: string;
   error?: string | null;
+  /** 内部阶段机：plan / research / outline / report / done */
+  stage?: string;
+  /** 调研深度 */
+  depth?: string;
+  /** 使用的模型（flash / pro） */
+  model?: string;
+  /** 进度百分比 0~1 */
+  progress?: number;
+  /** 中间产物名称 */
+  artifacts?: string[];
+  /** 真实成本（人民币） */
+  cost?: number;
+  /** 真实成本（美元，原始计价口径） */
+  cost_usd?: number;
+  /** token 总量 */
+  token_consumed_total?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  /** 检索到的来源条数 */
+  total_calls?: number;
+  /** 总耗时（秒） */
+  elapsed_seconds?: number;
+  /** 追问轮数 */
+  followups?: number;
 }
 
 /** 用量指标（token / 花费 / 调用数）。 */
@@ -283,13 +342,18 @@ export interface RealRunState {
   hitl_events?: HitlEvent[];
 }
 
-/** 从后端加载历史任务列表（前端只负责加载，记录由后端存）。 */
+/** 从后端加载历史任务列表（失败时抛异常，由调用方决定提示 / 重试）。 */
+export async function fetchRealRuns(limit = 30): Promise<RealRunSummary[]> {
+  const resp = await fetchRetry(`${REAL_BASE}/research?limit=${limit}`);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  const data = await resp.json();
+  return Array.isArray(data.items) ? (data.items as RealRunSummary[]) : [];
+}
+
+/** 从后端加载历史任务列表（后端不可用时返回空数组）。 */
 export async function listRealRuns(limit = 30): Promise<RealRunSummary[]> {
   try {
-    const resp = await fetch(`${REAL_BASE}/research?limit=${limit}`);
-    if (!resp.ok) return [];
-    const data = await resp.json();
-    return Array.isArray(data.items) ? (data.items as RealRunSummary[]) : [];
+    return await fetchRealRuns(limit);
   } catch {
     return [];
   }
@@ -298,7 +362,7 @@ export async function listRealRuns(limit = 30): Promise<RealRunSummary[]> {
 /** 加载单个任务详情（含报告）。 */
 export async function getRealRun(runId: string): Promise<RealRunDetail | null> {
   try {
-    const resp = await fetch(`${REAL_BASE}/research/${runId}`);
+    const resp = await fetchRetry(`${REAL_BASE}/research/${runId}`);
     if (!resp.ok) return null;
     return (await resp.json()) as RealRunDetail;
   } catch {
@@ -309,7 +373,7 @@ export async function getRealRun(runId: string): Promise<RealRunDetail | null> {
 /** 加载会话全局状态（阶段 / 进度 / 历史 / 中间产物注册表）。 */
 export async function getRealState(runId: string): Promise<RealRunState | null> {
   try {
-    const resp = await fetch(`${REAL_BASE}/research/${runId}/state`);
+    const resp = await fetchRetry(`${REAL_BASE}/research/${runId}/state`);
     if (!resp.ok) return null;
     return (await resp.json()) as RealRunState;
   } catch {
@@ -379,12 +443,19 @@ export async function streamRealFollow(
   question: string,
   onDelta: (text: string) => void,
   replaceIndex?: number,
+  context = '',
+  thread = '',
 ): Promise<string | null> {
   try {
     const resp = await fetch(`${REAL_BASE}/research/${runId}/follow/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, replace_index: replaceIndex ?? null }),
+      body: JSON.stringify({
+        question,
+        replace_index: replaceIndex ?? null,
+        context,
+        thread,
+      }),
     });
     if (!resp.ok || !resp.body) return null;
     const reader = resp.body.getReader();

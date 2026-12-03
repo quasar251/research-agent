@@ -33,25 +33,43 @@ class FollowRequest(BaseModel):
     question: str
     # 编辑已有追问时由前端带上其索引（0-based），生成完后原位替换
     replace_index: Optional[int] = None
+    # 「继续追问」选中的历史问答（作为上下文注入 prompt）
+    context: str = ""
+    # 会话分组：新对话时前端传新的 thread id，历史记录按此分组保留
+    thread: str = ""
 
 
 @router.get("/research")
 async def list_runs(limit: int = 30):
     store = get_store()
     items = store.list(limit)
-    summaries = [
-        {
-            "run_id": r["run_id"],
-            "status": r["status"],
-            "intent": r["intent"],
-            "created_at": r["created_at"],
-            "error": r.get("error"),
-            "stage": r.get("stage"),
-            "progress": (r.get("progress") or {}).get("percent", 0.0),
-            "artifacts": list((r.get("artifacts") or {}).keys()),
-        }
-        for r in items
-    ]
+    summaries = []
+    for r in items:
+        metrics = r.get("metrics") or {}
+        summaries.append(
+            {
+                "run_id": r["run_id"],
+                "status": r["status"],
+                "intent": r["intent"],
+                "created_at": r["created_at"],
+                "updated_at": r.get("updated_at"),
+                "error": r.get("error"),
+                "stage": r.get("stage"),
+                "depth": r.get("depth"),
+                "model": r.get("model"),
+                "progress": (r.get("progress") or {}).get("percent", 0.0),
+                "artifacts": list((r.get("artifacts") or {}).keys()),
+                # 真实成本与用量（用户控制台台账用）
+                "cost": float(metrics.get("cost") or r.get("costs") or 0.0),
+                "cost_usd": float(metrics.get("cost_usd") or 0.0),
+                "token_consumed_total": int(metrics.get("token_consumed_total") or 0),
+                "input_tokens": int(metrics.get("input_tokens") or 0),
+                "output_tokens": int(metrics.get("output_tokens") or 0),
+                "total_calls": int(metrics.get("total_calls") or 0),
+                "elapsed_seconds": float(r.get("elapsed_seconds") or 0.0),
+                "followups": len(r.get("followups") or []),
+            }
+        )
     return {"items": summaries}
 
 
@@ -138,7 +156,7 @@ async def handle_follow(run_id: str, body: FollowRequest):
         raise HTTPException(400, "question is required")
 
     # 保留非流式端点（兼容旧客户端 / 调试）
-    answer = await answer_followup(question, run)
+    answer = await answer_followup(question, run, body.context)
     if not answer:
         return {
             "run_id": run_id,
@@ -147,9 +165,11 @@ async def handle_follow(run_id: str, body: FollowRequest):
         }
     # 追问落库（新增 or 编辑替换）
     if body.replace_index is None:
-        store.append_followup(run_id, question=question, answer=answer.strip())
+        store.append_followup(run_id, question=question, answer=answer.strip(), thread=body.thread)
     else:
-        store.replace_followup(run_id, body.replace_index, question=question, answer=answer.strip())
+        store.replace_followup(
+            run_id, body.replace_index, question=question, answer=answer.strip(), thread=body.thread
+        )
     return {"run_id": run_id, "answer": answer.strip(), "ok": True}
 
 
@@ -179,7 +199,7 @@ async def handle_follow_stream(run_id: str, body: FollowRequest):
         full = ""
         failed = False
         try:
-            async for chunk in stream_followup(question, run):
+            async for chunk in stream_followup(question, run, body.context):
                 full += chunk
                 yield "data: " + json.dumps({"delta": chunk}, ensure_ascii=False) + "\n\n"
         except Exception as exc:
@@ -190,9 +210,11 @@ async def handle_follow_stream(run_id: str, body: FollowRequest):
         # 生成完成后落库（新增 or 编辑替换），前端刷新历史即可恢复追问
         if full.strip() and not failed:
             if body.replace_index is None:
-                store.append_followup(run_id, question=question, answer=full.strip())
+                store.append_followup(run_id, question=question, answer=full.strip(), thread=body.thread)
             else:
-                store.replace_followup(run_id, body.replace_index, question=question, answer=full.strip())
+                store.replace_followup(
+                    run_id, body.replace_index, question=question, answer=full.strip(), thread=body.thread
+                )
         yield "data: " + json.dumps({"done": True, "ok": bool(full.strip() and not failed)}, ensure_ascii=False) + "\n\n"
 
     return StreamingResponse(

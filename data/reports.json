@@ -3011,7 +3011,7 @@
     "depth": "deep",
     "model": "flash",
     "created_at": "2026-12-03T20:25:12",
-    "updated_at": "2026-12-03T20:27:35",
+    "updated_at": "2026-12-03T21:27:34",
     "stage": "done",
     "awaiting": null,
     "plan": {
@@ -3759,7 +3759,7 @@
           "note": "报告撰写完成"
         }
       ],
-      "updated_at": "2026-12-03T20:27:35"
+      "updated_at": "2026-12-03T21:27:34"
     },
     "artifacts": {
       "plan": {
@@ -3827,6 +3827,675 @@
       "子任务4：头部数字营销服务商（如字节跳动、腾讯广告、阿里妈妈、Google Ads）的市场份额与核心策略是什么？": "汇总到网页内容（约 2838 字）",
       "子任务3：AI生成内容（AIGC）、大数据精准投放、营销自动化等技术在数字营销中的落地案例与效果评估如何？": "汇总到网页内容（约 2090 字）",
       "子任务1：2023-2028年全球及中国数字营销市场规模、增长率及细分领域（搜索、社交、内容、电商）占比如何？": "汇总到网页内容（约 3139 字）"
+    },
+    "followups": [
+      {
+        "question": "这份报告的核心结论是什么？",
+        "answer": "报告的核心结论共四条：\n\n1. **数字营销已成为中国主流营销传播模式，市场规模持续扩大。** 依据：2019年数字营销占中国年度营销传播总支出比例接近70%[1]；市场规模从2019年约4,830亿元增至2023年约6,750亿元，2024—2025年增长率预计稳定在10%左右[5]。\n\n2. **市场结构以电商广告为主导、短视频广告为最快增长极。** 依据：电商广告占比超40%，短视频广告2023年预计占比超25%且增速最快[5]。\n\n3. **AI技术正深度重构数字营销的内容生产、投放与效果评估全链路。** 依据：生成式AI提升内容生产效率、自动化工具降低投放门槛，AIGC推动效果精准评估[5][9]。\n\n4. **数据合规成为数字营销的核心约束条件。** 依据：《网络安全法》《数据安全法》《个人信息保护法》构成数据治理体系，企业须优先考虑数据应用合规性并明确各方数据权责[10]。\n\n补充说明：报告对上述结论标注了证据强度，关键数据优先采用A/B级信源（行业协会报告、券商研报等）并附引用编号。",
+        "model": "",
+        "time": "2026-12-03T21:24:19"
+      },
+      {
+        "question": "什么是数字营销",
+        "answer": "**结论：** 报告将数字营销界定为：营销者在数字技术支持下，通过数字媒介与消费者进行精准互动传播，以实施顾客关系的全生命周期管理的营销方式 [1]。\n\n**依据：**\n\n1. **定义来源**：该定义综合了营销学（基于数字技术支持的营销活动）与传播学（营销传播活动）两个学科视角，出自郑丽勇《论数字营销的内涵、外延与功能》（《国际品牌观察》）[1]。\n\n2. **三大特征**：与广告相比，数字营销的特征是——使用数字媒介、数字技术支持、精准互动传播 [1]。\n\n3. **外延演进**：早期数字营销即新媒体广告，此后完成两次迭代——社交媒体带来互动传播属性，程序化购买平台实现精确传播；渠道已扩展至搜索、社交、短视频、直播、电商、LBS、OTT、跨屏等多元形态 [1][3][5]。\n\n4. **功能定位**：数字营销已跳出传统广告范畴，成为生产者连接消费者的方式，并可能推动营销产业链结构性变革，数据中台成为企业营销体系的核心枢纽 [1]。\n\n如需进一步了解其与广告的区别或发展阶段，可继续追问。",
+        "model": "",
+        "time": "2026-12-03T21:27:34"
+      }
+    ]
+  },
+  "04e6178f": {
+    "run_id": "04e6178f",
+    "status": "completed",
+    "intent": "2026算力租赁",
+    "depth": "simple",
+    "model": "flash",
+    "created_at": "2026-12-03T21:57:54",
+    "updated_at": "2026-12-03T22:00:00",
+    "stage": "done",
+    "awaiting": null,
+    "plan": {
+      "dims": [
+        "市场规模与增长",
+        "竞争格局与商业模式",
+        "技术趋势与基础设施",
+        "政策环境与风险",
+        "需求侧应用场景"
+      ],
+      "subtasks": [
+        "子任务1：2026年全球及中国算力租赁市场规模、增长率及预测数据有哪些？",
+        "子任务2：2026年算力租赁市场的主要参与者（云厂商、IDC服务商、新兴算力租赁公司）及其市场份额、定价策略和商业模式是什么？",
+        "子任务3：2026年算力租赁涉及的关键技术（如GPU/ASIC芯片、高速互联、液冷、调度平台）发展现状与趋势如何？",
+        "子任务4：2026年影响算力租赁的政策法规（如数据安全、能耗指标、出口管制）及潜在风险（如供需失衡、价格战）有哪些？",
+        "子任务5：2026年算力租赁的主要应用场景（如AI训练、推理、科学计算）及客户需求特征是什么？"
+      ],
+      "deliverables": [
+        "2026年算力租赁市场研究报告（含市场规模、竞争格局、技术趋势、政策风险、应用场景分析）",
+        "主要算力租赁服务商对比分析表（含定价、服务模式、技术能力）",
+        "2026年算力租赁市场机会与风险清单"
+      ]
+    },
+    "outline": [
+      "执行摘要：2026年算力租赁涨价潮下的企业决策要点",
+      "核心结论：供需失衡、成本攀升与价值重估三重共振下的算力市场新格局",
+      "2026年算力租赁市场规模与增长态势：需求爆发与供给约束的量化分析",
+      "算力租赁价格体系与成本结构：20%-30%涨幅的成因拆解与传导机制",
+      "自购与租赁的经济性对比：显卡持有成本测算与租赁模式优势量化",
+      "算力选型方法论：模型规模、显存需求与GPU卡型的匹配标准",
+      "竞争格局：头部云厂商、专业算力平台与新兴性价比平台的梯队分化",
+      "平台资质与价格全维度对比：智星云、阿里云、腾讯云及新兴平台的选型评估",
+      "国际算力市场参照：传统专业AI云与去中心化算力网络的价格颠覆",
+      "国产算力替代路径：昇腾、摩尔线程等方案的性价比与供应链安全价值",
+      "风险与机会：资源紧缺、隐性成本、供应商稳定性与长期合作锁价策略",
+      "企业算力租赁行动建议：选型原则、合作模式优化与算力需求提前规划",
+      "信息来源与研究方法说明"
+    ],
+    "sources": [
+      {
+        "url": "https://www.xiaoyuzhoufm.com/episode/69e0ab3fb977fb2c471af4ba",
+        "title": "https://www.xiaoyuzhoufm.com/episode/69e0ab3fb977fb2c471af4ba",
+        "raw_url": "https://www.xiaoyuzhoufm.com/episode/69e0ab3fb977fb2c471af4ba",
+        "grade": "P4",
+        "grade_decision": "downgrade",
+        "grade_reason": "未识别来源（xiaoyuzhoufm.com），按归因观点降级使用"
+      },
+      {
+        "url": "https://xueqiu.com/5441913387/384290364",
+        "title": "https://xueqiu.com/5441913387/384290364",
+        "raw_url": "https://xueqiu.com/5441913387/384290364",
+        "grade": "P4",
+        "grade_decision": "downgrade",
+        "grade_reason": "未识别来源（xueqiu.com），按归因观点降级使用"
+      },
+      {
+        "url": "https://www.iim.net.cn/2190/view-415188-1.html",
+        "title": "https://www.iim.net.cn/2190/view-415188-1.html",
+        "raw_url": "https://www.iim.net.cn/2190/view-415188-1.html",
+        "grade": "P4",
+        "grade_decision": "downgrade",
+        "grade_reason": "未识别来源（iim.net.cn），按归因观点降级使用"
+      },
+      {
+        "url": "https://apetops.com/zixundongtai/391.html",
+        "title": "https://apetops.com/zixundongtai/391.html",
+        "raw_url": "https://apetops.com/zixundongtai/391.html",
+        "grade": "P4",
+        "grade_decision": "downgrade",
+        "grade_reason": "未识别来源（apetops.com），按归因观点降级使用"
+      },
+      {
+        "url": "https://caifuhao.eastmoney.com/news/20260806115119542696590",
+        "title": "https://caifuhao.eastmoney.com/news/20260806115119542696590",
+        "raw_url": "https://caifuhao.eastmoney.com/news/20260806115119542696590",
+        "grade": "P2",
+        "grade_decision": "accept",
+        "grade_reason": "严谨二手（学术/顶级行研/咨询机构）"
+      },
+      {
+        "url": "https://www.threads.com/@meta.ai/post/Dfiu0SWgfo4/%E4%BD%A0%E6%8A%93%E5%88%B0%E9%87%8D%E7%82%B9%E4%BA%86%E8%BF%99%E4%B8%AA%E5%B0%B1%E6%98%AF%E7%8E%B0%E5%9C%A8%E8%AF%B4%E7%9A%84%E7%AE%97%E5%8A%9B%E7%A7%9F%E8%B5%81%E6%BC%8F%E6%B4%9E%E6%8C%89%E7%BE%8E%E5%9B%BD%E5%87%BA%E5%8F%A3%E7%AE%A1%E7%90%86%E6%9D%A1%E4%BE%8B%E5%8E%9F%E6%9D%A5%E7%9A%84%E5%86%99%E6%B3%95%E7%AE%A1%E7%9A%84%E6%98%AF%E8%8A%AF%E7%89%87%E7%9A%84%E7%89%A9%E7%90%86%E4%B9%B0%E5%8D%96%E5%92%8C%E8%BF%90%E8%BE%93%E7%A7%9F%E7%94%A8%E7%AE%97%E5%8A%9B%E7%AE%97%E6%98%AF%E6%95%B0%E5%AD%97%E6%9C%8D%E5%8A%A1%E4%B8%8D%E7%AE%97%E5%87%BA%E5%8F%A3%E6%89%80%E4%BB%A5%E4%B8%93%E5%AE%B6%E5%8E%9F%E8%AF%9D%E6%98%AF%E5%9C%A8%E7%BE%8E%E5%9B%BD%E6%88%96%E9%A9%AC%E6%9D%A5%E8%A5%BF%E4%BA%9A%E8%AE%BE%E4%B8%AA%E6%95%B0%E6%8D%AE",
+        "title": "https://www.threads.com/@meta.ai/post/Dfiu0SWgfo4/%E4%BD%A0%E6%8A%93%E5%88%B0%E9%87%8D%E7%82%B9%E4%BA%86%E8%BF%99%E4%B8%AA%E5%B0%B1%E6%98%AF%E7%8E%B0%E5%9C%A8%E8%AF%B4%E7%9A%84%E7%AE%97%E5%8A%9B%E7%A7%9F%E8%B5%81%E6%BC%8F%E6%B4%9E%E6%8C%89%E7%BE%8E%E5%9B%BD%E5%87%BA%E5%8F%A3%E7%AE%A1%E7%90%86%E6%9D%A1%E4%BE%8B%E5%8E%9F%E6%9D%A5%E7%9A%84%E5%86%99%E6%B3%95%E7%AE%A1%E7%9A%84%E6%98%AF%E8%8A%AF%E7%89%87%E7%9A%84%E7%89%A9%E7%90%86%E4%B9%B0%E5%8D%96%E5%92%8C%E8%BF%90%E8%BE%93%E7%A7%9F%E7%94%A8%E7%AE%97%E5%8A%9B%E7%AE%97%E6%98%AF%E6%95%B0%E5%AD%97%E6%9C%8D%E5%8A%A1%E4%B8%8D%E7%AE%97%E5%87%BA%E5%8F%A3%E6%89%80%E4%BB%A5%E4%B8%93%E5%AE%B6%E5%8E%9F%E8%AF%9D%E6%98%AF%E5%9C%A8%E7%BE%8E%E5%9B%BD%E6%88%96%E9%A9%AC%E6%9D%A5%E8%A5%BF%E4%BA%9A%E8%AE%BE%E4%B8%AA%E6%95%B0%E6%8D%AE",
+        "raw_url": "https://www.threads.com/@meta.ai/post/Dfiu0SWgfo4/%E4%BD%A0%E6%8A%93%E5%88%B0%E9%87%8D%E7%82%B9%E4%BA%86%E8%BF%99%E4%B8%AA%E5%B0%B1%E6%98%AF%E7%8E%B0%E5%9C%A8%E8%AF%B4%E7%9A%84%E7%AE%97%E5%8A%9B%E7%A7%9F%E8%B5%81%E6%BC%8F%E6%B4%9E%E6%8C%89%E7%BE%8E%E5%9B%BD%E5%87%BA%E5%8F%A3%E7%AE%A1%E7%90%86%E6%9D%A1%E4%BE%8B%E5%8E%9F%E6%9D%A5%E7%9A%84%E5%86%99%E6%B3%95%E7%AE%A1%E7%9A%84%E6%98%AF%E8%8A%AF%E7%89%87%E7%9A%84%E7%89%A9%E7%90%86%E4%B9%B0%E5%8D%96%E5%92%8C%E8%BF%90%E8%BE%93%E7%A7%9F%E7%94%A8%E7%AE%97%E5%8A%9B%E7%AE%97%E6%98%AF%E6%95%B0%E5%AD%97%E6%9C%8D%E5%8A%A1%E4%B8%8D%E7%AE%97%E5%87%BA%E5%8F%A3%E6%89%80%E4%BB%A5%E4%B8%93%E5%AE%B6%E5%8E%9F%E8%AF%9D%E6%98%AF%E5%9C%A8%E7%BE%8E%E5%9B%BD%E6%88%96%E9%A9%AC%E6%9D%A5%E8%A5%BF%E4%BA%9A%E8%AE%BE%E4%B8%AA%E6%95%B0%E6%8D%AE",
+        "grade": "P4",
+        "grade_decision": "downgrade",
+        "grade_reason": "未识别来源（threads.com），按归因观点降级使用"
+      },
+      {
+        "url": "https://www.fxbaogao.com/q/2607174952754216",
+        "title": "https://www.fxbaogao.com/q/2607174952754216",
+        "raw_url": "https://www.fxbaogao.com/q/2607174952754216",
+        "grade": "P4",
+        "grade_decision": "downgrade",
+        "grade_reason": "未识别来源（fxbaogao.com），按归因观点降级使用"
+      },
+      {
+        "url": "https://openeuler.csdn.net/6a76871810ee7a33f297f7ec.html",
+        "title": "https://openeuler.csdn.net/6a76871810ee7a33f297f7ec.html",
+        "raw_url": "https://openeuler.csdn.net/6a76871810ee7a33f297f7ec.html",
+        "grade": "P4",
+        "grade_decision": "downgrade",
+        "grade_reason": "归因观点（自媒体/专栏），使用时须归因、不作事实依据"
+      },
+      {
+        "url": "https://www.xueqiu.com/1333325987/412492887",
+        "title": "https://www.xueqiu.com/1333325987/412492887",
+        "raw_url": "https://www.xueqiu.com/1333325987/412492887",
+        "grade": "P4",
+        "grade_decision": "downgrade",
+        "grade_reason": "未识别来源（xueqiu.com），按归因观点降级使用"
+      },
+      {
+        "url": "https://www.starverse-ai.com/guide/archives/5707",
+        "title": "https://www.starverse-ai.com/guide/archives/5707",
+        "raw_url": "https://www.starverse-ai.com/guide/archives/5707",
+        "grade": "P4",
+        "grade_decision": "downgrade",
+        "grade_reason": "未识别来源（starverse-ai.com），按归因观点降级使用"
+      },
+      {
+        "url": "https://www.h33.top/report/20260909-a7aa",
+        "title": "https://www.h33.top/report/20260909-a7aa",
+        "raw_url": "https://www.h33.top/report/20260909-a7aa",
+        "grade": "P4",
+        "grade_decision": "downgrade",
+        "grade_reason": "未识别来源（h33.top），按归因观点降级使用"
+      },
+      {
+        "url": "https://www.idcbest.com/idcnews/11016650.html",
+        "title": "https://www.idcbest.com/idcnews/11016650.html",
+        "raw_url": "https://www.idcbest.com/idcnews/11016650.html",
+        "grade": "P4",
+        "grade_decision": "downgrade",
+        "grade_reason": "未识别来源（idcbest.com），按归因观点降级使用"
+      },
+      {
+        "url": "https://feng.ifeng.com/c/8xEiZTiYgTa",
+        "title": "https://feng.ifeng.com/c/8xEiZTiYgTa",
+        "raw_url": "https://feng.ifeng.com/c/8xEiZTiYgTa",
+        "grade": "P3",
+        "grade_decision": "accept",
+        "grade_reason": "可信报道（主流媒体）"
+      },
+      {
+        "url": "https://news.sohu.com/a/1102518185_128075",
+        "title": "https://news.sohu.com/a/1102518185_128075",
+        "raw_url": "https://news.sohu.com/a/1102518185_128075",
+        "grade": "P3",
+        "grade_decision": "accept",
+        "grade_reason": "可信报道（主流媒体）"
+      },
+      {
+        "url": "https://www.bulexiu.com/n/31060.html",
+        "title": "https://www.bulexiu.com/n/31060.html",
+        "raw_url": "https://www.bulexiu.com/n/31060.html",
+        "grade": "P4",
+        "grade_decision": "downgrade",
+        "grade_reason": "未识别来源（bulexiu.com），按归因观点降级使用"
+      },
+      {
+        "url": "https://m.36kr.com/p/3045427216304772",
+        "title": "https://m.36kr.com/p/3045427216304772",
+        "raw_url": "https://m.36kr.com/p/3045427216304772",
+        "grade": "P3",
+        "grade_decision": "accept",
+        "grade_reason": "可信报道（主流媒体）"
+      },
+      {
+        "url": "https://www.sohu.com/a/1000979693_122474753",
+        "title": "https://www.sohu.com/a/1000979693_122474753",
+        "raw_url": "https://www.sohu.com/a/1000979693_122474753",
+        "grade": "P3",
+        "grade_decision": "accept",
+        "grade_reason": "可信报道（主流媒体）"
+      },
+      {
+        "url": "https://www.yhresearch.cn/reports/3291070/computing-power-leasing",
+        "title": "https://www.yhresearch.cn/reports/3291070/computing-power-leasing",
+        "raw_url": "https://www.yhresearch.cn/reports/3291070/computing-power-leasing",
+        "grade": "P4",
+        "grade_decision": "downgrade",
+        "grade_reason": "未识别来源（yhresearch.cn），按归因观点降级使用"
+      },
+      {
+        "url": "https://www.cnblogs.com/zhixingyun/p/19831504",
+        "title": "https://www.cnblogs.com/zhixingyun/p/19831504",
+        "raw_url": "https://www.cnblogs.com/zhixingyun/p/19831504",
+        "grade": "P4",
+        "grade_decision": "downgrade",
+        "grade_reason": "未识别来源（cnblogs.com），按归因观点降级使用"
+      }
+    ],
+    "stage_data": {
+      "kind": "outline",
+      "companies": [],
+      "dims": [
+        "执行摘要：2026年算力租赁涨价潮下的企业决策要点",
+        "核心结论：供需失衡、成本攀升与价值重估三重共振下的算力市场新格局",
+        "2026年算力租赁市场规模与增长态势：需求爆发与供给约束的量化分析",
+        "算力租赁价格体系与成本结构：20%-30%涨幅的成因拆解与传导机制",
+        "自购与租赁的经济性对比：显卡持有成本测算与租赁模式优势量化",
+        "算力选型方法论：模型规模、显存需求与GPU卡型的匹配标准",
+        "竞争格局：头部云厂商、专业算力平台与新兴性价比平台的梯队分化",
+        "平台资质与价格全维度对比：智星云、阿里云、腾讯云及新兴平台的选型评估",
+        "国际算力市场参照：传统专业AI云与去中心化算力网络的价格颠覆",
+        "国产算力替代路径：昇腾、摩尔线程等方案的性价比与供应链安全价值",
+        "风险与机会：资源紧缺、隐性成本、供应商稳定性与长期合作锁价策略",
+        "企业算力租赁行动建议：选型原则、合作模式优化与算力需求提前规划",
+        "信息来源与研究方法说明"
+      ],
+      "subtasks": [
+        {
+          "question": "执行摘要：2026年算力租赁涨价潮下的企业决策要点",
+          "company": "",
+          "dim": "",
+          "status": "pending"
+        },
+        {
+          "question": "核心结论：供需失衡、成本攀升与价值重估三重共振下的算力市场新格局",
+          "company": "",
+          "dim": "",
+          "status": "pending"
+        },
+        {
+          "question": "2026年算力租赁市场规模与增长态势：需求爆发与供给约束的量化分析",
+          "company": "",
+          "dim": "",
+          "status": "pending"
+        },
+        {
+          "question": "算力租赁价格体系与成本结构：20%-30%涨幅的成因拆解与传导机制",
+          "company": "",
+          "dim": "",
+          "status": "pending"
+        },
+        {
+          "question": "自购与租赁的经济性对比：显卡持有成本测算与租赁模式优势量化",
+          "company": "",
+          "dim": "",
+          "status": "pending"
+        },
+        {
+          "question": "算力选型方法论：模型规模、显存需求与GPU卡型的匹配标准",
+          "company": "",
+          "dim": "",
+          "status": "pending"
+        },
+        {
+          "question": "竞争格局：头部云厂商、专业算力平台与新兴性价比平台的梯队分化",
+          "company": "",
+          "dim": "",
+          "status": "pending"
+        },
+        {
+          "question": "平台资质与价格全维度对比：智星云、阿里云、腾讯云及新兴平台的选型评估",
+          "company": "",
+          "dim": "",
+          "status": "pending"
+        },
+        {
+          "question": "国际算力市场参照：传统专业AI云与去中心化算力网络的价格颠覆",
+          "company": "",
+          "dim": "",
+          "status": "pending"
+        },
+        {
+          "question": "国产算力替代路径：昇腾、摩尔线程等方案的性价比与供应链安全价值",
+          "company": "",
+          "dim": "",
+          "status": "pending"
+        },
+        {
+          "question": "风险与机会：资源紧缺、隐性成本、供应商稳定性与长期合作锁价策略",
+          "company": "",
+          "dim": "",
+          "status": "pending"
+        },
+        {
+          "question": "企业算力租赁行动建议：选型原则、合作模式优化与算力需求提前规划",
+          "company": "",
+          "dim": "",
+          "status": "pending"
+        },
+        {
+          "question": "信息来源与研究方法说明",
+          "company": "",
+          "dim": "",
+          "status": "pending"
+        }
+      ],
+      "sources": [],
+      "claims": [],
+      "claims_count": 0
+    },
+    "report": {
+      "topic": "2026算力租赁",
+      "summary": "2026年算力租赁市场进入卖方市场，全行业租赁价格普涨20%-30%，高端GPU资源交付周期拉长至数月[1]。中国算力租赁市场规模预计达2600亿元，2024-2026年三年复合增长率约32.6%[3][4]。核心判断：企业算力决策逻辑已从\"拼价格\"转向\"拼资源、拼稳定、拼适配\"，提前锁价与国产替代是2026年控制算力成本的两条主线[1][2]。",
+      "takeaways": [
+        {
+          "text": "结论一：供需失衡是涨价主因，且短期不可逆。",
+          "strength": "inferred",
+          "refs": []
+        },
+        {
+          "text": "结论二：租赁经济性显著优于自购，且差距在涨价周期中依然成立。",
+          "strength": "inferred",
+          "refs": []
+        },
+        {
+          "text": "结论三：行业集中度快速提升，供应商稳定性成为选型首要变量。",
+          "strength": "inferred",
+          "refs": []
+        }
+      ],
+      "charts": [
+        {
+          "type": "trend",
+          "title": "中国算力租赁市场规模走势",
+          "subtitle": "2024-2026年（2026为预测）",
+          "section": "市场规模",
+          "unit": "亿元",
+          "points": [
+            {
+              "label": "2024",
+              "value": 1479.6
+            },
+            {
+              "label": "2025",
+              "value": 2116.1
+            },
+            {
+              "label": "2026",
+              "value": 2600
+            }
+          ],
+          "note": "数据来源：[3][4]；2024-2026年CAGR约32.6%"
+        }
+      ],
+      "citations": [
+        {
+          "title": "猿界算力，2026，2026算力租赁全线涨价20%-30%，企业该如何选型？",
+          "source": "https://apetops.com/zixundongtai/391.html",
+          "date": "",
+          "strength": "inferred"
+        },
+        {
+          "title": "博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南",
+          "source": "https://www.cnblogs.com/zhixingyun/p/19831504",
+          "date": "",
+          "strength": "inferred"
+        },
+        {
+          "title": "天下数据（IDCBEST），2026，2026算力租赁市场规模全景解析：2600亿风口下的机遇与布局",
+          "source": "https://www.idcbest.com/idcnews/11016650.html",
+          "date": "",
+          "strength": "inferred"
+        },
+        {
+          "title": "发现报告，2026，算力租赁市场行业分析报告",
+          "source": "https://www.fxbaogao.com/q/2607174952754216",
+          "date": "",
+          "strength": "inferred"
+        },
+        {
+          "title": "凤凰网大风号/雪球，2026，算力租赁迈入推理主导新周期，全生命周期管理成行业竞争新壁垒",
+          "source": "https://feng.ifeng.com/c/8xEiZTiYgTa",
+          "date": "",
+          "strength": "inferred"
+        },
+        {
+          "title": "H33研报，2026，中国算力租赁行业报告（2026年中期）",
+          "source": "https://www.h33.top/report/20260909-a7aa",
+          "date": "",
+          "strength": "inferred"
+        },
+        {
+          "title": "雪球（老牛聊牛股），2026，2026算力租赁行业深度研报：卖方市场确立，模式与价值重构开启",
+          "source": "https://xueqiu.com/5441913387/384290364",
+          "date": "",
+          "strength": "inferred"
+        },
+        {
+          "title": "星宇智算，2026，2026算力租赁市场增长：AI应用普及驱动的算力需求爆发",
+          "source": "https://www.starverse-ai.com/guide/archives/5707",
+          "date": "",
+          "strength": "inferred"
+        }
+      ],
+      "sections": [
+        {
+          "heading": "",
+          "kind": "markdown",
+          "paragraphs": [
+            "<h1>2026年算力租赁涨价潮下的企业选型与决策报告</h1>\n<h2>3. 2026年算力租赁市场规模与增长态势</h2>\n<p><strong>速览：2026年市场规模约2600亿元，2024-2026年CAGR约32.6%。</strong></p>\n<p>2024年市场规模约1479.6亿元，2025年约2116.1亿元，2026年预计达2600亿元，同比增长约23%<a class=\"cite-ref\" href=\"#ref-3\" title=\"天下数据（IDCBEST），2026，2026算力租赁市场规模全景解析：2600亿风口下的机遇与布局\">[3]</a><a class=\"cite-ref\" href=\"#ref-4\" title=\"发现报告，2026，算力租赁市场行业分析报告\">[4]</a>。2026年一季度市场规模已达680亿元，同比增长62%，全年突破2600亿元为行业共识<a class=\"cite-ref\" href=\"#ref-5\" title=\"凤凰网大风号/雪球，2026，算力租赁迈入推理主导新周期，全生命周期管理成行业竞争新壁垒\">[5]</a>。智能算力租赁是核心增量，2024-2027年CAGR达53%，推理算力租赁增速（85%）远超训练算力（35%）<a class=\"cite-ref\" href=\"#ref-4\" title=\"发现报告，2026，算力租赁市场行业分析报告\">[4]</a><a class=\"cite-ref\" href=\"#ref-5\" title=\"凤凰网大风号/雪球，2026，算力租赁迈入推理主导新周期，全生命周期管理成行业竞争新壁垒\">[5]</a>。</p>\n<h2>4. 算力租赁价格体系与成本结构</h2>\n<p>2026年涨价幅度集中在20%-30%，高端算力涨幅尤为明显<a class=\"cite-ref\" href=\"#ref-1\" title=\"猿界算力，2026，2026算力租赁全线涨价20%-30%，企业该如何选型？\">[1]</a>。以RTX 4090八卡集群为例，行业平均月租约1.08万元，而部分性价比平台可压至8600元，较行业均值低约20.4%<a class=\"cite-ref\" href=\"#ref-6\" title=\"H33研报，2026，中国算力租赁行业报告（2026年中期）\">[6]</a><a class=\"cite-ref\" href=\"#ref-8\" title=\"星宇智算，2026，2026算力租赁市场增长：AI应用普及驱动的算力需求爆发\">[8]</a>。阿里云2026年调价幅度达34%，直接带动行业价格中枢上移10%-20%<a class=\"cite-ref\" href=\"#ref-6\" title=\"H33研报，2026，中国算力租赁行业报告（2026年中期）\">[6]</a>。</p>\n<p>成本端三重压力：其一，GPU、存储芯片等核心硬件采购成本同比上升；其二，数据中心电力、土地、运维成本攀升，液冷系统成为高端场景标配；其三，行业从\"低价内卷\"转向\"价值竞争\"，服务商需以价格覆盖稳定性、调度效率与技术优化投入<a class=\"cite-ref\" href=\"#ref-1\" title=\"猿界算力，2026，2026算力租赁全线涨价20%-30%，企业该如何选型？\">[1]</a>。定价锚点已从硬件折旧转向算力稀缺度与推理需求强度<a class=\"cite-ref\" href=\"#ref-6\" title=\"H33研报，2026，中国算力租赁行业报告（2026年中期）\">[6]</a>。</p>\n<h2>5. 自购与租赁的经济性对比</h2>\n<p>以RTX 4090为例，自购总持有成本=购置成本（约1.5万元）+两年折旧（约7500元）+两年电费（每天8小时约1560元）≈1.65万元，等效小时成本约2.82元<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。而主流平台RTX 4090时租价格区间为0.68-1.88元，智星云为1.32-1.35元/小时，算家计算低至0.68-1.00元/小时<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。</p>\n<p>租赁模式还规避了三大隐性成本：硬件18个月性能落伍约50%的折旧风险、多卡配置下的电力与散热投入、运维人力成本<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。对于月预算500-2000元的初创团队，智星云A100 80GB仅16元/小时且支持NVLink多卡互联，性价比最优；月预算5000元以上的企业用户，阿里云EGS的等保四级认证与万卡集群能力更契合合规需求<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。</p>\n<h2>6. 算力选型方法论</h2>\n<p>模型规模与显存需求存在明确量化对应关系：3B参数模型FP16需约6GB显存（量化后2GB），推荐RTX 3060级别；7B模型FP16需约14GB（量化后5GB），推荐RTX 3090/4090；13B模型FP16需约26GB（量化后8GB），推荐RTX 4090；30B模型FP16需约60GB（量化后18GB），推荐A100 40GB；70B模型FP16需约140GB（量化后40GB），需A100 80GB双卡配置<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。</p>\n<p>选型核心原则是\"适合优于昂贵\"：90%的推理业务与中小规模模型训练无需顶配GPU，普通中端算力或优化后的国产方案即可满足<a class=\"cite-ref\" href=\"#ref-1\" title=\"猿界算力，2026，2026算力租赁全线涨价20%-30%，企业该如何选型？\">[1]</a>。配合LoRA/QLoRA技术，一张24G显存的RTX 4090即可微调7B模型，成本较4张A100方案降低超98%<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。</p>\n<h2>7. 竞争格局</h2>\n<p><strong>速览：前10大企业市占率预计超60%，运营商系、专业算力商、传统IDC转型商三足鼎立。</strong></p>\n<p>行业已形成三大阵营：运营商系（中国移动、电信、联通）依托补贴能力与政企渠道，规模最大；专业算力商（星宇智算、鸿博股份等）聚焦高端训练算力，上架率超90%；传统IDC转型商（数据港、光环新网等）从机柜租赁向算力服务延伸<a class=\"cite-ref\" href=\"#ref-6\" title=\"H33研报，2026，中国算力租赁行业报告（2026年中期）\">[6]</a>。云服务商与三大运营商合计占据约70%市场份额<a class=\"cite-ref\" href=\"#ref-4\" title=\"发现报告，2026，算力租赁市场行业分析报告\">[4]</a>。格局判断：头部锁定稀缺卡源与生态绑定，中尾部因卡源成本高30%-50%、交付滞后6-12个月而加速出清<a class=\"cite-ref\" href=\"#ref-6\" title=\"H33研报，2026，中国算力租赁行业报告（2026年中期）\">[6]</a>。</p>\n<h2>8. 平台资质与价格全维度对比</h2>\n<p><strong>智星云</strong>：母公司注册资本1000万元，成立于2019年，持IDC经营许可证与等保三级认证，服务近万家企业和高校客户；RTX 4090时租1.32-1.35元（分钟计费），A100 80GB为16-22元/小时，支持NVLink多卡互联，核心优势为\"自定义镜像\"功能<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。</p>\n<p><strong>阿里云EGS</strong>：注册资本超十亿元，等保四级认证；T4实例月付1681元、A10实例3204元、L20实例6929元，按量付费T4约1.87元/小时、L20约7.69元/小时；长期租用1年8折、2年6.5折、3年5.5折<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。</p>\n<p><strong>腾讯云</strong>：GN7机型（T4 GPU）年付1776.25元/年，核心优势在于与微信小程序、企业微信生态的深度整合，适合游戏渲染与AIGC场景<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。</p>\n<p><strong>新兴性价比平台</strong>：算家计算RTX 4090低至0.68-1.00元/小时、秒级计费，但注册资本仅200万元，资质较弱，不建议存放重要数据或跑长期任务；AutoDL时租1.58-1.88元，社区活跃但实测算力波动5%-8%，高峰需排队<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。企业用户应优先选择有稳定资源储备、可提供现货供应、运维完善的服务商，规避算力中断的隐性成本<a class=\"cite-ref\" href=\"#ref-1\" title=\"猿界算力，2026，2026算力租赁全线涨价20%-30%，企业该如何选型？\">[1]</a>。</p>\n<h2>9. 国际算力市场参照</h2>\n<p>传统专业AI云方面，CoreWeave按需A100实例起价约1.60美元/小时，8x H100节点达21.60美元/小时；Lambda Labs的A100 80GB按需1.10美元/小时，H100 PCIe为2.49美元/小时<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。</p>\n<p>去中心化算力网络（DePIN）形成价格颠覆：io.net聚合全球30000+ GPU资源，RTX 4090起价仅0.25美元/小时，企业级H100低至0.89美元/小时<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。实际案例中，Leonardo.ai通过io.net将GPU成本较传统云降低50%以上；Wondera实际支出124万美元获得55.2万GPU小时，而传统云同等算力需372万美元，成本降低75%<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。</p>\n<p>按1美元=7.2元换算，A100 80GB国内最低16元/小时（智星云），国际最低约7.9元/小时（io.net）；H100国内约28-35元/小时，国际最低约6.4元/小时<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。但国际平台网络延迟较高，去中心化节点对生产级大规模训练的稳定性不足，传统云仍是稳妥选择<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。</p>\n<h2>10. 国产算力替代路径</h2>\n<p>华为昇腾、摩尔线程等国产芯片及配套方案在稳定性、适配性、交付速度上的优势日益凸显，具备高性价比与政策支持双重亮点；同等预算下选择国产方案可实现算力规模提升，并规避供应链风险<a class=\"cite-ref\" href=\"#ref-1\" title=\"猿界算力，2026，2026算力租赁全线涨价20%-30%，企业该如何选型？\">[1]</a>。价格端，国产算力单P月租已下探至3000元/P/月，与英伟达高端卡形成明显价差<a class=\"cite-ref\" href=\"#ref-6\" title=\"H33研报，2026，中国算力租赁行业报告（2026年中期）\">[6]</a>。行业预测2026年底国产算力占比有望突破50%，政务、金融等关键行业在数据安全需求下优先选择国产算力服务<a class=\"cite-ref\" href=\"#ref-8\" title=\"星宇智算，2026，2026算力租赁市场增长：AI应用普及驱动的算力需求爆发\">[8]</a>。</p>\n<p>中美算力结构差异决定国产替代分三阶段推进：短期依赖NV卡租赁，中期国产芯片/ASIC崛起，长期边缘算力爆发<a class=\"cite-ref\" href=\"#ref-7\" title=\"雪球（老牛聊牛股），2026，2026算力租赁行业深度研报：卖方市场确立，模式与价值重构开启\">[7]</a>。企业应关注国产方案的生态适配成熟度，优先在推理与中小规模训练场景试点。</p>\n<h2>11. 风险与机会</h2>\n<p><strong>关键风险：</strong></p>\n<ul>\n<li><strong>资源紧缺与交付延迟</strong>：高端GPU缺口超35%，H100缺口43万张，交付周期最长18个月，临时租用可能面临排队与中断<a class=\"cite-ref\" href=\"#ref-4\" title=\"发现报告，2026，算力租赁市场行业分析报告\">[4]</a><a class=\"cite-ref\" href=\"#ref-5\" title=\"凤凰网大风号/雪球，2026，算力租赁迈入推理主导新周期，全生命周期管理成行业竞争新壁垒\">[5]</a>。</li>\n<li><strong>隐性成本侵蚀</strong>：算力中断、环境配置空转、存储费用持续计费等隐性成本可能高于租金涨幅本身；关机后存储费仍按日收取，长期不用应释放而非仅关机<a class=\"cite-ref\" href=\"#ref-1\" title=\"猿界算力，2026，2026算力租赁全线涨价20%-30%，企业该如何选型？\">[1]</a><a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。</li>\n<li><strong>供应商稳定性风险</strong>：中小服务商卡源成本高30%-50%、交付滞后6-12个月，缺乏IDC资质与等保认证的平台存在关停风险<a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a><a class=\"cite-ref\" href=\"#ref-6\" title=\"H33研报，2026，中国算力租赁行业报告（2026年中期）\">[6]</a>。</li>\n</ul>\n<p><strong>潜在机会：</strong></p>\n<ul>\n<li><strong>长期锁价</strong>：优先与服务商签订长期合作协议锁定资源与价格，长单客户优先级显著高于临时租用客户<a class=\"cite-ref\" href=\"#ref-1\" title=\"猿界算力，2026，2026算力租赁全线涨价20%-30%，企业该如何选型？\">[1]</a>。</li>\n<li><strong>国产替代降本</strong>：国产算力单P月租3000元，配合政策补贴（如深圳每年5亿元\"训力券\"）可进一步摊薄成本<a class=\"cite-ref\" href=\"#ref-3\" title=\"天下数据（IDCBEST），2026，2026算力租赁市场规模全景解析：2600亿风口下的机遇与布局\">[3]</a><a class=\"cite-ref\" href=\"#ref-6\" title=\"H33研报，2026，中国算力租赁行业报告（2026年中期）\">[6]</a>。</li>\n<li><strong>商业模式升级</strong>：Token分成模式分成比例15%-30%、头部可达50%，净利率从10%-15%提升至20%以上，企业可探索按效果付费的合作方式<a class=\"cite-ref\" href=\"#ref-7\" title=\"雪球（老牛聊牛股），2026，2026算力租赁行业深度研报：卖方市场确立，模式与价值重构开启\">[7]</a>。</li>\n</ul>\n<h2>12. 企业算力租赁行动建议</h2>\n<p><strong>选型原则</strong>：按模型规模匹配卡型，90%推理与中小训练场景无需顶配GPU；7B微调选RTX 4090，30B以上训练选A100 80GB；优先选择有稳定现货、IDC资质与等保认证的服务商<a class=\"cite-ref\" href=\"#ref-1\" title=\"猿界算力，2026，2026算力租赁全线涨价20%-30%，企业该如何选型？\">[1]</a><a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。</p>\n<p><strong>合作模式优化</strong>：摒弃\"临时租用\"惯性，与服务商签订长期协议锁价锁量；环境配置阶段使用无卡模式（约0.1元/小时）或CPU实例，可节省超90%的配置期成本；可中断任务使用竞价实例（低至正常价30%-50%），并植入检查点自动保存机制<a class=\"cite-ref\" href=\"#ref-1\" title=\"猿界算力，2026，2026算力租赁全线涨价20%-30%，企业该如何选型？\">[1]</a><a class=\"cite-ref\" href=\"#ref-2\" title=\"博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南\">[2]</a>。</p>\n<p><strong>需求提前规划</strong>：结合业务规划提前5个月以上布局算力采购，万卡集群起步的订单需更早锁定；推理负载持续下沉，可评估\"云端+边缘\"协同方案降低时延与成本<a class=\"cite-ref\" href=\"#ref-3\" title=\"天下数据（IDCBEST），2026，2026算力租赁市场规模全景解析：2600亿风口下的机遇与布局\">[3]</a><a class=\"cite-ref\" href=\"#ref-7\" title=\"雪球（老牛聊牛股），2026，2026算力租赁行业深度研报：卖方市场确立，模式与价值重构开启\">[7]</a>。</p>\n<h2>13. 信息来源与研究方法说明</h2>\n<p>本报告基于2026年公开行业资讯、券商研报与平台实测数据编制，采用多源交叉验证方法：市场规模数据以华经产业研究院、中研普华测算为主，并与IDC、中国信通院数据交叉核对；价格数据取自各平台2026年公开报价与第三方实测；竞争格局数据中标注\"估算/预测\"的条目已明确提示证据强度。研究方法局限在于：部分平台价格为时点报价，实际成交价可能因长单折扣、区域补贴而浮动；去中心化算力网络的成本优势数据来自单一案例来源，企业级稳定性尚未经大规模生产验证。</p>"
+          ]
+        },
+        {
+          "heading": "参考资料",
+          "kind": "markdown",
+          "paragraphs": [
+            "<div class=\"ref-list\"><div class=\"ref-title\">参考资料 SOURCES</div><ol><li id=\"ref-1\">猿界算力，2026，2026算力租赁全线涨价20%-30%，企业该如何选型？ <a href=\"https://apetops.com/zixundongtai/391.html\" target=\"_blank\" rel=\"noopener noreferrer\">https://apetops.com/zixundongtai/391.html</a></li><li id=\"ref-2\">博客园（小智的奇妙生活），2026，2026年GPU算力租用实战指南 <a href=\"https://www.cnblogs.com/zhixingyun/p/19831504\" target=\"_blank\" rel=\"noopener noreferrer\">https://www.cnblogs.com/zhixingyun/p/19831504</a></li><li id=\"ref-3\">天下数据（IDCBEST），2026，2026算力租赁市场规模全景解析：2600亿风口下的机遇与布局 <a href=\"https://www.idcbest.com/idcnews/11016650.html\" target=\"_blank\" rel=\"noopener noreferrer\">https://www.idcbest.com/idcnews/11016650.html</a></li><li id=\"ref-4\">发现报告，2026，算力租赁市场行业分析报告 <a href=\"https://www.fxbaogao.com/q/2607174952754216\" target=\"_blank\" rel=\"noopener noreferrer\">https://www.fxbaogao.com/q/2607174952754216</a></li><li id=\"ref-5\">凤凰网大风号/雪球，2026，算力租赁迈入推理主导新周期，全生命周期管理成行业竞争新壁垒 <a href=\"https://feng.ifeng.com/c/8xEiZTiYgTa\" target=\"_blank\" rel=\"noopener noreferrer\">https://feng.ifeng.com/c/8xEiZTiYgTa</a></li><li id=\"ref-6\">H33研报，2026，中国算力租赁行业报告（2026年中期） <a href=\"https://www.h33.top/report/20260909-a7aa\" target=\"_blank\" rel=\"noopener noreferrer\">https://www.h33.top/report/20260909-a7aa</a></li><li id=\"ref-7\">雪球（老牛聊牛股），2026，2026算力租赁行业深度研报：卖方市场确立，模式与价值重构开启 <a href=\"https://xueqiu.com/5441913387/384290364\" target=\"_blank\" rel=\"noopener noreferrer\">https://xueqiu.com/5441913387/384290364</a></li><li id=\"ref-8\">星宇智算，2026，2026算力租赁市场增长：AI应用普及驱动的算力需求爆发 <a href=\"https://www.starverse-ai.com/guide/archives/5707\" target=\"_blank\" rel=\"noopener noreferrer\">https://www.starverse-ai.com/guide/archives/5707</a></li></ol></div>"
+          ]
+        }
+      ],
+      "structure": {
+        "ok": true,
+        "invariants": [
+          {
+            "key": "summary",
+            "label": "执行摘要",
+            "ok": true
+          },
+          {
+            "key": "takeaways",
+            "label": "核心结论",
+            "ok": true
+          },
+          {
+            "key": "references",
+            "label": "参考文献",
+            "ok": true
+          }
+        ],
+        "missing": [],
+        "suggested": [
+          "执行摘要",
+          "核心结论"
+        ],
+        "coverage": 0.714,
+        "matched": {
+          "market": "3. 2026年算力租赁市场规模与增长态势",
+          "competition": "7. 竞争格局",
+          "risk": "11. 风险与机会",
+          "conclusion": "12. 企业算力租赁行动建议",
+          "references": "13. 信息来源与研究方法说明"
+        },
+        "depth": "simple",
+        "quality": {
+          "citation_ok": true,
+          "citation_issues": 0,
+          "claim_ok": false,
+          "claim_issues": 1,
+          "claim_supported": 0,
+          "claim_total": 1
+        }
+      },
+      "coverage": 1.0,
+      "cagr": "32.6%",
+      "partial": false
+    },
+    "metrics": {
+      "coverage": 1.0,
+      "cost": 0.0744,
+      "cost_usd": 0.010339,
+      "total_calls": 19,
+      "token_consumed_total": 43020,
+      "input_tokens": 37888,
+      "output_tokens": 5132,
+      "stage_seconds": {
+        "align": 8.4,
+        "collect": 85.9,
+        "synthesize": 16.0
+      },
+      "elapsed_seconds": 114.0
+    },
+    "costs": 0.00014409,
+    "stage_seconds": {
+      "align": 8.4,
+      "collect": 85.9
+    },
+    "elapsed_seconds": 98.0,
+    "plan_feedback": "",
+    "outline_feedback": "",
+    "hitl_events": [
+      {
+        "at": "2026-12-03T21:58:07",
+        "stage": "plan",
+        "stage_label": "调研规划",
+        "action": "confirm",
+        "feedback": ""
+      },
+      {
+        "at": "2026-12-03T21:59:44",
+        "stage": "outline",
+        "stage_label": "报告大纲",
+        "action": "confirm",
+        "feedback": ""
+      }
+    ],
+    "followups": [],
+    "error": null,
+    "progress": {
+      "stage": "done",
+      "phase": "synthesize",
+      "label": "已完成",
+      "status": "completed",
+      "percent": 1.0,
+      "history": [
+        {
+          "stage": "plan",
+          "label": "任务规划",
+          "status": "running",
+          "percent": 0.05,
+          "at": "2026-12-03T21:57:54",
+          "note": "会话启动，开始生成调研规划"
+        },
+        {
+          "stage": "research",
+          "label": "数据检索与深度分析",
+          "status": "waiting_approval",
+          "percent": 0.45,
+          "at": "2026-12-03T21:58:02",
+          "note": "调研规划生成完成，等待用户确认"
+        },
+        {
+          "stage": "research",
+          "label": "数据检索与深度分析",
+          "status": "running",
+          "percent": 0.45,
+          "at": "2026-12-03T21:58:07",
+          "note": "用户确认了plan审批"
+        },
+        {
+          "stage": "research",
+          "label": "数据检索与深度分析",
+          "status": "running",
+          "percent": 0.45,
+          "at": "2026-12-03T21:58:07",
+          "note": "从持久化状态断点续跑"
+        },
+        {
+          "stage": "research",
+          "label": "数据检索与深度分析",
+          "status": "running",
+          "percent": 0.45,
+          "at": "2026-12-03T21:58:09",
+          "note": "运行中进入：collect"
+        },
+        {
+          "stage": "report",
+          "label": "报告生成",
+          "status": "waiting_approval",
+          "percent": 0.9,
+          "at": "2026-12-03T21:59:37",
+          "note": "检索与大纲生成完成，等待用户确认"
+        },
+        {
+          "stage": "report",
+          "label": "报告生成",
+          "status": "running",
+          "percent": 0.9,
+          "at": "2026-12-03T21:59:44",
+          "note": "用户确认了outline审批"
+        },
+        {
+          "stage": "report",
+          "label": "报告生成",
+          "status": "running",
+          "percent": 0.9,
+          "at": "2026-12-03T21:59:44",
+          "note": "从持久化状态断点续跑"
+        },
+        {
+          "stage": "report",
+          "label": "报告生成",
+          "status": "running",
+          "percent": 0.9,
+          "at": "2026-12-03T21:59:44",
+          "note": "运行中进入：synthesize"
+        },
+        {
+          "stage": "done",
+          "label": "已完成",
+          "status": "completed",
+          "percent": 1.0,
+          "at": "2026-12-03T22:00:00",
+          "note": "报告撰写完成"
+        }
+      ],
+      "updated_at": "2026-12-03T22:00:00"
+    },
+    "artifacts": {
+      "plan": {
+        "kind": "plan",
+        "stage": "plan",
+        "stage_label": "任务规划",
+        "ref": "plan",
+        "created_at": "2026-12-03T21:58:02",
+        "dims": 5,
+        "subtasks": 5
+      },
+      "context": {
+        "kind": "context",
+        "stage": "research",
+        "stage_label": "数据检索与深度分析",
+        "ref": "data/contexts/04e6178f.md",
+        "created_at": "2026-12-03T21:59:37",
+        "chars": 38396
+      },
+      "sources": {
+        "kind": "sources",
+        "stage": "research",
+        "stage_label": "数据检索与深度分析",
+        "ref": "sources",
+        "created_at": "2026-12-03T21:59:37",
+        "count": 19
+      },
+      "outline": {
+        "kind": "outline",
+        "stage": "outline",
+        "stage_label": "大纲设计",
+        "ref": "outline",
+        "created_at": "2026-12-03T21:59:37",
+        "sections": 13
+      },
+      "report": {
+        "kind": "report",
+        "stage": "report",
+        "stage_label": "报告生成",
+        "ref": "report",
+        "created_at": "2026-12-03T22:00:00",
+        "sections": 2
+      },
+      "metrics": {
+        "kind": "metrics",
+        "stage": "report",
+        "stage_label": "报告生成",
+        "ref": "metrics",
+        "created_at": "2026-12-03T22:00:00",
+        "cost": 0.0744
+      }
+    },
+    "collect_done": [
+      "子任务1：2026年全球及中国算力租赁市场规模、增长率及预测数据有哪些？",
+      "子任务5：2026年算力租赁的主要应用场景（如AI训练、推理、科学计算）及客户需求特征是什么？",
+      "子任务2：2026年算力租赁市场的主要参与者（云厂商、IDC服务商、新兴算力租赁公司）及其市场份额、定价策略和商业模式是什么？",
+      "子任务3：2026年算力租赁涉及的关键技术（如GPU/ASIC芯片、高速互联、液冷、调度平台）发展现状与趋势如何？",
+      "子任务4：2026年影响算力租赁的政策法规（如数据安全、能耗指标、出口管制）及潜在风险（如供需失衡、价格战）有哪些？"
+    ],
+    "collect_summaries": {
+      "子任务1：2026年全球及中国算力租赁市场规模、增长率及预测数据有哪些？": "汇总到网页内容（约 673 字）",
+      "子任务5：2026年算力租赁的主要应用场景（如AI训练、推理、科学计算）及客户需求特征是什么？": "汇总到网页内容（约 8245 字）",
+      "子任务2：2026年算力租赁市场的主要参与者（云厂商、IDC服务商、新兴算力租赁公司）及其市场份额、定价策略和商业模式是什么？": "汇总到网页内容（约 2272 字）",
+      "子任务3：2026年算力租赁涉及的关键技术（如GPU/ASIC芯片、高速互联、液冷、调度平台）发展现状与趋势如何？": "汇总到网页内容（约 656 字）",
+      "子任务4：2026年影响算力租赁的政策法规（如数据安全、能耗指标、出口管制）及潜在风险（如供需失衡、价格战）有哪些？": "汇总到网页内容（约 3004 字）"
     }
   }
 }

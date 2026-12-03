@@ -1,6 +1,5 @@
-import { reports } from './mock';
 import { esc } from './common';
-import { conversations, todaySpend } from './store';
+import { realHistory, loadRealHistory } from './history';
 import { isResearchRunning, restoreFollowDock } from './dialog';
 
 /* ================================================================
@@ -8,7 +7,8 @@ import { isResearchRunning, restoreFollowDock } from './dialog';
  * ----------------------------------------------------------------
  * 视觉方向：编辑风「台账 / 铅账」——衬线大数字、mono 小字、双细线
  * 分隔、壹贰叁小节编号，与全站暖纸色报告风格同源。
- * 数据全部来自 localStorage 中真实保存的会话记录。
+ * 数据源：后端 TaskStore 的真实调研记录（含真实 token / 成本 / 耗时），
+ * 不再用 demo 本地会话做估算。
  * ================================================================ */
 
 let consoleOpen = false;
@@ -17,30 +17,92 @@ export function isConsoleOpen(): boolean {
   return consoleOpen;
 }
 
-interface ConvStat {
+interface RunStat {
   topic: string;
-  domain: string;
   depth: 'deep' | 'simple';
+  model: string;
+  status: string;
+  stage: string;
   time: string;
+  /** 真实成本（人民币） */
   cost: number;
-  stage: number;
+  /** 真实成本（美元） */
+  costUsd: number;
+  tokenIn: number;
+  tokenOut: number;
+  tokenTotal: number;
+  elapsed: number;
+  sources: number;
+  followups: number;
 }
 
-function convStage(c: (typeof conversations)[number]): number {
-  const rm = c.messages.find((m) => m.type === 'research');
-  const stage = rm && rm.type === 'research' ? rm.stage : undefined;
-  return stage ?? 5;
+const STATUS_LABEL: Record<string, string> = {
+  completed: '已完成',
+  running: '进行中',
+  pending: '排队中',
+  waiting_approval: '待审批',
+  failed: '失败',
+};
+
+const STAGE_LABEL: Record<string, string> = {
+  plan: '任务规划',
+  research: '数据检索',
+  outline: '大纲设计',
+  report: '报告生成',
+  done: '已完成',
+};
+
+const MODEL_LABEL: Record<string, string> = {
+  flash: 'flash（快）',
+  pro: 'pro（强推理）',
+};
+
+function isToday(iso: string): boolean {
+  if (!iso) return false;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return false;
+  const now = new Date();
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
 }
 
-function collectStats(): ConvStat[] {
-  return conversations.map((c) => ({
-    topic: c.title || reports[c.reportId]?.topic || c.reportId,
-    domain: c.domain,
-    depth: c.depth,
-    time: c.time,
-    cost: c.cost,
-    stage: convStage(c),
-  }));
+function fmtDuration(sec: number): string {
+  if (!sec || sec <= 0) return '—';
+  const m = Math.floor(sec / 60);
+  const s = Math.round(sec % 60);
+  return m > 0 ? `${m} 分 ${s} 秒` : `${s} 秒`;
+}
+
+function fmtTokens(n: number): string {
+  if (!n) return '0';
+  return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+}
+
+/** 把后端历史汇总成台账行 */
+function collectStats(): RunStat[] {
+  return realHistory.map((r) => {
+    const tokenIn = r.input_tokens ?? 0;
+    const tokenOut = r.output_tokens ?? 0;
+    return {
+      topic: r.intent || '(未命名)',
+      depth: r.depth === 'simple' ? 'simple' : 'deep',
+      model: r.model ?? 'flash',
+      status: r.status,
+      stage: r.stage ?? '',
+      time: (r.created_at || '').replace('T', ' ').slice(0, 16),
+      cost: r.cost ?? 0,
+      costUsd: r.cost_usd ?? 0,
+      tokenIn,
+      tokenOut,
+      tokenTotal: r.token_consumed_total ?? tokenIn + tokenOut,
+      elapsed: r.elapsed_seconds ?? 0,
+      sources: r.total_calls ?? 0,
+      followups: r.followups ?? 0,
+    };
+  });
 }
 
 function distRow(name: string, count: number, total: number, cost: number, accent: string): string {
@@ -54,46 +116,49 @@ function distRow(name: string, count: number, total: number, cost: number, accen
     </div>`;
 }
 
-function activityRow(s: ConvStat, i: number): string {
-  const status =
-    s.stage >= 5
-      ? '<span class="ca-status done">已完成</span>'
-      : `<span class="ca-status running">进行中 ${s.stage}/5</span>`;
+function activityRow(s: RunStat, i: number): string {
+  const label = STATUS_LABEL[s.status] ?? s.status;
+  const cls = s.status === 'completed' ? 'done' : s.status === 'failed' ? 'failed' : 'running';
+  const stage = s.status === 'completed' ? '' : ` · ${STAGE_LABEL[s.stage] ?? s.stage}`;
   return `
     <div class="ca-row">
       <span class="ca-idx">${String(i + 1).padStart(2, '0')}</span>
       <div class="ca-main">
         <div class="ca-topic">${esc(s.topic)}</div>
-        <div class="ca-meta">${esc(s.domain)} · ${s.depth === 'deep' ? '深度' : '简版'} · ${esc(s.time)}</div>
+        <div class="ca-meta">${esc(s.time)} · ${s.depth === 'deep' ? '深度' : '简版'} · ${esc(MODEL_LABEL[s.model] ?? s.model)} · ${fmtTokens(s.tokenTotal)} token · ${s.sources ? `${s.sources} 来源 · ` : ''}${s.followups ? `${s.followups} 追问 · ` : ''}${fmtDuration(s.elapsed)}${esc(stage)}</div>
       </div>
-      ${status}
+      <span class="ca-status ${cls}">${esc(label)}</span>
       <span class="ca-cost">¥${s.cost.toFixed(2)}</span>
     </div>`;
 }
 
-function consoleHtml(stats: ConvStat[]): string {
+function consoleHtml(stats: RunStat[]): string {
   const total = stats.length;
   const totalCost = stats.reduce((s, x) => s + x.cost, 0);
+  const totalUsd = stats.reduce((s, x) => s + x.costUsd, 0);
   const avgCost = total > 0 ? totalCost / total : 0;
+  const todayCost = stats.filter((s) => isToday(s.time)).reduce((s, x) => s + x.cost, 0);
+  const totalToken = stats.reduce((s, x) => s + x.tokenTotal, 0);
   const deep = stats.filter((s) => s.depth === 'deep');
   const simple = stats.filter((s) => s.depth === 'simple');
-  const running = stats.filter((s) => s.stage < 5).length;
+  const running = stats.filter((s) => s.status !== 'completed' && s.status !== 'failed').length;
 
-  const domains = new Map<string, { count: number; cost: number }>();
+  const byModel = new Map<string, { count: number; cost: number }>();
   for (const s of stats) {
-    const d = domains.get(s.domain) ?? { count: 0, cost: 0 };
+    const key = MODEL_LABEL[s.model] ?? s.model;
+    const d = byModel.get(key) ?? { count: 0, cost: 0 };
     d.count += 1;
     d.cost += s.cost;
-    domains.set(s.domain, d);
+    byModel.set(key, d);
   }
-  const domainRows = [...domains.entries()].sort((a, b) => b[1].cost - a[1].cost);
-  const palette = ['var(--accent)', 'var(--agent-a, #8B6FAE)', 'var(--success)'];
+  const modelRows = [...byModel.entries()].sort((a, b) => b[1].cost - a[1].cost);
+  const palette = ['var(--accent)', 'var(--agent-a, #8B6FAE)', 'var(--success)', 'var(--gold)'];
 
   return `
     <div class="console">
       <header class="console-head">
         <div>
-          <div class="console-kicker">USER CONSOLE · 虚拟数据</div>
+          <div class="console-kicker">USER CONSOLE · 真实数据</div>
           <h1 class="console-title">调研台账</h1>
           <p class="console-desc">每一次调研行为与成本发生，皆有账可查。</p>
         </div>
@@ -113,17 +178,22 @@ function consoleHtml(stats: ConvStat[]): string {
         <div class="ls-cell">
           <span class="ls-label">累计花费</span>
           <span class="ls-value">¥${totalCost.toFixed(2)}</span>
-          <span class="ls-sub">含全部会话</span>
+          <span class="ls-sub">$${totalUsd.toFixed(4)} 原始计价</span>
         </div>
         <div class="ls-cell">
           <span class="ls-label">今日花费</span>
-          <span class="ls-value">¥${todaySpend.toFixed(2)}</span>
+          <span class="ls-value">¥${todayCost.toFixed(2)}</span>
           <span class="ls-sub">当日口径</span>
         </div>
         <div class="ls-cell">
           <span class="ls-label">平均单次</span>
           <span class="ls-value">¥${avgCost.toFixed(2)}</span>
           <span class="ls-sub">累计 ÷ 次数</span>
+        </div>
+        <div class="ls-cell">
+          <span class="ls-label">累计 token</span>
+          <span class="ls-value">${fmtTokens(totalToken)}</span>
+          <span class="ls-sub">输入 + 输出</span>
         </div>
       </section>
 
@@ -132,13 +202,13 @@ function consoleHtml(stats: ConvStat[]): string {
           <h2 class="lp-head">调研行为分布</h2>
           ${distRow('深度调研', deep.length, total, deep.reduce((s, x) => s + x.cost, 0), palette[0])}
           ${distRow('简版调研', simple.length, total, simple.reduce((s, x) => s + x.cost, 0), palette[2])}
-          ${domainRows
+          ${modelRows
             .map(([name, d], i) => distRow(name, d.count, total, d.cost, palette[i % palette.length]))
             .join('')}
         </section>
         <section class="ledger-panel">
           <h2 class="lp-head">成本构成</h2>
-          ${domainRows
+          ${modelRows
             .map(([name, d]) => {
               const pct = totalCost > 0 ? Math.round((d.cost / totalCost) * 100) : 0;
               return `
@@ -150,7 +220,7 @@ function consoleHtml(stats: ConvStat[]): string {
               </div>`;
             })
             .join('')}
-          <div class="cp-note">成本为虚拟估算 · 深度 ¥0.40 / 次 · 简版 ¥0.20 / 次</div>
+          <div class="cp-note">成本由后端按实际 token 与模型费率核算（人民币展示，美元为原始计价）</div>
         </section>
       </div>
 
@@ -196,6 +266,13 @@ export function openConsole(): void {
   };
   main.addEventListener('keydown', onKey);
   main.scrollTop = 0;
+
+  // 打开时刷新一次后端历史（成本/耗时等以最新落盘数据为准）
+  void loadRealHistory().then(() => {
+    if (!consoleOpen) return;
+    const v = document.getElementById('consoleView');
+    if (v) v.innerHTML = consoleHtml(collectStats());
+  });
 }
 
 export function closeConsole(): void {

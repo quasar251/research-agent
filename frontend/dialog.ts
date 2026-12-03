@@ -29,11 +29,19 @@ import {
   type RealRunDetail,
   type RealRunState,
   type StageData,
+  type RealFollowup,
   type HitlEvent,
   type RealProgressData,
 } from './realApi';
 import { loadRealHistory } from './history';
 import { fullReportHtml } from './report';
+import {
+  setAssistantHost,
+  showAssistantFab,
+  hideAssistantFab,
+  openAssistant,
+  askAssistant,
+} from './assistant';
 import { buildStages, buildRealStages, type StageDef } from './stages';
 import {
   activeConv,
@@ -48,7 +56,6 @@ import {
 import {
   welcomeHtml,
   wordWallHtml,
-  ensureFollowDock,
   msgActionsHtml,
   followAgentHtml,
   cardHtml,
@@ -163,6 +170,10 @@ interface CardRuntime {
   hitlEvents?: HitlEvent[];
   /** 审核通过的规划子任务（trim 后），阶段二据此渲染实时检索任务清单 */
   planSubtasks?: string[];
+  /** 追问历史（后端 followups），供追问栏「历史追问」面板展示 */
+  followups?: RealFollowup[];
+  /** 「继续追问」选中的历史问答，生成新回答时作为上下文 */
+  pendingFollowContext?: string;
 }
 
 const runtimes = new WeakMap<HTMLElement, CardRuntime>();
@@ -290,26 +301,26 @@ function syncMeta(rt: CardRuntime, time: string): void {
   if (el) el.textContent = time;
 }
 
-/** 流程结束后：底部追问栏指向该报告并常驻显示 */
+/** 流程结束后：绑定助手面板上下文 + 显示悬浮入口 */
 function showFollowUp(rt: CardRuntime): void {
   activeRuntime = rt;
-  const dock = ensureFollowDock();
-  const title = dock.querySelector<HTMLElement>('.follow-title');
-  if (title) title.innerHTML = `继续追问 · <span>${esc(rt.report.domain)}</span>`;
-  const chips = dock.querySelector<HTMLElement>('.follow-chips');
-  if (chips) {
-    chips.innerHTML = rt.report.followUpHints
-      .map((h) => `<button class="follow-chip" data-q="${esc(h)}">${esc(h)}</button>`)
-      .join('');
-  }
-  const modelSelect = dock.querySelector<HTMLSelectElement>('#followModelSelect');
-  if (modelSelect) modelSelect.value = state.model;
-  dock.classList.remove('hidden');
+  bindAssistant(rt);
+  showAssistantFab();
 }
 
 /** 新建 / 首页 / 新一轮调研时收起追问栏 */
 function hideFollowDock(): void {
   document.getElementById('followDock')?.classList.add('hidden');
+  hideAssistantFab();
+}
+
+/* ---------------- 追问历史同步（助手面板读取后端记录） ---------------- */
+/** 从后端拉取追问历史，写入运行时状态 */
+async function syncFollowHistory(rt: CardRuntime): Promise<void> {
+  if (!rt.runId) return;
+  const detail = await getRealRun(rt.runId);
+  if (!detail || !alive(rt)) return;
+  rt.followups = detail.followups || [];
 }
 
 /** 供控制台等外部视图查询：当前是否仍有调研在跑 */
@@ -975,11 +986,13 @@ async function insertStreamingFollow(
   const answerEl = replyEl.querySelector<HTMLElement>('.follow-stream-text');
   const headEl = replyEl.querySelector<HTMLElement>('.agent-domain');
   let full = '';
+  const context = rt.pendingFollowContext || '';
+  rt.pendingFollowContext = '';
   const answer = await streamRealFollow(rt.runId ?? '', question, (delta) => {
     full += delta;
     if (answerEl) answerEl.innerHTML = formatStreamAnswer(full) + '<span class="stream-cursor"></span>';
     scrollBottom();
-  }, replaceIndex);
+  }, replaceIndex, context);
   if (answerEl) answerEl.innerHTML = formatStreamAnswer(full || '追问失败，请稍后重试。');
   if (headEl) headEl.textContent = answer ? '追问 · 基于本次调研材料' : '追问失败 · 请稍后重试';
   scrollBottom();
@@ -990,38 +1003,39 @@ async function askFollowUp(rt: CardRuntime, raw: string): Promise<void> {
   if (!rt.finished) return;
   const q0 = raw.trim();
   if (!q0) return;
-  const input = document.querySelector<HTMLInputElement>('#followDock .follow-input');
-  if (input) input.value = '';
+  // 追问统一走右侧助手面板（保留完整对话记录）
+  bindAssistant(rt);
+  await openAssistant();
+  await askAssistant(q0);
+}
 
-  const model = state.model;
-  const time = fmtTime(new Date());
-
-  // 真实模式：追问走 SSE 流式端点，边生成边显示
-  if (rt.real) {
-    // 本次追问在后端 followups 里的索引 = 当前已有追问条数
-    const followIndex = rt.card.querySelectorAll('.msg[data-follow-index]').length / 2;
-    appendAfter(rt, userMsgHtml(q0, 'follow-user', -1, rt.threadId));
-    const userEl = rt.tail;
-    userEl.dataset.followIndex = String(followIndex);
-    scrollBottom();
-    await insertStreamingFollow(rt, q0, time, model, rt.tail, followIndex);
-    return;
-  }
-
-  const usage = usageForModel(model);
-  const reply = await followReply(rt.report, q0, model);
-  const baseIndex = activeConv ? activeConv.messages.length : -1;
-  appendAfter(rt, userMsgHtml(q0, 'follow-user', baseIndex, rt.threadId));
-  appendAfter(rt, followAgentHtml(reply.label, reply.bullets, time, model, baseIndex >= 0 ? baseIndex + 1 : -1, rt.threadId));
-
-  setTodaySpend(todaySpend + usage.cost);
-  if (activeConv) {
-    activeConv.messages.push({ type: 'follow-user', text: q0 });
-    activeConv.messages.push({ type: 'follow-agent', label: reply.label, bullets: reply.bullets, time, model });
-  }
-  saveConvs();
-  refreshSidebar();
-  scrollBottom();
+/* ---------------- AI 助手面板（右侧抽屉） ---------------- */
+/** 给助手面板注入当前调研上下文：提问能力 + 报告主题 */
+function bindAssistant(rt: CardRuntime): void {
+  setAssistantHost({
+    runId: rt.runId,
+    topic: rt.report.domain || rt.report.topic,
+    suggestions: rt.report.followUpHints?.length
+      ? rt.report.followUpHints
+      : ['这份报告的核心结论是什么？', '报告里的关键数据有哪些？', '有哪些风险值得关注？'],
+    ask: async (question, onDelta, opts) => {
+      if (!rt.real) {
+        // demo 模式：本地模板回复（按段落模拟流式）
+        const reply = await followReply(rt.report, question, state.model);
+        const text = reply.bullets.join('\n');
+        onDelta(text);
+        return text;
+      }
+      return streamRealFollow(
+        rt.runId ?? '',
+        question,
+        onDelta,
+        opts.replaceIndex,
+        opts.context ?? '',
+        opts.thread ?? '',
+      );
+    },
+  });
 }
 
 /* ---------------- 追问消息操作实现 ---------------- */
@@ -1083,7 +1097,7 @@ function deleteFollowMessage(msg: HTMLElement, rt: CardRuntime): void {
   // 真实模式：同步删除后端已保存的追问记录，并把后续追问的索引前移一位
   if (rt.real && msg.dataset.followIndex !== undefined) {
     const removed = Number(msg.dataset.followIndex);
-    void deleteRealFollowup(rt.runId ?? '', removed);
+    void deleteRealFollowup(rt.runId ?? '', removed).then(() => syncFollowHistory(rt));
     rt.card.querySelectorAll<HTMLElement>('.msg[data-follow-index]').forEach((el) => {
       const i = Number(el.dataset.followIndex);
       if (i > removed) el.dataset.followIndex = String(i - 1);
@@ -1147,6 +1161,7 @@ function editFollowMessage(msg: HTMLElement, rt: CardRuntime): void {
     if (rt.real) {
       const followIndex = msg.dataset.followIndex !== undefined ? Number(msg.dataset.followIndex) : undefined;
       await insertStreamingFollow(rt, newText, time, model, msg, followIndex);
+      void syncFollowHistory(rt);
       toast('已修改并重新生成');
       return;
     }
@@ -2202,31 +2217,6 @@ async function openHitlHistory(rt: CardRuntime): Promise<void> {
   window.addEventListener('keydown', onKey);
 }
 
-/** 回放：把后端已保存的追问记录还原到卡片尾部 */
-function restoreFollowups(rt: CardRuntime, detail: RealRunDetail | null): void {
-  const items = detail?.followups || [];
-  if (!items.length) return;
-  items.forEach((f, i) => {
-    const q = (f.question || '').trim();
-    const a = (f.answer || '').trim();
-    if (!q) return;
-    appendAfter(rt, userMsgHtml(q, 'follow-user', -1, rt.threadId));
-    rt.tail.dataset.followIndex = String(i);
-    appendAfter(
-      rt,
-      followAgentHtml(
-        '追问 · 基于本次调研材料',
-        [a],
-        f.time || '',
-        f.model || 'flash',
-        -1,
-        rt.threadId,
-      ),
-    );
-    rt.tail.dataset.followIndex = String(i);
-  });
-  scrollBottom();
-}
 
 /** 回放时从已保存的阶段耗时恢复计时（老记录缺 synthesize 时用总耗时反推）。 */
 function restoredStageSeconds(detail: RealRunDetail | null): Record<string, number> {
@@ -2267,10 +2257,13 @@ export async function openRealRun(runId: string): Promise<void> {
         : detail.status === 'failed' ? 'error' : 'resume'
   );
   const elapsed = detail.elapsed_seconds ?? 0;
+  // 追问历史：供追问栏「历史追问」面板使用（面板在 finishCard 里渲染）
+  const loadedFollowups = detail.followups || [];
 
   if (nextAction === 'report' && detail.report) {
     const mapped = mapRealReport(runId, detail.report.topic || '真实调研', depth, detail.report);
     const rt = mountRealCard(mapped, depth, mapped.topic, runId);
+    rt.followups = loadedFollowups;
     restoreArtifacts(rt, detail);
     // 用已保存的真实阶段耗时启动工作卡，避免回放时全部显示 00:00
     const secs = restoredStageSeconds(detail);
@@ -2280,7 +2273,6 @@ export async function openRealRun(runId: string): Promise<void> {
     finishCard(rt);
     updateRealCost(rt, { ...(detail.metrics || {}), stage_seconds: secs });
     void showHitlInfo(rt, runId, state);
-    restoreFollowups(rt, detail);
     scrollToCard();
     return;
   }
@@ -2289,6 +2281,7 @@ export async function openRealRun(runId: string): Promise<void> {
     // 恢复中断态：展示卡片 + 审批面板 + 待审内容（调研规划或报告大纲）
     const placeholder = makePlaceholderReport(runId, '真实调研（待审批）');
     const rt = mountRealCard(placeholder, depth, '真实调研（待审批）', runId);
+    rt.followups = loadedFollowups;
     const round = (state?.meta.awaiting || detail.awaiting) === 'outline' ? 'outline' : 'plan';
     // 先按顺序建好阶段文档并回填已完成产物（阶段一规划、阶段二来源），否则待审轮次结束后
     // 阶段一会被后续 stage 事件懒创建到文档末尾；待审产物本身交给 createDecisionFlow 渲染
@@ -2303,7 +2296,6 @@ export async function openRealRun(runId: string): Promise<void> {
       finishCard(rt);
       if (d2?.metrics) updateRealCost(rt, d2.metrics);
       void showHitlInfo(rt, runId);
-      restoreFollowups(rt, d2);
       void loadRealHistory();
     });
     updateRealCost(rt, {
@@ -2320,6 +2312,7 @@ export async function openRealRun(runId: string): Promise<void> {
     const label = isPending ? '真实调研（待启动）' : '真实调研（进行中）';
     const placeholder = makePlaceholderReport(runId, label);
     const rt = mountRealCard(placeholder, depth, label, runId);
+    rt.followups = loadedFollowups;
     restoreArtifacts(rt, detail);
     const idx = Math.min(realStageIndexFromState(state), rt.stages.length - 1);
     // 已完成阶段用保存的真实耗时起表，回放不再显示 00:00
@@ -2364,7 +2357,7 @@ export async function openRealRun(runId: string): Promise<void> {
           finishCard(rt);
           if (d2?.metrics) updateRealCost(rt, d2.metrics);
           void showHitlInfo(rt, runId);
-          void loadRealHistory();
+              void loadRealHistory();
         })();
       } else if (ev.type === 'error') {
         setBanner(rt, '调研失败：' + (ev.message || '未知错误'));
@@ -2518,6 +2511,9 @@ export function bindChatEvents(): void {
         askFollowUp(rt, input?.value ?? '');
         break;
       }
+      case 'assistant':
+        void openAssistant();
+        break;
       case 'export':
         toast('模拟导出 PDF');
         break;

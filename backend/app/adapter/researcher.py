@@ -17,14 +17,16 @@ depth=deep 走 multi_agents（13 角色、内部流程不可拆分），因此�
 """
 import os
 import time
-import tiktoken
 from typing import Any, Awaitable, Callable, Optional
 
-from researcher import Researcher
-
+from ..config import USD_TO_CNY
 from .planner import generate_outline, generate_plan
 from .report_mapper import markdown_to_real_report
 from .stage_splitter import DEFAULT_DIMS
+
+# 注意：researcher 主包会连带加载 langchain / pandas 等重依赖（import 约 2~3s），
+# 模块级导入会拖慢后端启动（端口监听）。真正检索 / 写报告时再懒加载。
+# tiktoken 同样改为懒加载（只在需要算 token 时导入）。
 
 # tiktoken 编码器（懒加载，避免 import 时下载词表）
 _encoding: Any = None
@@ -33,6 +35,8 @@ _encoding: Any = None
 def _get_encoding() -> Any:
     global _encoding
     if _encoding is None:
+        import tiktoken
+
         _encoding = tiktoken.get_encoding("cl100k_base")
     return _encoding
 
@@ -219,6 +223,9 @@ async def run_stage_research(
 
     # 统一走 researcher 检索（两级 HITL 需要可审核的中途大纲；
     # multi_agents 一次跑完会跳过大纲审批，故不在默认流程中使用）。
+    # 懒加载 researcher 主包（重依赖，避免拖慢后端启动）
+    from researcher import Researcher
+
     handler = ResearchProgressHandler(emit, emit_progress)
     researcher = Researcher(
         query=query,
@@ -311,6 +318,9 @@ async def run_stage_report(
         # deep 模式：报告已在 research 阶段产出
         report_md = markdown
     else:
+        # 懒加载 researcher 主包（重依赖，避免拖慢后端启动）
+        from researcher import Researcher
+
         researcher = Researcher(
             query=query,
             verbose=False,
@@ -324,8 +334,9 @@ async def run_stage_report(
         src_urls = researcher.get_source_urls() or []
         if not src_list:
             src_list = [{"url": u, "title": u, "raw_url": u} for u in src_urls]
-        if not costs:
-            costs = float(researcher.get_costs() or 0.0)
+        # 报告撰写阶段的 LLM 成本要叠加到检索阶段成本上；
+        # 之前写成 `if not costs` 会把撰写成本直接丢掉（检索阶段已有成本时永远不计）。
+        costs = float(costs or 0.0) + float(researcher.get_costs() or 0.0)
 
     report = markdown_to_real_report(report_md, src_list, query, context=context, depth=depth)
 
@@ -338,9 +349,12 @@ async def run_stage_report(
     merged_seconds = dict(stage_seconds or {})
     merged_seconds.update(timer.close())
 
+    # 成本口径：researcher 内部按美元计价，前端展示人民币 → 统一换算后下发
+    cost_usd = float(costs or 0.0)
     metrics = {
         "coverage": report.get("coverage", 0.5),
-        "cost": costs,
+        "cost": round(cost_usd * USD_TO_CNY, 4),  # 人民币（前端展示口径）
+        "cost_usd": round(cost_usd, 6),  # 美元（原始计价口径）
         "total_calls": len(src_list),
         "token_consumed_total": token_total,
         "input_tokens": input_tokens,

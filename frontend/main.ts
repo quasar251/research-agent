@@ -27,7 +27,8 @@ import {
   bindChatEvents,
   openRealRun,
 } from './dialog';
-import { realHistory, loadRealHistory, setHistoryRefresh, deleteRealHistoryItem } from './history';
+import { realHistory, realHistoryState, loadRealHistory, setHistoryRefresh, deleteRealHistoryItem } from './history';
+import { bindAssistantKeys } from './assistant';
 import { welcomeHtml } from './views';
 import { openConsole, isConsoleOpen, closeConsole } from './console';
 import {
@@ -101,6 +102,8 @@ const REAL_STATUS_LABEL: Record<string, string> = {
 
 function realItemHtml(r: (typeof realHistory)[number]): string {
   const label = REAL_STATUS_LABEL[r.status] ?? r.status;
+  // 调研深度（后端记录 simple / deep）
+  const depthLabel = r.depth === 'simple' ? '简版' : '深度';
   return `
     <div class="history-item" data-realrun="${r.run_id}">
       <button class="hi-body" data-realrun="${r.run_id}" title="点击载入此调研">
@@ -108,8 +111,9 @@ function realItemHtml(r: (typeof realHistory)[number]): string {
           <div class="hi-title">${esc(r.intent || '(未命名)')}</div>
           <div class="hi-cost">${esc(label)}</div>
         </div>
-        <div class="hi-meta">
-          <span class="hi-domain">真实调研 · ${esc((r.created_at || '').replace('T', ' '))}</span>
+        <div class="hi-meta hi-meta-inline">
+          <span class="hi-domain">${esc(depthLabel)}</span>
+          <span class="hi-time">${esc((r.created_at || '').replace('T', ' '))}</span>
         </div>
       </button>
       <button class="hi-del" data-del="${r.run_id}" title="删除此调研">✕</button>
@@ -123,16 +127,38 @@ function renderSidebar(): void {
   const spend = document.getElementById('totalSpend')!;
   if (runMode.current === 'real') {
     // 真实模式：历史由后端 TaskStore 提供，前端只加载渲染
+    // （后端冷启动时列表会先后端就绪而出现，无需手动刷新页面）
     convList.innerHTML = realHistory.map(realItemHtml).join('') ||
-      '<div class="hi-meta" style="padding:8px 4px;">暂无历史，先发起一次真实调研</div>';
+      (realHistoryState === 'loading'
+        ? '<div class="hi-meta" style="padding:8px 4px;">正在加载历史…</div>'
+        : realHistoryState === 'error'
+          ? '<div class="hi-meta hi-retry" style="padding:8px 4px;">后端未就绪，点击重试</div>'
+          : '<div class="hi-meta" style="padding:8px 4px;">暂无历史，先发起一次真实调研</div>');
     taskList.innerHTML = '';
     convCount.textContent = String(realHistory.length);
+    // 今日花费：按后端真实成本汇总（当日创建的调研）
+    spend.textContent = `今日 ¥${todayRealSpend().toFixed(2)}`;
   } else {
     convList.innerHTML = conversations.map(convItemHtml).join('');
     taskList.innerHTML = tasks.map(taskItemHtml).join('');
     convCount.textContent = String(conversations.length);
+    spend.textContent = `今日 ¥${todaySpend.toFixed(2)}`;
   }
-  spend.textContent = `今日 ¥${todaySpend.toFixed(2)}`;
+}
+
+/** 真实模式今日花费：后端真实成本之和（当日创建的调研） */
+function todayRealSpend(): number {
+  const now = new Date();
+  return realHistory.reduce((sum, r) => {
+    if (!r.created_at) return sum;
+    const d = new Date(r.created_at);
+    if (Number.isNaN(d.getTime())) return sum;
+    const sameDay =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    return sameDay ? sum + (r.cost ?? 0) : sum;
+  }, 0);
 }
 
 /* ---------------- 结构 ---------------- */
@@ -293,6 +319,11 @@ function bind(): void {
     const target = e.target as HTMLElement;
     // 真实模式：删除按钮 / 点击后端历史条目 → 从后端加载该次调研
     if (runMode.current === 'real') {
+      // 后端未就绪时的手动重试入口
+      if (target.closest('.hi-retry')) {
+        void loadRealHistory();
+        return;
+      }
       const del = target.closest<HTMLElement>('.hi-del');
       if (del?.dataset.del) {
         if (confirm('确定删除该调研记录？')) void deleteRealHistoryItem(del.dataset.del);
@@ -332,6 +363,7 @@ function bind(): void {
   });
 
   bindChatEvents();
+  bindAssistantKeys();
 }
 
 /* ---------------- 启动 ---------------- */

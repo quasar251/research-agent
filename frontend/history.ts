@@ -1,8 +1,12 @@
-// 真实模式历史：记录由后端 TaskStore（SQLite）持久化，前端只负责加载与刷新侧栏。
+// 真实模式历史：记录由后端 RunStore（data/reports.json，原子写落盘）持久化，前端只负责加载与刷新侧栏。
 // 与 demo 的 localStorage 会话（store.ts）相互独立。
-import { listRealRuns, deleteRealRun, type RealRunSummary } from './realApi';
+import { fetchRealRuns, deleteRealRun, type RealRunSummary } from './realApi';
 
 export let realHistory: RealRunSummary[] = [];
+
+/** 历史列表加载状态：loading（拉取中）/ ready（完成）/ error（后端未就绪） */
+export type RealHistoryState = 'idle' | 'loading' | 'ready' | 'error';
+export let realHistoryState: RealHistoryState = 'idle';
 
 let refresh: () => void = () => {};
 
@@ -11,9 +15,16 @@ export function setHistoryRefresh(fn: () => void): void {
   refresh = fn;
 }
 
-/** 从后端拉取历史并刷新侧栏 */
+/** 从后端拉取历史并刷新侧栏（内部自带退避重试：后端冷启动时无需手动刷新页面） */
 export async function loadRealHistory(): Promise<void> {
-  realHistory = await listRealRuns();
+  realHistoryState = 'loading';
+  refresh();
+  try {
+    realHistory = await fetchRealRuns();
+    realHistoryState = 'ready';
+  } catch {
+    realHistoryState = 'error';
+  }
   refresh();
 }
 
@@ -25,5 +36,6 @@ export async function deleteRealHistoryItem(runId: string): Promise<void> {
 
 export function clearRealHistory(): void {
   realHistory = [];
+  realHistoryState = 'idle';
   refresh();
 }

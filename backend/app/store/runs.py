@@ -238,15 +238,22 @@ class RunStore:
         return self._mutate(run_id, mutate)
 
     def append_followup(
-        self, run_id: str, *, question: str, answer: str, model: str = ""
+        self,
+        run_id: str,
+        *,
+        question: str,
+        answer: str,
+        model: str = "",
+        thread: str = "",
     ) -> Optional[dict[str, Any]]:
-        """追加一条追问记录（问题 + 回答）。"""
+        """追加一条追问记录（问题 + 回答），归属到某个会话（thread）。"""
         def mutate(rec: dict[str, Any]) -> dict[str, Any]:
             rec.setdefault("followups", []).append(
                 {
                     "question": question,
                     "answer": answer,
                     "model": model,
+                    "thread": thread,
                     "time": now(),
                 }
             )
@@ -256,7 +263,14 @@ class RunStore:
         return self._mutate(run_id, mutate)
 
     def replace_followup(
-        self, run_id: str, index: int, *, question: str, answer: str, model: str = ""
+        self,
+        run_id: str,
+        index: int,
+        *,
+        question: str,
+        answer: str,
+        model: str = "",
+        thread: str = "",
     ) -> Optional[dict[str, Any]]:
         """按索引替换一条追问记录（编辑后重新生成）。"""
         def mutate(rec: dict[str, Any]) -> dict[str, Any]:
@@ -266,6 +280,7 @@ class RunStore:
                     "question": question,
                     "answer": answer,
                     "model": model,
+                    "thread": thread,
                     "time": now(),
                 }
                 rec["updated_at"] = now()

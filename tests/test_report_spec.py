@@ -49,7 +49,8 @@ def test_spec_prompt_block_english_variant():
 
 def test_outline_prompt_block_lists_all_required_chapters():
     block = outline_prompt_block(depth="simple")
-    titles = [c.title for c in chapters_for_depth("simple")]
+    # 简报下章节取速览标题（title_brief 优先），与 outline_prompt_block 口径一致
+    titles = [c.title_brief or c.title for c in chapters_for_depth("simple")]
 
     for title in titles:
         assert title in block

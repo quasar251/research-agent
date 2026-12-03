@@ -7,9 +7,10 @@ import os
 import re
 from typing import Any, AsyncIterator, Optional
 
-from researcher.utils.llm import create_chat_completion, get_llm
-
 from .researcher import get_cfg, load_context
+
+# 注意：researcher.utils.llm 是重依赖（langchain / pandas，import 约 2~3s），
+# 模块级导入会拖慢后端启动（端口监听）。真正调用 LLM 时再懒加载。
 
 SYSTEM_PROMPT = (
     "你是行业研究助手「研小报」，正在回答用户对一份已完成调研报告的追问。\n"
@@ -93,7 +94,9 @@ def build_evidence(report: Optional[dict[str, Any]], context: str, limit: int = 
     return evidence
 
 
-def _followup_messages(question: str, run: dict[str, Any]) -> Optional[list[dict[str, str]]]:
+def _followup_messages(
+    question: str, run: dict[str, Any], history_context: str = ""
+) -> Optional[list[dict[str, str]]]:
     """构造追问的 LLM messages；没有证据材料时返回 None。"""
     report = run.get("report") or {}
     if not isinstance(report, dict):
@@ -102,18 +105,28 @@ def _followup_messages(question: str, run: dict[str, Any]) -> Optional[list[dict
     evidence = build_evidence(report, context)
     if not evidence.strip():
         return None
+    history_block = ""
+    if history_context and isinstance(history_context, str):
+        history_block = (
+            f"此前的相关问答（用户希望在此基础上继续追问）：\n{history_context[:1500]}\n\n"
+        )
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
         {
             "role": "user",
-            "content": f"下面是本次调研的证据材料：\n\n{evidence}\n\n用户追问：{question}",
+            "content": f"下面是本次调研的证据材料：\n\n{evidence}\n\n{history_block}用户追问：{question}",
         },
     ]
 
 
-async def answer_followup(question: str, run: dict[str, Any]) -> Optional[str]:
+async def answer_followup(
+    question: str, run: dict[str, Any], history_context: str = ""
+) -> Optional[str]:
     """基于 run 的 report + context 回答追问（非流式，兼容旧调用）；失败返回 None。"""
-    messages = _followup_messages(question, run)
+    # 懒加载 LLM 依赖（避免后端启动时导入重模块）
+    from researcher.utils.llm import create_chat_completion
+
+    messages = _followup_messages(question, run, history_context)
     if not messages:
         return None
 
@@ -133,9 +146,14 @@ async def answer_followup(question: str, run: dict[str, Any]) -> Optional[str]:
         return None
 
 
-async def stream_followup(question: str, run: dict[str, Any]) -> AsyncIterator[str]:
+async def stream_followup(
+    question: str, run: dict[str, Any], history_context: str = ""
+) -> AsyncIterator[str]:
     """基于 run 的 report + context 流式生成追问回答，逐块 yield 文本。"""
-    messages = _followup_messages(question, run)
+    # 懒加载 LLM 依赖（避免后端启动时导入重模块）
+    from researcher.utils.llm import get_llm
+
+    messages = _followup_messages(question, run, history_context)
     if not messages:
         yield "追问失败：本次调研没有可用的报告或检索材料。"
         return

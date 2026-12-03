@@ -67,6 +67,24 @@ ANTHROPIC_US_INFERENCE_GEO_MODELS = (
     "claude-sonnet-4-6",
 )
 
+# DeepSeek 定价（美元 / 百万 token）。
+# 官方价格页：https://api-docs.deepseek.com/quick_start/pricing
+# 命中顺序：先匹配更具体的模式（reasoner / 缓存命中），再回落到 chat。
+DEEPSEEK_MODEL_PRICING = (
+    # (patterns, in $/MTok, out $/MTok, cached-in $/MTok)
+    (("deepseek-reasoner",), 0.55, 2.19, 0.14),
+    (("deepseek-chat",), 0.27, 1.10, 0.07),
+)
+
+
+def _get_deepseek_pricing(model: str | None) -> tuple[float, float, float] | None:
+    """返回 DeepSeek 的 (输入, 输出, 缓存命中) 美元/百万 token 价格。"""
+    normalized = (model or "").lower()
+    for patterns, in_price, out_price, cached_price in DEEPSEEK_MODEL_PRICING:
+        if any(p in normalized for p in patterns):
+            return in_price, out_price, cached_price
+    return None
+
 
 def estimate_llm_cost(input_content: str, output_content: str) -> float:
     """Estimate the cost of an LLM API call based on input and output content.
@@ -262,6 +280,26 @@ def _get_openai_pricing(model: str | None) -> tuple[float, float] | None:
     return None
 
 
+def _extract_deepseek_cache_tokens(
+    response_metadata: Mapping[str, Any] | None = None,
+    usage_metadata: Mapping[str, Any] | Any | None = None,
+) -> int:
+    """DeepSeek 报告的缓存命中 token 数（缓存命中价更低，需单独计价）。
+
+    兼容两种来源：
+    - response_metadata.usage.prompt_cache_hit_tokens（OpenAI 兼容端点原始字段）
+    - usage_metadata.input_token_details.cache_read（LangChain 标准化字段）
+    """
+    metadata = _mapping_to_dict(response_metadata)
+    usage = _mapping_to_dict(metadata.get("usage"))
+    hit = usage.get("prompt_cache_hit_tokens")
+    if hit is None:
+        usage_map = _mapping_to_dict(usage_metadata)
+        details = _mapping_to_dict(usage_map.get("input_token_details"))
+        hit = details.get("cache_read")
+    return _coerce_token_count(hit)
+
+
 def calculate_llm_cost(
     llm_provider: str | None,
     model: str | None,
@@ -287,14 +325,25 @@ def calculate_llm_cost(
     usage_tokens = _extract_usage_tokens(usage_metadata)
     if usage_tokens is not None:
         input_tokens, output_tokens, cache_read_tokens = usage_tokens
-        # cache_read_tokens is a subset of input_tokens, not additional
-        # tokens -- split input_tokens into its non-cached and cached
-        # portions so the cached share is priced at the discount rate
-        # instead of the full input rate.
-        non_cached_input_tokens = input_tokens - cache_read_tokens
+
+        # DeepSeek：按官方价目表计价（缓存命中单独折扣）
+        deepseek_pricing = _get_deepseek_pricing(model)
+        if deepseek_pricing is not None:
+            in_price, out_price, cached_price = deepseek_pricing
+            cache_read_tokens = max(cache_read_tokens, _extract_deepseek_cache_tokens(
+                response_metadata, usage_metadata
+            ))
+            cached_input_tokens = min(cache_read_tokens, input_tokens)
+            non_cached_input_tokens = input_tokens - cached_input_tokens
+            input_cost = non_cached_input_tokens * in_price
+            cached_cost = cached_input_tokens * cached_price
+            output_cost = output_tokens * out_price
+            return (input_cost + cached_cost + output_cost) / 1_000_000
+
         pricing = _get_openai_pricing(model)
         if pricing is not None:
             input_price_per_mtok, output_price_per_mtok = pricing
+            non_cached_input_tokens = input_tokens - cache_read_tokens
             non_cached_cost = non_cached_input_tokens * input_price_per_mtok
             cached_cost = (
                 cache_read_tokens
@@ -306,7 +355,7 @@ def calculate_llm_cost(
         cached_cost = (
             cache_read_tokens * INPUT_COST_PER_TOKEN * OPENAI_CACHED_INPUT_DISCOUNT
         )
-        non_cached_cost = non_cached_input_tokens * INPUT_COST_PER_TOKEN
+        non_cached_cost = (input_tokens - cache_read_tokens) * INPUT_COST_PER_TOKEN
         return (
             non_cached_cost
             + cached_cost

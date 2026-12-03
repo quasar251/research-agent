@@ -66,3 +66,6 @@ REPORT_STORE_PATH = os.getenv("REPORT_STORE_PATH", "data/reports.json")
 
 # 输出目录（researcher 写日志/产物）
 OUTPUTS_DIR = os.getenv("OUTPUTS_DIR", "outputs")
+
+# 美元 → 人民币汇率（researcher 内部按 USD 计价，前端按 ¥ 展示）
+USD_TO_CNY = float(os.getenv("USD_TO_CNY", "7.2"))

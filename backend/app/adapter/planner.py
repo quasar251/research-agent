@@ -9,7 +9,8 @@
 import json
 from typing import Any, Optional
 
-from researcher.utils.llm import create_chat_completion
+# 注意：researcher.utils.llm 会连带加载 langchain / pandas 等重依赖（import 约 2~3s），
+# 放在模块级会让后端启动（端口监听）被拖慢。改为在真正调用 LLM 时再懒加载。
 
 PLAN_SYSTEM_PROMPT = (
     "你是资深行业研究员，擅长把一个宽泛的调研主题拆解成清晰、可执行的研究计划。"
@@ -79,6 +80,9 @@ def _parse_json(text: str) -> dict[str, Any]:
 
 async def _ask(prompt: str, system: str, cfg: Any) -> str:
     """调用 LLM 获取文本回复（非流式）。"""
+    # 懒加载 LLM 依赖（避免后端启动时导入重模块）
+    from researcher.utils.llm import create_chat_completion
+
     try:
         content = await create_chat_completion(
             model=cfg.fast_llm_model,

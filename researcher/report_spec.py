@@ -29,113 +29,134 @@ __all__ = [
 
 @dataclass(frozen=True)
 class ChapterSpec:
-    """单个章节的规范定义。"""
+    """单个章节的规范定义。
+
+    两档差异通过三字段承载：
+    - scope：控制章节有无（common 两档都有 / deep 仅深报）。
+    - title_brief / form_brief：简报下的标题与呈现形式（空则回退 title / form），
+      让共有章在简报里给「速览版」、深报里给「论证版」。
+    - required / required_deep：分别控制简报 / 深报下缺失是否进入结构校验的
+      建议清单（check_report 的 ok 仍只看 invariants 三元组，骨架章不判失败）。
+    """
 
     key: str
     title: str
     scope: str  # common（两档都有） | deep（深度模式专属）
-    form: str  # 呈现形式
+    form: str  # 深报呈现形式（简报回退到此）
+    title_brief: str = ""  # 简报标题，空则回退 title
+    form_brief: str = ""  # 简报呈现形式，空则回退 form
     charts: tuple[str, ...] = ()  # 建议图表类型：trend/compare/share/swot/risk/timeline
     keywords: tuple[str, ...] = ()  # 标题关键词（结构校验用）
-    required: bool = True
+    required: bool = True  # 简报下缺失是否进入建议清单
+    required_deep: bool = True  # 深报下缺失是否进入建议清单（默认同 required）
 
 
 CHAPTERS: tuple[ChapterSpec, ...] = (
     ChapterSpec(
-        "summary", "执行摘要", "common", "核心指标 + 一段摘要", (), ("执行摘要", "摘要"), True
+        key="summary",
+        title="执行摘要",
+        scope="common",
+        form="核心指标 + 一段摘要（全文浓缩，供决策者快速阅读）",
+        form_brief="主题一句定性 + 市场规模 + 3年CAGR + 一句核心判断",
+        keywords=("执行摘要", "摘要"),
     ),
     ChapterSpec(
-        "method",
-        "研究方法与证据分级",
-        "deep",
-        "信源分级 + 证据强度标注",
-        (),
-        ("研究方法", "证据分级", "信源"),
-        False,
+        key="method",
+        title="研究方法与证据分级",
+        scope="deep",
+        form="信源分级（1/2/3 级）+ 证据强度标注（实锤/推断/共识/分歧）",
+        keywords=("研究方法", "证据分级", "信源"),
+        required=False,
+        required_deep=True,  # 深报下缺失即进建议清单（可溯源承诺的前置）
     ),
     ChapterSpec(
-        "takeaways",
-        "核心结论",
-        "common",
-        "3-4 条结论，每条标注证据强度与引用编号",
-        (),
-        ("核心结论", "关键结论", "核心要点", "要点"),
-        True,
+        key="takeaways",
+        title="核心结论",
+        scope="common",
+        form="3-4 条结论，每条标注证据强度与引用编号",
+        form_brief="3 条结论，每条标注证据强度与引用编号",
+        keywords=("核心结论", "关键结论", "核心要点", "要点"),
     ),
     ChapterSpec(
-        "definition",
-        "行业定义与宏观环境",
-        "common",
-        "文字段落（定义 / 发展阶段 / PEST）",
-        (),
-        ("行业定义", "宏观环境", "产业定义"),
-        True,
+        key="definition",
+        title="行业定义与宏观环境",
+        scope="deep",  # 简报并入执行摘要，不独立成章
+        form="文字段落（定义 / 发展阶段 / PEST 四维）",
+        keywords=("行业定义", "宏观环境", "产业定义"),
+        required=False,
+        required_deep=True,
     ),
     ChapterSpec(
-        "market",
-        "市场规模与增长",
-        "common",
-        "历年规模 + 预测 + 折线图",
-        ("trend",),
-        ("市场规模", "规模", "景气度"),
-        True,
+        key="market",
+        title="市场规模与增长",
+        scope="common",
+        form="历年规模 + 预测 + CAGR + 供需 + 折线图",
+        form_brief="速览：当年规模 + 3年CAGR + 折线图 + 2-3 行说明（不展开供需/预测分项）",
+        charts=("trend",),
+        keywords=("市场规模", "规模", "景气度"),
     ),
     ChapterSpec(
-        "chain",
-        "产业链图谱",
-        "deep",
-        "要点清单（上中下游 + 价值分布）",
-        (),
-        ("产业链",),
-        False,
+        key="chain",
+        title="产业链图谱",
+        scope="deep",
+        form="要点清单（上中下游 + 价值分布 + 壁垒）",
+        keywords=("产业链",),
+        required=False,
+        required_deep=False,  # 深报推荐：素材充分才出，缺失只提示未覆盖
     ),
     ChapterSpec(
-        "competition",
-        "竞争格局",
-        "common",
-        "头部份额 + 集中度 + 条形图",
-        ("compare",),
-        ("竞争格局", "市场份额", "集中度"),
-        True,
+        key="competition",
+        title="竞争格局",
+        scope="common",
+        form="头部份额 + 集中度 + 波特五力 + 条形图",
+        form_brief="速览：头部 3-5 家份额 + 条形图 + 一句格局判断 + 2-3 行说明",
+        charts=("compare",),
+        keywords=("竞争格局", "市场份额", "集中度"),
     ),
     ChapterSpec(
-        "trend",
-        "趋势研判",
-        "deep",
-        "要点清单（演进方向）",
-        (),
-        ("趋势", "演进", "研判"),
-        False,
+        key="trend",
+        title="趋势研判",
+        scope="deep",
+        form="要点清单（演进方向 + 结构性变化）",
+        keywords=("趋势", "演进", "研判"),
+        required=False,
+        required_deep=False,
     ),
     ChapterSpec(
-        "risk",
-        "风险提示",
-        "common",
-        "要点清单 / 风险矩阵",
-        ("risk",),
-        ("风险", "挑战"),
-        True,
+        key="risk",
+        title="风险提示",
+        scope="common",
+        form="要点清单 / 风险矩阵（关键风险 + 制约因素）",
+        title_brief="风险与机会",
+        form_brief="双栏要点：关键风险 2-3 条 + 潜在机会 2-3 条",
+        charts=("risk",),
+        keywords=("风险", "挑战", "机会"),
     ),
     ChapterSpec(
-        "swot", "SWOT 分析", "deep", "四象限矩阵", ("swot",), ("swot", "优劣势"), False
+        key="swot",
+        title="SWOT 分析",
+        scope="deep",
+        form="四象限矩阵",
+        charts=("swot",),
+        keywords=("swot", "优劣势"),
+        required=False,
+        required_deep=False,
     ),
     ChapterSpec(
-        "conclusion",
-        "结论与建议",
-        "common",
-        "文字段落（结论 + 可执行建议）",
-        (),
-        ("结论与建议", "结论和建议", "结论及建议", "结论", "建议"),
-        True,
+        key="conclusion",
+        title="结论与建议",
+        scope="common",
+        form="文字段落（结论 + 投资评级 + 可执行建议）",
+        form_brief="一句结论 + 2 条可执行建议",
+        keywords=("结论与建议", "结论和建议", "结论及建议", "结论", "建议"),
     ),
     ChapterSpec(
-        "references",
-        "信息来源",
-        "common",
-        "编号参考文献清单",
-        (),
-        ("参考文献", "信息来源", "参考资料"),
-        True,
+        key="references",
+        title="信息来源",
+        scope="common",
+        form="编号参考文献清单（含证据强度 + 来源等级）",
+        form_brief="精简编号清单（5-10 条），标注证据强度",
+        keywords=("参考文献", "信息来源", "参考资料"),
     ),
 )
 
@@ -229,10 +250,15 @@ def chapters_for_depth(depth: str = "deep") -> list[ChapterSpec]:
 
 def spec_prompt_block(depth: str = "deep", language: str = "chinese") -> str:
     """生成注入给写作模型的格式规范段落。"""
-    rows = [
-        f"{i}. {c.title} —— {c.form}"
-        for i, c in enumerate(chapters_for_depth(depth), start=1)
-    ]
+    deep = (depth or "deep").lower() == "deep"
+    # 简报速览版（title_brief/form_brief）仅对中文 simple 生效；
+    # 英文模式与深报一律用论证版（title/form），避免中文标题混入英文报告。
+    use_brief = (not deep) and (language or "").lower().startswith("ch")
+    rows = []
+    for i, c in enumerate(chapters_for_depth(depth), start=1):
+        title = (c.title_brief or c.title) if use_brief else c.title
+        form = (c.form_brief or c.form) if use_brief else c.form
+        rows.append(f"{i}. {title} —— {form}")
     skeleton = "\n".join(rows)
     if (language or "").lower().startswith("ch"):
         return (
@@ -259,9 +285,11 @@ def spec_prompt_block(depth: str = "deep", language: str = "chinese") -> str:
 
 def outline_prompt_block(depth: str = "deep") -> str:
     """生成注入给大纲模型的章节清单提示。"""
-    items = [
-        f"{i}. {c.title}" for i, c in enumerate(chapters_for_depth(depth), start=1)
-    ]
+    deep = (depth or "deep").lower() == "deep"
+    items = []
+    for i, c in enumerate(chapters_for_depth(depth), start=1):
+        title = c.title if deep else (c.title_brief or c.title)
+        items.append(f"{i}. {title}")
     return "建议章节（可细化标题、可按素材丰富度合并相邻章节，但不得缺少必需章节）：\n" + "\n".join(items)
 
 
@@ -301,7 +329,12 @@ def match_chapters(
         matched[key] = head
         used.add(head)
 
-    missing = [c.title for c in specs if c.required and c.key not in matched]
+    deep = (depth or "deep").lower() == "deep"
+    missing = [
+        (c.title if deep else (c.title_brief or c.title))
+        for c in specs
+        if (c.required_deep if deep else c.required) and c.key not in matched
+    ]
     return {
         "matched": matched,
         "missing": missing,
