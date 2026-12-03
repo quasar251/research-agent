@@ -1,4 +1,0 @@
-backend
-evals
-multi_agents
-researcher
