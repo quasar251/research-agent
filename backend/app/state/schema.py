@@ -88,6 +88,8 @@ def new_run(run_id: str, intent: str, depth: str, model: str) -> dict[str, Any]:
         "outline_feedback": "",
         # HITL 审批事件流（阶段 / 动作 / 用户输入），追加式
         "hitl_events": [],
+        # 追问对话历史（问题 / 回答 / 时间 / 模型），追加式
+        "followups": [],
         "error": None,
         # 新增：实时进度 + 中间产物注册表
         "progress": new_progress(),

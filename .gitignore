@@ -1,10 +1,13 @@
 # 依赖
 node_modules/
+.npm/
 
 # 构建产物
 dist/
 dist-ssr/
 build/
+*.egg-info/
+.eggs/
 
 # 日志
 *.log
@@ -13,13 +16,19 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 log/
-*.md
 
 # Python / uv
 .venv/
 __pycache__/
 *.pyc
 *.pyo
+*.pyd
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
 
 # 运行时产物（SQLite 检查点/任务库 + JSONL 审计）
 *.sqlite
@@ -27,9 +36,20 @@ __pycache__/
 *.sqlite-wal
 *.audit.jsonl
 
+# 运行时生成的研究数据与临时文件
+data/contexts/
+outputs/
+*.bak
+*.bak2
+*.orig
+*.rej
+
 # 本地测试 / 诊断脚本
 _check_*.py
 _shot_*.png
+
+# 浏览器自动化临时产物
+.playwright-cli/
 
 # 环境变量
 .env
@@ -41,6 +61,8 @@ _shot_*.png
 !.vscode/extensions.json
 .idea/
 .DS_Store
+Thumbs.db
+Desktop.ini
 
 # TypeScript 编译缓存
 *.tsbuildinfo

@@ -1738,6 +1738,36 @@ button {
   border-color: var(--accent);
 }
 
+/* 流式追问回答：段落排版（LLM 自带 1./2. 编号，不再叠加列表序号） */
+.follow-stream-text {
+  font-size: 13.5px;
+  line-height: 1.8;
+  color: var(--ink-dim);
+  word-break: break-word;
+}
+.follow-stream-text p {
+  margin: 0 0 8px;
+}
+.follow-stream-text p:last-child {
+  margin-bottom: 0;
+}
+.follow-stream-text strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+.stream-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 1.05em;
+  vertical-align: -2px;
+  background: var(--accent);
+  border-radius: 1px;
+  animation: stream-blink 0.9s steps(1) infinite;
+}
+@keyframes stream-blink {
+  50% { opacity: 0; }
+}
+
 .bullets {
   list-style: none;
   display: flex;
@@ -4156,10 +4186,15 @@ button {
   transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1), padding 0.6s;
 }
 
+/* 阅读模式：只保留报告正文，其余调研过程元素全部隐藏 */
+.research-card.reader-mode .stepper-container {
+  display: none;
+}
 .research-card.reader-mode .dag-sidebar {
-  width: 0;
-  padding: 0;
-  border-right: none;
+  display: none;
+}
+.research-card.reader-mode .interaction-panel {
+  display: none;
 }
 
 .research-card .dag-sidebar .sidebar-title {

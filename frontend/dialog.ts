@@ -22,7 +22,8 @@ import {
   getRealRun,
   getRealState,
   realAction,
-  realFollow,
+  streamRealFollow,
+  deleteRealFollowup,
   type RealReport,
   type RealMetrics,
   type RealRunDetail,
@@ -52,6 +53,7 @@ import {
   followAgentHtml,
   cardHtml,
   userMsgHtml,
+  followStreamHtml,
 } from './views';
 
 /* ================================================================
@@ -932,6 +934,58 @@ async function followReply(r: Report, q0: string, model: string): Promise<{ labe
   };
 }
 
+/** 把 LLM 的 markdown 式回答转成 HTML：加粗 **x**、行首编号、换行分段。 */
+function formatStreamAnswer(text: string): string {
+  const lines = text.split('\n');
+  const html = lines
+    .map((line) => {
+      let s = line.trim();
+      if (!s) return '';
+      // 去掉 LLM 自带的无序符号（用 CSS 段落排版，避免与列表序号叠加）
+      s = s.replace(/^[-*•]\s+/, '');
+      // 先转义 HTML，再把 **xxx** / __xxx__ 还原成加粗标签
+      s = esc(s)
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/__(.+?)__/g, '<strong>$1</strong>');
+      return `<p>${s}</p>`;
+    })
+    .filter(Boolean)
+    .join('');
+  return html;
+}
+
+/** 真实模式流式追问：把空回答卡插在 afterEl 后面并逐块填充，返回回答卡元素。 */
+async function insertStreamingFollow(
+  rt: CardRuntime,
+  question: string,
+  time: string,
+  model: string,
+  afterEl: HTMLElement,
+  replaceIndex?: number,
+): Promise<HTMLElement | null> {
+  afterEl.insertAdjacentHTML(
+    'afterend',
+    followStreamHtml('追问 · 基于本次调研材料（生成中…）', time, model, rt.threadId),
+  );
+  const replyEl = afterEl.nextElementSibling;
+  if (!(replyEl instanceof HTMLElement)) return null;
+  if (replaceIndex !== undefined) replyEl.dataset.followIndex = String(replaceIndex);
+  if (rt.tail === afterEl) rt.tail = replyEl;
+
+  const answerEl = replyEl.querySelector<HTMLElement>('.follow-stream-text');
+  const headEl = replyEl.querySelector<HTMLElement>('.agent-domain');
+  let full = '';
+  const answer = await streamRealFollow(rt.runId ?? '', question, (delta) => {
+    full += delta;
+    if (answerEl) answerEl.innerHTML = formatStreamAnswer(full) + '<span class="stream-cursor"></span>';
+    scrollBottom();
+  }, replaceIndex);
+  if (answerEl) answerEl.innerHTML = formatStreamAnswer(full || '追问失败，请稍后重试。');
+  if (headEl) headEl.textContent = answer ? '追问 · 基于本次调研材料' : '追问失败 · 请稍后重试';
+  scrollBottom();
+  return replyEl;
+}
+
 async function askFollowUp(rt: CardRuntime, raw: string): Promise<void> {
   if (!rt.finished) return;
   const q0 = raw.trim();
@@ -942,13 +996,15 @@ async function askFollowUp(rt: CardRuntime, raw: string): Promise<void> {
   const model = state.model;
   const time = fmtTime(new Date());
 
-  // 真实模式：追问走真实后端 /follow，不落到 mock
+  // 真实模式：追问走 SSE 流式端点，边生成边显示
   if (rt.real) {
-    const ans = await realFollow(rt.runId ?? '', q0);
-    const bullets = ans != null ? [ans] : ['追问失败，请稍后重试。'];
+    // 本次追问在后端 followups 里的索引 = 当前已有追问条数
+    const followIndex = rt.card.querySelectorAll('.msg[data-follow-index]').length / 2;
     appendAfter(rt, userMsgHtml(q0, 'follow-user', -1, rt.threadId));
-    appendAfter(rt, followAgentHtml('追问 · 真实后端', bullets, time, model, -1, rt.threadId));
+    const userEl = rt.tail;
+    userEl.dataset.followIndex = String(followIndex);
     scrollBottom();
+    await insertStreamingFollow(rt, q0, time, model, rt.tail, followIndex);
     return;
   }
 
@@ -1024,6 +1080,16 @@ function deleteFollowMessage(msg: HTMLElement, rt: CardRuntime): void {
   msg.remove();
   if (rt.tail === msg) rt.tail = prev instanceof HTMLElement ? prev : rt.card;
 
+  // 真实模式：同步删除后端已保存的追问记录，并把后续追问的索引前移一位
+  if (rt.real && msg.dataset.followIndex !== undefined) {
+    const removed = Number(msg.dataset.followIndex);
+    void deleteRealFollowup(rt.runId ?? '', removed);
+    rt.card.querySelectorAll<HTMLElement>('.msg[data-follow-index]').forEach((el) => {
+      const i = Number(el.dataset.followIndex);
+      if (i > removed) el.dataset.followIndex = String(i - 1);
+    });
+  }
+
   if (activeConv && idx >= 0) {
     activeConv.messages.splice(idx, count);
     shiftMsgIndices(idx + count, -count);
@@ -1075,8 +1141,17 @@ function editFollowMessage(msg: HTMLElement, rt: CardRuntime): void {
       }
     }
 
-    const reply = await followReply(rt.report, newText, model);
     const time = fmtTime(new Date());
+
+    // 真实模式：按修改后的提问重新走后端流式追问（不是 demo 模板）
+    if (rt.real) {
+      const followIndex = msg.dataset.followIndex !== undefined ? Number(msg.dataset.followIndex) : undefined;
+      await insertStreamingFollow(rt, newText, time, model, msg, followIndex);
+      toast('已修改并重新生成');
+      return;
+    }
+
+    const reply = await followReply(rt.report, newText, model);
     if (activeConv && idx >= 0) {
       shiftMsgIndices(idx + 1, 1);
       activeConv.messages[idx] = { type: 'follow-user', text: newText };
@@ -2127,6 +2202,32 @@ async function openHitlHistory(rt: CardRuntime): Promise<void> {
   window.addEventListener('keydown', onKey);
 }
 
+/** 回放：把后端已保存的追问记录还原到卡片尾部 */
+function restoreFollowups(rt: CardRuntime, detail: RealRunDetail | null): void {
+  const items = detail?.followups || [];
+  if (!items.length) return;
+  items.forEach((f, i) => {
+    const q = (f.question || '').trim();
+    const a = (f.answer || '').trim();
+    if (!q) return;
+    appendAfter(rt, userMsgHtml(q, 'follow-user', -1, rt.threadId));
+    rt.tail.dataset.followIndex = String(i);
+    appendAfter(
+      rt,
+      followAgentHtml(
+        '追问 · 基于本次调研材料',
+        [a],
+        f.time || '',
+        f.model || 'flash',
+        -1,
+        rt.threadId,
+      ),
+    );
+    rt.tail.dataset.followIndex = String(i);
+  });
+  scrollBottom();
+}
+
 /** 回放时从已保存的阶段耗时恢复计时（老记录缺 synthesize 时用总耗时反推）。 */
 function restoredStageSeconds(detail: RealRunDetail | null): Record<string, number> {
   const saved = detail?.metrics?.stage_seconds || detail?.stage_seconds || {};
@@ -2179,6 +2280,7 @@ export async function openRealRun(runId: string): Promise<void> {
     finishCard(rt);
     updateRealCost(rt, { ...(detail.metrics || {}), stage_seconds: secs });
     void showHitlInfo(rt, runId, state);
+    restoreFollowups(rt, detail);
     scrollToCard();
     return;
   }
@@ -2201,6 +2303,7 @@ export async function openRealRun(runId: string): Promise<void> {
       finishCard(rt);
       if (d2?.metrics) updateRealCost(rt, d2.metrics);
       void showHitlInfo(rt, runId);
+      restoreFollowups(rt, d2);
       void loadRealHistory();
     });
     updateRealCost(rt, {

@@ -152,6 +152,33 @@ export function followAgentHtml(
     </div>`;
 }
 
+/** 流式追问消息骨架：先插入空壳，随后逐块填充回答 */
+export function followStreamHtml(
+  label: string,
+  time: string,
+  model: string,
+  threadId = '',
+): string {
+  const attrs = threadId ? ` data-thread="${threadId}"` : '';
+  return `
+    <div class="msg agent" data-role="follow-agent"${attrs}>
+      <div class="msg-head">
+        <div class="avatar">研</div>
+        <div class="agent-meta">
+          <div class="agent-name">研小报 Agent</div>
+          <div class="agent-domain">${esc(label)}</div>
+        </div>
+      </div>
+      <div class="follow-body"><div class="follow-stream-text"><span class="stream-cursor"></span></div></div>
+      <div class="msg-foot">
+        <span class="agent-time">${esc(time)}</span>
+        <span class="msg-cost">${esc(MODEL_LABEL[model] ?? model)}</span>
+        ${usageChip(usageForModel(model))}
+        ${msgActionsHtml(false)}
+      </div>
+    </div>`;
+}
+
 /** 调研主卡片骨架 HTML */
 export function cardHtml(id: string, r: Report, depth: ReportDepth, query?: string, stepLabels?: string[]): string {
   const model = MODEL_LABEL[state.model] ?? state.model;

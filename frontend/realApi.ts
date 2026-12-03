@@ -233,6 +233,16 @@ export interface RealRunDetail {
   outline_feedback?: string | null;
   /** HITL 审批事件流（阶段 / 动作 / 输入内容） */
   hitl_events?: HitlEvent[];
+  /** 追问对话历史（问题 / 回答 / 时间 / 模型） */
+  followups?: RealFollowup[];
+}
+
+/** 后端落库的追问记录。 */
+export interface RealFollowup {
+  question?: string;
+  answer?: string;
+  time?: string;
+  model?: string;
 }
 
 /** 会话全局状态：点击卡片时直接加载，用于恢复进度与中间产物。 */
@@ -336,7 +346,10 @@ export async function realAction(
 }
 
 /** 基于报告追问。 */
-export async function realFollow(runId: string, question: string): Promise<string | null> {
+export async function realFollow(
+  runId: string,
+  question: string,
+): Promise<{ answer: string; ok: boolean } | null> {
   try {
     const resp = await fetch(`${REAL_BASE}/research/${runId}/follow`, {
       method: 'POST',
@@ -345,7 +358,62 @@ export async function realFollow(runId: string, question: string): Promise<strin
     });
     if (!resp.ok) return null;
     const data = await resp.json();
-    return data.answer ?? null;
+    return typeof data.answer === 'string' ? { answer: data.answer, ok: data.ok !== false } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 删除后端已保存的一条追问记录 */
+export async function deleteRealFollowup(runId: string, index: number): Promise<void> {
+  try {
+    await fetch(`${REAL_BASE}/research/${runId}/follow/${index}`, { method: 'DELETE' });
+  } catch {
+    /* 忽略：删除失败不影响 UI */
+  }
+}
+
+/** 流式追问：逐块回调 LLM 输出，返回完整回答。 */
+export async function streamRealFollow(
+  runId: string,
+  question: string,
+  onDelta: (text: string) => void,
+  replaceIndex?: number,
+): Promise<string | null> {
+  try {
+    const resp = await fetch(`${REAL_BASE}/research/${runId}/follow/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, replace_index: replaceIndex ?? null }),
+    });
+    if (!resp.ok || !resp.body) return null;
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let full = '';
+    let failed = false;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split('\n\n');
+      buffer = frames.pop() ?? '';
+      for (const frame of frames) {
+        const line = frame.split('\n').find((l) => l.startsWith('data: '));
+        if (!line) continue;
+        try {
+          const ev = JSON.parse(line.slice(6));
+          if (typeof ev.delta === 'string' && ev.delta) {
+            full += ev.delta;
+            onDelta(ev.delta);
+          }
+          if (ev.error) failed = true;
+        } catch {
+          // 忽略非法帧
+        }
+      }
+    }
+    return failed ? null : full || null;
   } catch {
     return null;
   }

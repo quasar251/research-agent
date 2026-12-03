@@ -11,9 +11,14 @@ action 是 HITL 触发信号（阶段 2 由 resume SSE 订阅执行）：
   confirm → 状态改为 running，前端 resume 订阅 SSE 跑阶段 2（真实进度）
   retry   → 状态改回 waiting_approval，前端重新走审批
 """
+import json
+from typing import Optional
+
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from ..adapter.followup import answer_followup, stream_followup
 from ..store.runs import get_store
 
 router = APIRouter()
@@ -26,6 +31,8 @@ class ActionRequest(BaseModel):
 
 class FollowRequest(BaseModel):
     question: str
+    # 编辑已有追问时由前端带上其索引（0-based），生成完后原位替换
+    replace_index: Optional[int] = None
 
 
 @router.get("/research")
@@ -126,8 +133,74 @@ async def handle_follow(run_id: str, body: FollowRequest):
     if not run:
         raise HTTPException(404, "run not found")
 
-    # 简化：基于报告摘要回答（后续可接入 Researcher chat 能力）
-    report = run.get("report") or {}
-    summary = report.get("summary", "") if isinstance(report, dict) else ""
-    answer = f"基于已有调研，关于「{body.question}」：{summary or '暂无相关数据，请先完成一次完整调研'}"
-    return {"run_id": run_id, "answer": answer}
+    question = (body.question or "").strip()
+    if not question:
+        raise HTTPException(400, "question is required")
+
+    # 保留非流式端点（兼容旧客户端 / 调试）
+    answer = await answer_followup(question, run)
+    if not answer:
+        return {
+            "run_id": run_id,
+            "answer": "追问失败：无法基于本次调研材料生成回答（LLM 未配置或调用失败），请稍后重试。",
+            "ok": False,
+        }
+    # 追问落库（新增 or 编辑替换）
+    if body.replace_index is None:
+        store.append_followup(run_id, question=question, answer=answer.strip())
+    else:
+        store.replace_followup(run_id, body.replace_index, question=question, answer=answer.strip())
+    return {"run_id": run_id, "answer": answer.strip(), "ok": True}
+
+
+@router.delete("/research/{run_id}/follow/{index}")
+async def delete_follow(run_id: str, index: int):
+    """删除指定索引的追问记录（与前端消息编辑联动）。"""
+    store = get_store()
+    if not store.get(run_id):
+        raise HTTPException(404, "run not found")
+    store.remove_followup(run_id, index)
+    return {"run_id": run_id, "deleted": True}
+
+
+@router.post("/research/{run_id}/follow/stream")
+async def handle_follow_stream(run_id: str, body: FollowRequest):
+    """流式追问：SSE 逐块推送 LLM 回答，前端边生成边显示。"""
+    store = get_store()
+    run = store.get(run_id)
+    if not run:
+        raise HTTPException(404, "run not found")
+
+    question = (body.question or "").strip()
+    if not question:
+        raise HTTPException(400, "question is required")
+
+    async def gen():
+        full = ""
+        failed = False
+        try:
+            async for chunk in stream_followup(question, run):
+                full += chunk
+                yield "data: " + json.dumps({"delta": chunk}, ensure_ascii=False) + "\n\n"
+        except Exception as exc:
+            failed = True
+            yield "data: " + json.dumps(
+                {"delta": "", "error": str(exc)}, ensure_ascii=False
+            ) + "\n\n"
+        # 生成完成后落库（新增 or 编辑替换），前端刷新历史即可恢复追问
+        if full.strip() and not failed:
+            if body.replace_index is None:
+                store.append_followup(run_id, question=question, answer=full.strip())
+            else:
+                store.replace_followup(run_id, body.replace_index, question=question, answer=full.strip())
+        yield "data: " + json.dumps({"done": True, "ok": bool(full.strip() and not failed)}, ensure_ascii=False) + "\n\n"
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

@@ -237,6 +237,53 @@ class RunStore:
 
         return self._mutate(run_id, mutate)
 
+    def append_followup(
+        self, run_id: str, *, question: str, answer: str, model: str = ""
+    ) -> Optional[dict[str, Any]]:
+        """追加一条追问记录（问题 + 回答）。"""
+        def mutate(rec: dict[str, Any]) -> dict[str, Any]:
+            rec.setdefault("followups", []).append(
+                {
+                    "question": question,
+                    "answer": answer,
+                    "model": model,
+                    "time": now(),
+                }
+            )
+            rec["updated_at"] = now()
+            return rec
+
+        return self._mutate(run_id, mutate)
+
+    def replace_followup(
+        self, run_id: str, index: int, *, question: str, answer: str, model: str = ""
+    ) -> Optional[dict[str, Any]]:
+        """按索引替换一条追问记录（编辑后重新生成）。"""
+        def mutate(rec: dict[str, Any]) -> dict[str, Any]:
+            items = rec.setdefault("followups", [])
+            if 0 <= index < len(items):
+                items[index] = {
+                    "question": question,
+                    "answer": answer,
+                    "model": model,
+                    "time": now(),
+                }
+                rec["updated_at"] = now()
+            return rec
+
+        return self._mutate(run_id, mutate)
+
+    def remove_followup(self, run_id: str, index: int) -> Optional[dict[str, Any]]:
+        """按索引删除一条追问记录。"""
+        def mutate(rec: dict[str, Any]) -> dict[str, Any]:
+            items = rec.setdefault("followups", [])
+            if 0 <= index < len(items):
+                items.pop(index)
+                rec["updated_at"] = now()
+            return rec
+
+        return self._mutate(run_id, mutate)
+
     def state_view(self, run_id: str) -> Optional[dict[str, Any]]:
         """结构化全局状态视图。"""
         rec = self.get(run_id)
