@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from backend.app.adapter.quality_guards import (  # noqa: E402
+from backend.stages.quality_guards import (  # noqa: E402
     grade_source,
     grade_sources,
     validate_citations,

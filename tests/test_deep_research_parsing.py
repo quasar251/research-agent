@@ -3,8 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import researcher.skills.deep_research as deep_research_module
-from researcher.skills.deep_research import (
+import backend.skills.deep_research as deep_research_module
+from backend.skills.deep_research import (
     DeepResearchSkill,
     MAX_CONTEXT_WORDS,
     parse_follow_up_questions_response,

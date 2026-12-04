@@ -44,7 +44,7 @@ description: 对调研候选来源执行准入与分级（P1-P5），拦截低�
 
 ## 本项目接入点（已实现）
 
-- 机械规则层：`backend/app/adapter/quality_guards.py` 的 grade_source / grade_sources（域名 + 标题规则表，P1-P5）；
-- 管线位置：`backend/app/adapter/researcher.py` run_stage_research——检索结果归一化后立即分级，P5 拒收（返回 sources_rejected），保留源附加 grade / grade_decision / grade_reason 字段；
+- 机械规则层：`backend/stages/quality_guards.py` 的 grade_source / grade_sources（域名 + 标题规则表，P1-P5）；
+- 管线位置：`backend/stages/runner.py` run_stage_research——检索结果归一化后立即分级，P5 拒收（返回 sources_rejected），保留源附加 grade / grade_decision / grade_reason 字段；
 - 前端展示：来源列表的 P1-P5 标签（dialog.ts sourcesHtml + .src-grade）与「已拒收低质来源 N 条」计数；
 - 分级标签可与现有证据强度标注（EvidenceStrength / 证据分级章节）对齐。

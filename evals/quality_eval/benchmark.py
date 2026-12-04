@@ -94,8 +94,8 @@ async def _run_single_agent(query: str, model: str):
     os.environ["SMART_LLM"] = f"openai:{model}"
     _set_token_limit(model)
 
-    from researcher.agent import Researcher
-    from researcher.utils.enum import ReportType, ReportSource, Tone
+    from backend.agent import Researcher
+    from backend.utils.enum import ReportType, ReportSource, Tone
 
     researcher = Researcher(
         query=query,
@@ -128,7 +128,7 @@ async def _run_multi_agent(query: str, model: str):
     _set_token_limit(model)
 
     from multi_agents.agents.orchestrator import ChiefEditorAgent
-    from researcher import Researcher
+    from backend import Researcher
 
     collected_urls: list[str] = []
     collected_ctx:  list[str] = []

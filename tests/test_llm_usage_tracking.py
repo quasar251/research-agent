@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from researcher.llm_provider.generic.base import GenericLLMProvider
+from backend.llm_provider.generic.base import GenericLLMProvider
 
 
 class _Chunk:

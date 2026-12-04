@@ -17,7 +17,7 @@ the retry also fails.
 
 import unittest
 
-from researcher.scraper.scraper import Scraper, _looks_like_unextracted_pdf
+from backend.scraper.scraper import Scraper, _looks_like_unextracted_pdf
 
 
 class LooksLikeUnextractedPdfTests(unittest.TestCase):
@@ -84,12 +84,12 @@ class ExtractDataFromUrlPdfRetryTests(unittest.IsolatedAsyncioTestCase):
         # guard resolves the hostname. These tests use deliberately
         # unresolvable example hosts and are not exercising URL safety, so
         # neutralise the guard for the duration of the class.
-        import researcher.scraper.scraper as scraper_module
+        import backend.scraper.scraper as scraper_module
         self._original_validate_url = scraper_module.validate_url
         scraper_module.validate_url = lambda url, **kwargs: url
 
     def tearDown(self):
-        import researcher.scraper.scraper as scraper_module
+        import backend.scraper.scraper as scraper_module
         scraper_module.validate_url = self._original_validate_url
 
     def _scraper(self):
@@ -119,7 +119,7 @@ class ExtractDataFromUrlPdfRetryTests(unittest.IsolatedAsyncioTestCase):
 
         scraper.get_scraper = lambda link: wrong_backend
 
-        import researcher.scraper.scraper as scraper_module
+        import backend.scraper.scraper as scraper_module
 
         original_pymupdf = scraper_module.PyMuPDFScraper
         scraper_module.PyMuPDFScraper = pymupdf_stub
@@ -154,7 +154,7 @@ class ExtractDataFromUrlPdfRetryTests(unittest.IsolatedAsyncioTestCase):
 
         scraper.get_scraper = lambda link: wrong_backend
 
-        import researcher.scraper.scraper as scraper_module
+        import backend.scraper.scraper as scraper_module
 
         original_pymupdf = scraper_module.PyMuPDFScraper
         scraper_module.PyMuPDFScraper = pymupdf_stub_fails

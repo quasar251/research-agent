@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from researcher.actions.agent_creator import choose_agent
+from backend.actions.agent_creator import choose_agent
 
 
 @pytest.mark.asyncio
@@ -21,7 +21,7 @@ async def test_choose_agent_accepts_fenced_json():
 ```"""
 
     with patch(
-        "researcher.actions.agent_creator.create_chat_completion",
+        "backend.actions.agent_creator.create_chat_completion",
         new=AsyncMock(return_value=fenced),
     ):
         server, role = await choose_agent(
@@ -46,7 +46,7 @@ async def test_choose_agent_accepts_trailing_comma_json():
     body = '{"server": "Ops", "agent_role_prompt": "run ops",}'
 
     with patch(
-        "researcher.actions.agent_creator.create_chat_completion",
+        "backend.actions.agent_creator.create_chat_completion",
         new=AsyncMock(return_value=body),
     ):
         server, role = await choose_agent(

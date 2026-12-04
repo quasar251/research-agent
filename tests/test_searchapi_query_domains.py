@@ -4,7 +4,7 @@ import logging
 import urllib.parse
 from unittest.mock import MagicMock, patch
 
-from researcher.retrievers.searchapi.searchapi import SearchApiSearch
+from backend.retrievers.searchapi.searchapi import SearchApiSearch
 
 
 def _response(status=200, payload=None, text=""):
@@ -21,7 +21,7 @@ def _sent_query(mock_get):
 
 
 @patch.dict("os.environ", {"SEARCHAPI_API_KEY": "test"})
-@patch("researcher.retrievers.searchapi.searchapi.requests.get")
+@patch("backend.retrievers.searchapi.searchapi.requests.get")
 def test_query_domains_become_site_clauses(mock_get):
     mock_get.return_value = _response()
     SearchApiSearch("solar output", query_domains=["nrel.gov", "iea.org"]).search()
@@ -29,7 +29,7 @@ def test_query_domains_become_site_clauses(mock_get):
 
 
 @patch.dict("os.environ", {"SEARCHAPI_API_KEY": "test"})
-@patch("researcher.retrievers.searchapi.searchapi.requests.get")
+@patch("backend.retrievers.searchapi.searchapi.requests.get")
 def test_query_is_unchanged_without_domains(mock_get):
     mock_get.return_value = _response()
     SearchApiSearch("solar output").search()
@@ -37,7 +37,7 @@ def test_query_is_unchanged_without_domains(mock_get):
 
 
 @patch.dict("os.environ", {"SEARCHAPI_API_KEY": "test"})
-@patch("researcher.retrievers.searchapi.searchapi.requests.get")
+@patch("backend.retrievers.searchapi.searchapi.requests.get")
 def test_failed_request_is_logged_and_returns_empty(mock_get, caplog):
     mock_get.return_value = _response(status=401, text="invalid api key")
     with caplog.at_level(logging.WARNING):

@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from researcher.retrievers.google.google import GoogleSearch
+from backend.retrievers.google.google import GoogleSearch
 
 
 @pytest.mark.parametrize(
@@ -39,7 +39,7 @@ def test_google_search_filters_youtube_host_case_insensitively(youtube_host):
     )
 
     with patch(
-        "researcher.retrievers.google.google.requests.get",
+        "backend.retrievers.google.google.requests.get",
         return_value=response,
     ):
         result = search.search(max_results=1)

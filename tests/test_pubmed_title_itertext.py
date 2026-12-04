@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 path = (
     Path(__file__).resolve().parents[1]
-    / "researcher"
+    / "backend"
     / "retrievers"
     / "pubmed_central"
     / "pubmed_central.py"

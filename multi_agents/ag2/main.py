@@ -6,7 +6,7 @@ import uuid
 import json
 
 from multi_agents.ag2.agents import ChiefEditorAgent
-from researcher.utils.enum import Tone
+from backend.utils.enum import Tone
 
 
 load_dotenv()

@@ -1,6 +1,6 @@
 import asyncio
-from researcher.utils.llm import get_llm
-from researcher import Researcher
+from backend.utils.llm import get_llm
+from backend import Researcher
 from dotenv import load_dotenv
 load_dotenv()
 

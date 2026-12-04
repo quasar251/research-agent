@@ -11,7 +11,7 @@ from unittest.mock import patch
 if "requests" not in sys.modules:
     sys.modules["requests"] = types.ModuleType("requests")
 
-from researcher.retrievers.pubmed_central.pubmed_central import (  # noqa: E402
+from backend.retrievers.pubmed_central.pubmed_central import (  # noqa: E402
     PubMedCentralSearch,
 )
 
@@ -41,7 +41,7 @@ def test_search_articles_malformed_esearchresult_returns_empty_list():
             return {"esearchresult": None}
 
     with patch(
-        "researcher.retrievers.pubmed_central.pubmed_central.requests.get",
+        "backend.retrievers.pubmed_central.pubmed_central.requests.get",
         return_value=Resp(),
     ):
         out = s._search_articles(max_results=5)
@@ -58,7 +58,7 @@ def test_search_articles_non_list_idlist_returns_empty_list():
             return {"esearchresult": {"idlist": "1,2,3"}}
 
     with patch(
-        "researcher.retrievers.pubmed_central.pubmed_central.requests.get",
+        "backend.retrievers.pubmed_central.pubmed_central.requests.get",
         return_value=Resp(),
     ):
         out = s._search_articles(max_results=5)

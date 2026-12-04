@@ -35,8 +35,8 @@ description: 以独立立场对报告主张做对抗性核验，输出支持/存
 
 ## 本项目接入点（机械层已实现）
 
-- 机械核验层：`backend/app/adapter/quality_guards.py` 的 verify_numeric_claims——提取主张中的数值（含单位，逗号归一化），在证据池（context + 来源标题）中查同形数字，四态：supported / partial / insufficient / qualitative；
+- 机械核验层：`backend/stages/quality_guards.py` 的 verify_numeric_claims——提取主张中的数值（含单位，逗号归一化），在证据池（context + 来源标题）中查同形数字，四态：supported / partial / insufficient / qualitative；
 - 管线位置：report_mapper.markdown_to_real_report 对 takeaways + 摘要执行，结果并入 structure.quality；
 - 前端展示：报告头部体检条（数值主张 ✓N/N 或 ⚠N）；
-- 机械层是下界：partial / insufficient 表示证据池无同形数字（可能是口径换算）；**独立的对抗性核验 pass（与写作分离的 LLM 校验）已由 report-review 实现**——`backend/app/adapter/reviewer.py` 语义层以独立立场对承重主张输出 support/doubt/refute/insufficient，refute 与无支撑承重主张触发返工；
+- 机械层是下界：partial / insufficient 表示证据池无同形数字（可能是口径换算）；**独立的对抗性核验 pass（与写作分离的 LLM 校验）已由 report-review 实现**——`backend/stages/reviewer.py` 语义层以独立立场对承重主张输出 support/doubt/refute/insufficient，refute 与无支撑承重主张触发返工；
 - 反驳/存疑的主张应触发对应子任务的 retry，而非静默保留。

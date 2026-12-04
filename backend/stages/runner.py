@@ -1,0 +1,496 @@
+"""阶段编排核心：四级流水线（两级 HITL）。
+
+流程：
+  阶段 1 plan    LLM 生成调研规划        → HITL 审核（approval: plan）
+  阶段 2 research 按审核后的子任务检索     → 保存 context
+  阶段 3 outline LLM 根据素材生成报告大纲  → HITL 审核（approval: outline）
+  阶段 4 report  按审核后的大纲撰写完整报告 → done
+
+depth=deep 与 depth=simple 都走同一套四级流水线（区别只在子任务数量与检索深度）。
+
+进度映射（后端步骤 → 前端阶段名）：
+  researcher step "conducting_research" → collect
+  researcher step "writing_report"      → synthesize
+"""
+import asyncio
+import os
+import time
+from typing import Any, Awaitable, Callable, Optional
+
+from ..config.settings import USD_TO_CNY
+from ..storage.runs import get_store_optional
+from .planner import generate_outline, generate_plan
+from .report_mapper import markdown_to_real_report
+from .stage_splitter import DEFAULT_DIMS
+
+# 注意：researcher 主包会连带加载 langchain / pandas 等重依赖（import 约 2~3s），
+# 模块级导入会拖慢后端启动（端口监听）。真正检索 / 写报告时再懒加载。
+# tiktoken 同样改为懒加载（只在需要算 token 时导入）。
+
+# tiktoken 编码器（懒加载，避免 import 时下载词表）
+_encoding: Any = None
+
+
+def _get_encoding() -> Any:
+    global _encoding
+    if _encoding is None:
+        import tiktoken
+
+        _encoding = tiktoken.get_encoding("cl100k_base")
+    return _encoding
+
+
+# 研究上下文（检索素材）：存 SQLite 的 contexts 表
+# 旧的 data/contexts/{run_id}.md 仅作迁移前的兜底读取
+CONTEXT_DIR = "data/contexts"
+
+
+def _context_path(run_id: str) -> str:
+    return os.path.join(CONTEXT_DIR, f"{run_id}.md")
+
+
+def save_context(run_id: str, context: str) -> None:
+    """保存研究上下文，供断点续跑 / 大纲生成复用（写入 SQLite contexts 表）。"""
+    if not context or not run_id:
+        return
+    store = get_store_optional()
+    if store is not None:
+        store.set_context(run_id, context)
+        return
+    # 未初始化存储（离线脚本 / 单测）：回退到旧文件
+    try:
+        os.makedirs(CONTEXT_DIR, exist_ok=True)
+        with open(_context_path(run_id), "w", encoding="utf-8") as f:
+            f.write(context)
+    except OSError:
+        pass
+
+
+def load_context(run_id: str) -> str:
+    """读取已保存的研究上下文（不存在返回空串）。"""
+    if not run_id:
+        return ""
+    store = get_store_optional()
+    if store is not None:
+        content = store.get_context(run_id)
+        if content:
+            return content
+    # 回退：迁移前遗留的 md 文件
+    path = _context_path(run_id)
+    if not os.path.exists(path):
+        return ""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+# on_progress 回调签名：async (stage_name: str) -> None
+ProgressCallback = Callable[[str], Awaitable[None]]
+# 检索中实时里程碑回调：async (detail: dict) -> None（detail 如子任务开始/完成）
+ProgressDetailCallback = Callable[[dict[str, Any]], Awaitable[None]]
+
+# researcher（simple）的 step → 前端阶段
+STEP_TO_STAGE = {
+    "conducting_research": "collect",
+    "writing_report": "synthesize",
+}
+
+
+class ResearchProgressHandler:
+    """researcher 核心库的 log_handler，把研究步骤映射到前端阶段。
+
+    实现 researcher 期望的接口：on_research_step / on_tool_start / on_agent_action。
+    """
+
+    def __init__(
+        self,
+        emit: Callable[[Optional[str]], Awaitable[None]],
+        emit_progress: Optional[ProgressDetailCallback] = None,
+    ):
+        self._emit = emit
+        self._emit_progress = emit_progress
+
+    async def on_research_step(self, *args: Any, **kwargs: Any) -> None:
+        # researcher 调用：on_research_step(step, details)
+        step = args[0] if args else kwargs.get("step", "")
+        await self._emit(STEP_TO_STAGE.get(step))
+
+    async def on_tool_start(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    async def on_agent_action(self, *args: Any, **kwargs: Any) -> None:
+        # researcher 调用方式存在重复传参（action 位置参数 + **kwargs 含 action），用 *args 容忍
+        if not self._emit_progress:
+            return
+        action = args[0] if args else kwargs.get("action", "")
+        # 只转发检索子任务里程碑；其他 action 忽略，避免噪声
+        if action not in ("subquery_start", "subquery_done"):
+            return
+        details = kwargs.get("details") or {}
+        await self._emit_progress(
+            {
+                "kind": action,
+                "query": details.get("query", ""),
+                "has_content": details.get("has_content"),
+                "summary": details.get("summary", ""),
+                "source_count": details.get("source_count", 0),
+                "sources": details.get("sources") or [],
+            }
+        )
+
+
+class StageTimer:
+    """记录各阶段真实耗时。"""
+
+    def __init__(self) -> None:
+        self.seconds: dict[str, float] = {}
+        self._started: dict[str, float] = {}
+        self._order: list[str] = []
+
+    async def emit(self, stage: Optional[str]) -> None:
+        """记录一次阶段切换（同一阶段只记一次）。"""
+        if not stage or stage in self._started:
+            return
+        now = time.monotonic()
+        if self._order:
+            prev = self._order[-1]
+            self.seconds[prev] = round(now - self._started[prev], 1)
+        self._started[stage] = now
+        self._order.append(stage)
+
+    def close(self) -> dict[str, float]:
+        """结算最后一个阶段耗时。"""
+        if self._order:
+            last = self._order[-1]
+            self.seconds[last] = round(time.monotonic() - self._started[last], 1)
+        return dict(self.seconds)
+
+
+def get_cfg() -> Any:
+    """researcher 的配置对象（含 LLM / embedding 配置）。"""
+    from backend.config.config import Config
+
+    return Config()
+
+
+# 规划失败时的兜底（保证流程不中断）：深度 6 条，简版取前 3 条
+_FALLBACK_SUBTASKS = [
+    "该行业的市场规模与增长趋势如何？",
+    "主要参与者有哪些，竞争格局如何演变？",
+    "核心技术路线与关键瓶颈是什么？",
+    "当前面临的主要风险与机会是什么？",
+    "产业链上下游结构与各环节议价能力如何？",
+    "相关政策与监管环境如何变化，有哪些典型案例？",
+]
+
+# 简版固定 3 个子任务（与三段式轻量管线对齐）
+_SIMPLE_FALLBACK_SUBTASKS = _FALLBACK_SUBTASKS[:3]
+
+
+async def run_stage_plan(
+    query: str, model: str = "", feedback: str = "", depth: str = "deep"
+) -> dict[str, Any]:
+    """阶段 1：LLM 生成调研规划（供用户审核）。
+
+    feedback 为用户打回时填写的修改意见，重试时据此重新生成。
+    depth=simple（简版）固定 3 个子任务；depth=deep（深度）固定 6 个。
+    Returns:
+        {"dims": [...], "subtasks": [...], "deliverables": [...]}
+    """
+    try:
+        plan = await generate_plan(query, get_cfg(), feedback=feedback, depth=depth)
+    except Exception:
+        plan = {}
+
+    if not plan.get("subtasks"):
+        plan = {
+            "dims": list(DEFAULT_DIMS),
+            "subtasks": list(
+                _SIMPLE_FALLBACK_SUBTASKS if depth == "simple" else _FALLBACK_SUBTASKS
+            ),
+            "deliverables": ["行业概述与关键数据", "竞争对手对比", "发展趋势研判"],
+        }
+    return plan
+
+
+async def _run_single_agent(
+    query: str,
+    subtasks: Optional[list[str]],
+    handler: "ResearchProgressHandler",
+) -> tuple[str, list[dict[str, Any]], float]:
+    """兜底路径：单个 Researcher 承载全部子任务（内部并行检索）。"""
+    from backend import Researcher
+
+    researcher = Researcher(
+        query=query,
+        verbose=False,
+        log_handler=handler,
+        # 注入 HITL 审核通过的子任务：researcher 直接按此检索（跳过自动规划，
+        # max_subtopics 不再截断）；无注入时兜底按 3 个子任务自动规划
+        max_subtopics=len(subtasks) if subtasks else 3,
+        subtopics=subtasks or None,
+    )
+    await researcher.conduct_research()
+
+    context = backend.context or ""
+    src_urls = researcher.get_source_urls() or []
+    sources = [{"url": u, "title": u, "raw_url": u} for u in src_urls]
+    return context, sources, float(researcher.get_costs() or 0.0)
+
+
+async def _run_task_agents(
+    query: str,
+    subtasks: list[str],
+    handler: "ResearchProgressHandler",
+) -> tuple[str, list[dict[str, Any]], float]:
+    """主路径：每个子任务派一个 Agent 并行检索，最后汇总素材与来源。
+
+    - 每个 Agent 是独立的 researcher 实例，只负责一个子任务（独立上下文 / 独立抓取）；
+    - Agent 之间共享 visited_urls 集合，避免同一页面被重复抓取；
+    - 汇总时按子任务分段拼接 context，来源去重合并，成本累加。
+    """
+    from backend import Researcher
+
+    shared_urls: set[str] = set()  # 跨 Agent 共享：同一 URL 只抓一次
+
+    def _make_agent(task: str) -> Any:
+        return Researcher(
+            query=task,
+            # 子任务研究：只产出素材，不单独写报告
+            report_type="subtopic_report",
+            # 让 Agent 知道上位主题（用于角色选择与检索措辞）
+            parent_query=query,
+            visited_urls=shared_urls,
+            verbose=False,
+            log_handler=handler,
+            # 直接按该任务检索（跳过自动规划），一次任务 = 一次检索
+            subtopics=[task],
+        )
+
+    agents = [_make_agent(task) for task in subtasks]
+    # return_exceptions：单个 Agent 失败不影响其它 Agent
+    await asyncio.gather(
+        *[agent.conduct_research() for agent in agents], return_exceptions=True
+    )
+
+    chunks: list[str] = []
+    sources: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    costs = 0.0
+    for idx, (task, agent) in enumerate(zip(subtasks, agents), start=1):
+        ctx = agent.context or ""
+        if isinstance(ctx, list):
+            ctx = "\n".join(str(c) for c in ctx)
+        if ctx.strip():
+            chunks.append(f"## 子任务 {idx}：{task}\n\n{ctx.strip()}")
+        for src in agent.get_research_sources() or []:
+            if not isinstance(src, dict):
+                continue
+            url = str(src.get("url") or "").strip()
+            if not url or url in seen_urls:
+                continue
+            seen_urls.add(url)
+            sources.append(
+                {
+                    "url": url,
+                    "title": str(src.get("title") or url),
+                    "raw_url": url,
+                }
+            )
+        costs += float(agent.get_costs() or 0.0)
+
+    # 兜底：抓取失败但已进入访问集合的 URL 也保留（与旧单 Agent 行为一致）
+    for url in sorted(shared_urls):
+        if not url or url in seen_urls:
+            continue
+        seen_urls.add(url)
+        sources.append({"url": url, "title": url, "raw_url": url})
+
+    context = "\n\n---\n\n".join(chunks)
+    return context, sources, costs
+
+
+async def run_stage_research(
+    query: str,
+    model: str = "",
+    depth: str = "simple",
+    subtasks: Optional[list[str]] = None,
+    on_progress: Optional[ProgressCallback] = None,
+    run_id: str = "",
+    emit_progress: Optional[ProgressDetailCallback] = None,
+) -> dict[str, Any]:
+    """阶段 2：按审核后的子任务检索，产出研究素材。
+
+    检索编排：每个子任务派一个独立 Agent 并行执行，完成后汇总成一份素材。
+    没有审核过的规划（subtasks 为空）时退回单 Agent 自动规划。
+
+    emit_progress 用于把检索中的实时里程碑（子任务开始/完成）推给前端，
+    让用户在长检索期间看到真实任务进度，而非空转的进度条。
+
+    Returns:
+        {"context": str, "sources": list, "costs": float, "stage_seconds": dict,
+         "markdown": str（仅 deep 模式直接产出报告时非空）}
+    """
+    timer = StageTimer()
+
+    async def emit(stage: Optional[str]) -> None:
+        await timer.emit(stage)
+        if on_progress and stage:
+            await on_progress(stage)
+
+    # 多个 Agent 会同时上报阶段事件，这里只放行第一次（避免前端重复重建阶段卡片）
+    emitted_stages: set[str] = set()
+
+    async def emit_once(stage: Optional[str]) -> None:
+        if not stage or stage in emitted_stages:
+            return
+        emitted_stages.add(stage)
+        await emit(stage)
+
+    handler = ResearchProgressHandler(emit_once, emit_progress)
+
+    task_list = [t for t in (subtasks or []) if str(t).strip()]
+    if task_list:
+        # 每个子任务一个 Agent，并行执行
+        context, sources, costs = await _run_task_agents(query, task_list, handler)
+        if not context.strip():
+            # 所有 Agent 都失败 → 回退单 Agent 兜底，保证流程不中断
+            context, sources, costs = await _run_single_agent(query, task_list, handler)
+    else:
+        context, sources, costs = await _run_single_agent(query, None, handler)
+
+    save_context(run_id, context)
+
+    # 来源准入与分级（skills/source-triage-grading）：拦截内容农场，保留源附加 P1-P5 标签
+    from .quality_guards import grade_sources
+
+    sources, sources_rejected = grade_sources(sources)
+    return {
+        "context": context,
+        "sources": sources,
+        "sources_rejected": sources_rejected,
+        "costs": costs,
+        "stage_seconds": timer.close(),
+        "markdown": "",
+    }
+
+
+async def run_stage_outline(
+    query: str, context: str, model: str = "", feedback: str = "", depth: str = "deep"
+) -> list[str]:
+    """阶段 3：LLM 根据研究素材生成报告大纲（供用户审核）。
+
+    feedback 为用户打回时填写的修改意见，重试时据此重新生成。
+    """
+    try:
+        outline = await generate_outline(
+            query, context, get_cfg(), feedback=feedback, depth=depth
+        )
+    except Exception:
+        outline = []
+    return outline
+
+
+def _outline_prompt(outline: list[str], depth: str = "deep", review_feedback: str = "") -> str:
+    """把审核通过的大纲转成写作提示（write_report 会自动附加 Context）。
+
+    格式规范来自单一真源 backend/report_spec.py，与校验端共用同一份定义。
+    review_feedback 为审查 agent 发现的致命问题清单，返工重写时注入，要求必须修复。
+    """
+    from backend.report_spec import spec_prompt_block
+
+    lines = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(outline))
+    prompt = (
+        "请严格按照以下章节大纲撰写报告，保持章节顺序与标题，"
+        "每个章节都要有实质内容与引用来源：\n" + lines
+        + "\n\n" + spec_prompt_block(depth=depth, language="chinese")
+    )
+    if review_feedback and review_feedback.strip():
+        prompt += (
+            "\n\n【审查返工意见（必须修复，否则报告不合格）】\n"
+            f"{review_feedback.strip()}\n"
+            "请在重写时逐条修正上述致命问题，引用只用证据池真实存在的来源，"
+            "不要保留任何被判定为编造或无证据支撑的主张。"
+        )
+    return prompt
+
+
+async def run_stage_report(
+    query: str,
+    model: str = "",
+    depth: str = "simple",
+    context: str = "",
+    outline: Optional[list[str]] = None,
+    sources: Optional[list[dict[str, Any]]] = None,
+    costs: float = 0.0,
+    markdown: str = "",
+    stage_seconds: Optional[dict[str, float]] = None,
+    review_feedback: str = "",
+) -> dict[str, Any]:
+    """阶段 4：按审核后的大纲撰写完整报告。
+
+    Returns:
+        {"report": dict, "metrics": dict, "sources": list}
+    """
+    timer = StageTimer()
+
+    async def emit(stage: Optional[str]) -> None:
+        await timer.emit(stage)
+
+    src_list = sources or []
+
+    # 计时起点必须在 write_report 之前：synthesize 阶段的真实耗时 = 撰写报告的耗时。
+    # 之前 emit 放在写完之后，timer.close() 得到 synthesize≈0，前端阶段三计时被覆盖成 00:00。
+    await emit("synthesize")
+
+    if markdown:
+        # deep 模式：报告已在 research 阶段产出
+        report_md = markdown
+    else:
+        # 懒加载 researcher 主包（重依赖，避免拖慢后端启动）
+        from backend import Researcher
+
+        researcher = Researcher(
+            query=query,
+            verbose=False,
+            context=context or None,
+        )
+        prompt = _outline_prompt(outline or [], depth, review_feedback=review_feedback)
+        if prompt:
+            report_md = await researcher.write_report(custom_prompt=prompt)
+        else:
+            report_md = await researcher.write_report()
+        src_urls = researcher.get_source_urls() or []
+        if not src_list:
+            src_list = [{"url": u, "title": u, "raw_url": u} for u in src_urls]
+        # 报告撰写阶段的 LLM 成本要叠加到检索阶段成本上；
+        # 之前写成 `if not costs` 会把撰写成本直接丢掉（检索阶段已有成本时永远不计）。
+        costs = float(costs or 0.0) + float(researcher.get_costs() or 0.0)
+
+    report = markdown_to_real_report(report_md, src_list, query, context=context, depth=depth)
+
+    # tiktoken 估算 token（context 是检索内容≈input，报告≈output）
+    enc = _get_encoding()
+    input_tokens = len(enc.encode(context)) if context else 0
+    output_tokens = len(enc.encode(report_md)) if report_md else 0
+    token_total = input_tokens + output_tokens
+
+    merged_seconds = dict(stage_seconds or {})
+    merged_seconds.update(timer.close())
+
+    # 成本口径：researcher 内部按美元计价，前端展示人民币 → 统一换算后下发
+    cost_usd = float(costs or 0.0)
+    metrics = {
+        "coverage": report.get("coverage", 0.5),
+        "cost": round(cost_usd * USD_TO_CNY, 4),  # 人民币（前端展示口径）
+        "cost_usd": round(cost_usd, 6),  # 美元（原始计价口径）
+        "total_calls": len(src_list),
+        "token_consumed_total": token_total,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "stage_seconds": merged_seconds,
+    }
+
+    return {"report": report, "metrics": metrics, "sources": src_list}

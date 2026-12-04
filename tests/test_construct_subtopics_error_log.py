@@ -12,7 +12,7 @@ import unittest
 
 import pytest
 
-from researcher.utils.llm import construct_subtopics
+from backend.utils.llm import construct_subtopics
 
 
 class _BrokenConfig:

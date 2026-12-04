@@ -1,6 +1,6 @@
 """Regression test for OnlineDocumentLoader._get_extension case handling."""
 
-from researcher.document.online_document import OnlineDocumentLoader
+from backend.document.online_document import OnlineDocumentLoader
 
 
 def test_get_extension_lowercases_uppercase_suffix():

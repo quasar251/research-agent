@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from researcher.skills.curator import SourceCurator
+from backend.skills.curator import SourceCurator
 
 
 def _fake_researcher():
@@ -49,7 +49,7 @@ async def test_markdown_fenced_response_is_parsed_not_dropped(monkeypatch):
         "```"
     )
     monkeypatch.setattr(
-        "researcher.skills.curator.create_chat_completion",
+        "backend.skills.curator.create_chat_completion",
         AsyncMock(return_value=fenced),
     )
 
@@ -65,7 +65,7 @@ async def test_markdown_fenced_response_is_parsed_not_dropped(monkeypatch):
 async def test_clean_unfenced_response_still_parses(monkeypatch):
     clean = '[{"Title": "B", "Content": "b", "Source": "https://b.example"}]'
     monkeypatch.setattr(
-        "researcher.skills.curator.create_chat_completion",
+        "backend.skills.curator.create_chat_completion",
         AsyncMock(return_value=clean),
     )
 
@@ -81,7 +81,7 @@ async def test_non_list_response_falls_back_to_uncurated(monkeypatch):
     # instead of raising) must NOT be treated as a curation result — the
     # existing safety net that returns the uncurated sources must still fire.
     monkeypatch.setattr(
-        "researcher.skills.curator.create_chat_completion",
+        "backend.skills.curator.create_chat_completion",
         AsyncMock(return_value='{"not": "a list"}'),
     )
 

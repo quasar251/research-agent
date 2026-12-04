@@ -26,26 +26,26 @@ sys.path.insert(0, str(root))
 
 import types as T
 
-pkg = T.ModuleType("researcher")
-pkg.__path__ = [str(root / "researcher")]
-sys.modules["researcher"] = pkg
-scraper_pkg = T.ModuleType("researcher.scraper")
-scraper_pkg.__path__ = [str(root / "researcher" / "scraper")]
-sys.modules["researcher.scraper"] = scraper_pkg
-fc_pkg = T.ModuleType("researcher.scraper.firecrawl")
-fc_pkg.__path__ = [str(root / "researcher" / "scraper" / "firecrawl")]
-sys.modules["researcher.scraper.firecrawl"] = fc_pkg
+pkg = T.ModuleType("backend")
+pkg.__path__ = [str(root / "backend")]
+sys.modules["backend"] = pkg
+scraper_pkg = T.ModuleType("backend.scraper")
+scraper_pkg.__path__ = [str(root / "backend" / "scraper")]
+sys.modules["backend.scraper"] = scraper_pkg
+fc_pkg = T.ModuleType("backend.scraper.firecrawl")
+fc_pkg.__path__ = [str(root / "backend" / "scraper" / "firecrawl")]
+sys.modules["backend.scraper.firecrawl"] = fc_pkg
 
-utils_mod = T.ModuleType("researcher.scraper.utils")
+utils_mod = T.ModuleType("backend.scraper.utils")
 utils_mod.get_relevant_images = lambda soup, link: ["https://img.example/a.png"]
-sys.modules["researcher.scraper.utils"] = utils_mod
+sys.modules["backend.scraper.utils"] = utils_mod
 
-_PATH = root / "researcher" / "scraper" / "firecrawl" / "firecrawl.py"
+_PATH = root / "backend" / "scraper" / "firecrawl" / "firecrawl.py"
 _spec = importlib.util.spec_from_file_location(
-    "researcher.scraper.firecrawl.firecrawl", _PATH
+    "backend.scraper.firecrawl.firecrawl", _PATH
 )
 _mod = importlib.util.module_from_spec(_spec)
-sys.modules["researcher.scraper.firecrawl.firecrawl"] = _mod
+sys.modules["backend.scraper.firecrawl.firecrawl"] = _mod
 with patch.dict("os.environ", {"FIRECRAWL_API_KEY": "k"}):
     _spec.loader.exec_module(_mod)
 

@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from researcher.skills.researcher import ResearchConductor
+from backend.skills.researcher import ResearchConductor
 
 
 class PlanningSourcesTests(unittest.IsolatedAsyncioTestCase):
@@ -42,9 +42,9 @@ class PlanningSourcesTests(unittest.IsolatedAsyncioTestCase):
         return ResearchConductor(researcher), calls
 
     async def run_research(self, conductor, **kwargs):
-        with patch("researcher.skills.researcher.plan_research_outline",
+        with patch("backend.skills.researcher.expand_sub_queries",
                    AsyncMock(return_value=["targeted follow-up"])), \
-             patch("researcher.skills.researcher.stream_output", AsyncMock()):
+             patch("backend.skills.researcher.stream_output", AsyncMock()):
             return await conductor._get_context_by_web_search("original question", **kwargs)
 
     async def test_planning_url_survives_empty_followup_searches(self):

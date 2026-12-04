@@ -1,6 +1,6 @@
 import unittest
 
-from researcher.utils.costs import (
+from backend.utils.costs import (
     EMBEDDING_COST,
     INPUT_COST_PER_TOKEN,
     OUTPUT_COST_PER_TOKEN,

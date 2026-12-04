@@ -9,7 +9,7 @@ from pathlib import Path
 # Load client.py directly to avoid researcher package __init__ side effects /
 # unrelated import-time NameErrors on other modules.
 ROOT = Path(__file__).resolve().parents[1]
-CLIENT_PATH = ROOT / "researcher" / "mcp" / "client.py"
+CLIENT_PATH = ROOT / "backend" / "mcp" / "client.py"
 spec = importlib.util.spec_from_file_location("gptr_mcp_client_under_test", CLIENT_PATH)
 mod = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = mod

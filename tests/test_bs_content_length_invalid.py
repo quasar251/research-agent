@@ -25,29 +25,29 @@ root = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(root))
 import types as T
 
-pkg = T.ModuleType("researcher")
-pkg.__path__ = [str(root / "researcher")]
-sys.modules["researcher"] = pkg
-scraper_pkg = T.ModuleType("researcher.scraper")
-scraper_pkg.__path__ = [str(root / "researcher" / "scraper")]
-sys.modules["researcher.scraper"] = scraper_pkg
+pkg = T.ModuleType("backend")
+pkg.__path__ = [str(root / "backend")]
+sys.modules["backend"] = pkg
+scraper_pkg = T.ModuleType("backend.scraper")
+scraper_pkg.__path__ = [str(root / "backend" / "scraper")]
+sys.modules["backend.scraper"] = scraper_pkg
 
-utils_mod = T.ModuleType("researcher.scraper.utils")
+utils_mod = T.ModuleType("backend.scraper.utils")
 utils_mod.get_relevant_images = lambda *a, **k: []
 utils_mod.extract_title = lambda soup: "T"
 utils_mod.get_text_from_soup = lambda soup: "body" * 40
 utils_mod.clean_soup = lambda soup: soup
-sys.modules["researcher.scraper.utils"] = utils_mod
+sys.modules["backend.scraper.utils"] = utils_mod
 
-_PATH = root / "researcher" / "scraper" / "beautiful_soup" / "beautiful_soup.py"
+_PATH = root / "backend" / "scraper" / "beautiful_soup" / "beautiful_soup.py"
 _spec = importlib.util.spec_from_file_location(
-    "researcher.scraper.beautiful_soup.beautiful_soup", _PATH
+    "backend.scraper.beautiful_soup.beautiful_soup", _PATH
 )
-bs_pkg = T.ModuleType("researcher.scraper.beautiful_soup")
-bs_pkg.__path__ = [str(root / "researcher" / "scraper" / "beautiful_soup")]
-sys.modules["researcher.scraper.beautiful_soup"] = bs_pkg
+bs_pkg = T.ModuleType("backend.scraper.beautiful_soup")
+bs_pkg.__path__ = [str(root / "backend" / "scraper" / "beautiful_soup")]
+sys.modules["backend.scraper.beautiful_soup"] = bs_pkg
 _mod = importlib.util.module_from_spec(_spec)
-sys.modules["researcher.scraper.beautiful_soup.beautiful_soup"] = _mod
+sys.modules["backend.scraper.beautiful_soup.beautiful_soup"] = _mod
 _spec.loader.exec_module(_mod)
 BeautifulSoupScraper = _mod.BeautifulSoupScraper
 

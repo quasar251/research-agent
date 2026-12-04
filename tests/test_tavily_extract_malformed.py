@@ -24,17 +24,17 @@ _bs4.BeautifulSoup = MagicMock()
 _SYS_MODULES_SNAPSHOT = dict(sys.modules)
 sys.modules.setdefault("bs4", _bs4)
 
-_utils = types.ModuleType("researcher.scraper.utils")
+_utils = types.ModuleType("backend.scraper.utils")
 _utils.get_relevant_images = MagicMock(return_value=[])
 _utils.extract_title = MagicMock(return_value="")
 # Parent packages for relative import resolution when loading the module by path
 for name in (
-    "researcher",
-    "researcher.scraper",
-    "researcher.scraper.utils",
+    "backend",
+    "backend.scraper",
+    "backend.scraper.utils",
 ):
     sys.modules.setdefault(name, types.ModuleType(name))
-sys.modules["researcher.scraper.utils"] = _utils
+sys.modules["backend.scraper.utils"] = _utils
 
 _fake_tavily = types.ModuleType("tavily")
 
@@ -61,7 +61,7 @@ import pathlib
 
 _path = (
     pathlib.Path(__file__).resolve().parent.parent
-    / "researcher"
+    / "backend"
     / "scraper"
     / "tavily_extract"
     / "tavily_extract.py"
@@ -69,7 +69,7 @@ _path = (
 _spec = importlib.util.spec_from_file_location("_tavily_extract_ut", _path)
 _mod = importlib.util.module_from_spec(_spec)
 # Provide package context for relative imports inside the module
-_mod.__package__ = "researcher.scraper.tavily_extract"
+_mod.__package__ = "backend.scraper.tavily_extract"
 sys.modules["_tavily_extract_ut"] = _mod
 _spec.loader.exec_module(_mod)
 TavilyExtract = _mod.TavilyExtract

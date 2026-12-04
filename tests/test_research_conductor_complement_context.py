@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from researcher.skills.researcher import ResearchConductor
+from backend.skills.researcher import ResearchConductor
 
 
 class DummyRetriever:

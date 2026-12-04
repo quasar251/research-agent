@@ -12,7 +12,7 @@ from unittest.mock import patch
 # Import the module directly to avoid importing the heavy researcher package.
 _CRW_PATH = (
     pathlib.Path(__file__).resolve().parent.parent
-    / "researcher" / "retrievers" / "crw" / "crw.py"
+    / "backend" / "retrievers" / "crw" / "crw.py"
 )
 _spec = importlib.util.spec_from_file_location("_crw_under_test", _CRW_PATH)
 _crw = importlib.util.module_from_spec(_spec)

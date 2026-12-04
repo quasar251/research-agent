@@ -6,11 +6,11 @@ point at the Token Factory endpoint; no network calls are made.
 import os
 import unittest
 
-from researcher.llm_provider.generic.base import (
+from backend.llm_provider.generic.base import (
     GenericLLMProvider,
     _SUPPORTED_PROVIDERS as LLM_PROVIDERS,
 )
-from researcher.memory.embeddings import (
+from backend.memory.embeddings import (
     Memory,
     _SUPPORTED_PROVIDERS as EMBEDDING_PROVIDERS,
 )

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 _PATH = (
     pathlib.Path(__file__).resolve().parent.parent
-    / "researcher"
+    / "backend"
     / "retrievers"
     / "tavily"
     / "tavily_search.py"

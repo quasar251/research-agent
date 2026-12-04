@@ -1,4 +1,4 @@
-"""报告格式规范（researcher/report_spec.py）的一致性测试。
+"""报告格式规范（backend/report_spec.py）的一致性测试。
 
 规范是生成端 prompt 与校验端 mapper 的单一真源，这里守住三件事：
 1. 章节骨架按 depth 收敛（simple 不含 deep 专属章节）；
@@ -6,7 +6,7 @@
 3. 结构校验能正确识别缺失章节，且不会把「结论与建议」误判给「核心结论」。
 """
 
-from researcher.report_spec import (
+from backend.report_spec import (
     CHAPTERS,
     chapters_for_depth,
     match_chapters,
@@ -96,7 +96,7 @@ def test_spec_chapters_have_keywords_and_forms():
 
 def test_mapper_reports_structure_check():
     """适配层产出体检结果：必需要素缺失才判定不通过。"""
-    from backend.app.adapter.report_mapper import markdown_to_real_report
+    from backend.stages.report_mapper import markdown_to_real_report
 
     markdown = "# 2026年储能行业研究报告\n\n## 一、市场规模与增长\n\n正文内容。\n"
     report = markdown_to_real_report(markdown, depth="simple")
@@ -112,7 +112,7 @@ def test_mapper_reports_structure_check():
 
 def test_check_report_only_flags_invariants():
     """自定义主题的报告不应被判为缺章节（主题只是建议）。"""
-    from researcher.report_spec import check_report
+    from backend.report_spec import check_report
 
     result = check_report(
         headings=["2026中国数字营销趋势报告", "1. 市场格局：结构性矛盾", "2. AI重构营销全链路"],

@@ -15,7 +15,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from researcher.retrievers.xquik.xquik import XquikSearch
+from backend.retrievers.xquik.xquik import XquikSearch
 
 
 class TestXquikNullFields(unittest.TestCase):

@@ -11,7 +11,7 @@ import socket
 
 import pytest
 
-from researcher.utils.url_security import (
+from backend.utils.url_security import (
     UnsafeURLError,
     is_safe_url,
     validate_url,

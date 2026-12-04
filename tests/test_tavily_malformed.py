@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from researcher.retrievers.tavily.tavily_search import TavilySearch
+from backend.retrievers.tavily.tavily_search import TavilySearch
 
 
 def test_tavily_skips_sources_missing_url_or_non_dict():

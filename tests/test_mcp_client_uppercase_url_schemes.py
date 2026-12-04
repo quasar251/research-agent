@@ -1,6 +1,6 @@
 import pytest
 
-from researcher.mcp.client import MCPClientManager
+from backend.mcp.client import MCPClientManager
 
 
 @pytest.mark.parametrize(

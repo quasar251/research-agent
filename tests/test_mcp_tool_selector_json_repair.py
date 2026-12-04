@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from researcher.mcp.tool_selector import MCPToolSelector
+from backend.mcp.tool_selector import MCPToolSelector
 
 
 class _Tool:
@@ -28,12 +28,12 @@ async def test_select_recovers_fenced_json(monkeypatch):
     monkeypatch.setattr(selector, "_call_llm_for_tool_selection", fake_llm)
     # avoid prompt import path churn if select builds prompt first
     monkeypatch.setattr(
-        "researcher.prompts.PromptFamily.generate_mcp_tool_selection_prompt",
+        "backend.prompts.PromptFamily.generate_mcp_tool_selection_prompt",
         staticmethod(lambda *a, **k: "prompt"),
         raising=False,
     )
     # patch where imported inside method
-    import researcher.mcp.tool_selector as mod
+    import backend.mcp.tool_selector as mod
 
     class PF:
         @staticmethod
@@ -43,7 +43,7 @@ async def test_select_recovers_fenced_json(monkeypatch):
     monkeypatch.setattr(mod, "PromptFamily", PF, raising=False)
 
     # The method does: from ..prompts import PromptFamily inside try path
-    import researcher.prompts as prompts_mod
+    import backend.prompts as prompts_mod
 
     monkeypatch.setattr(
         prompts_mod.PromptFamily,
@@ -64,7 +64,7 @@ async def test_select_skips_non_dict_tool_rows(monkeypatch):
         return '{"selected_tools":[null, {"index":0,"name":"a","reason":"r","relevance_score":1}],"selection_reasoning":"x"}'
 
     monkeypatch.setattr(selector, "_call_llm_for_tool_selection", fake_llm)
-    import researcher.prompts as prompts_mod
+    import backend.prompts as prompts_mod
 
     monkeypatch.setattr(
         prompts_mod.PromptFamily,

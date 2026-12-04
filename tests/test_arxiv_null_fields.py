@@ -40,7 +40,7 @@ sys.modules["arxiv"] = _arxiv
 
 path = (
     pathlib.Path(__file__).resolve().parent.parent
-    / "researcher"
+    / "backend"
     / "retrievers"
     / "arxiv"
     / "arxiv.py"

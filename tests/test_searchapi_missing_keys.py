@@ -17,7 +17,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from researcher.retrievers.searchapi.searchapi import SearchApiSearch
+from backend.retrievers.searchapi.searchapi import SearchApiSearch
 
 
 class _FakeResp:

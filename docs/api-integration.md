@@ -22,7 +22,7 @@ uv run python backend/serve.py
 | 无 `.env` 或无 `API_KEY` | 离线 Mock | `OfflineMockLLM`，零网络、零密钥，适合前端联调 |
 
 - `.env` 配置项：`API_KEY`、`BASE_URL`、`MODEL_ID`、`EMBEDDING_*`、`RERANKER_*`、`DB_PATH`（密钥不进仓库）
-- 联调自检：`python backend/live_check.py`（分步验证 LLM 结构化输出 / Embedding / 完整调研链路）
+- 联调自检：`python backend/smoke_test.py`（分步验证 LLM 结构化输出 / Embedding / 完整调研链路）
 
 ---
 
@@ -147,7 +147,7 @@ POST /research/{run_id}/follow
 
 ## 3. 后端状态与数据模型
 
-`AgentState`（`backend/app/state/graph.py`）是一份结构化台账：
+`AgentState`（`backend/state/graph.py`）是一份结构化台账：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -210,7 +210,7 @@ deep 模式收到 `waiting_approval` 后调 `/action`；追问改调 `/follow`�
 
 ## 6. report 结构化（✅ 已完成）
 
-后端 `report` 已从纯文本字符串改为 `ReportModel`（`backend/app/state/schema.py`），由 Synthesizer 组装：
+后端 `report` 已从纯文本字符串改为 `ReportModel`（`backend/storage/schema.py`），由 Synthesizer 组装：
 
 | 字段 | 来源 |
 | --- | --- |

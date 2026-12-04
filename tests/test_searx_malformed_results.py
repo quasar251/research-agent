@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULE_PATH = ROOT / "researcher" / "retrievers" / "searx" / "searx.py"
+MODULE_PATH = ROOT / "backend" / "retrievers" / "searx" / "searx.py"
 
 
 def _load():
@@ -26,7 +26,7 @@ def _load():
             sys.modules.pop(key, None)
 
     spec = importlib.util.spec_from_file_location(
-        "researcher.retrievers.searx.searx_testmod", MODULE_PATH
+        "backend.retrievers.searx.searx_testmod", MODULE_PATH
     )
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
@@ -70,7 +70,7 @@ class SearxMalformedTests(unittest.TestCase):
             self.assertEqual(mod.SearxSearch("q").search(), [])
 
     def test_long_snippet_capped_to_100_chars(self):
-        # researcher.skills.researcher._search_relevant_source_urls()
+        # backend.skills.researcher._search_relevant_source_urls()
         # treats any body over 100 chars as already-fetched full text, which
         # skips the real scrape -- see issue #17. SearxNG's ordinary result
         # snippets routinely exceed 100 chars, so this must be capped at the

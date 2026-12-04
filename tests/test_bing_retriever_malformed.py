@@ -14,7 +14,7 @@ from unittest.mock import patch
 # (which pulls optional deps like json_repair at import time).
 _BING_PATH = (
     pathlib.Path(__file__).resolve().parent.parent
-    / "researcher" / "retrievers" / "bing" / "bing.py"
+    / "backend" / "retrievers" / "bing" / "bing.py"
 )
 _spec = importlib.util.spec_from_file_location("_bing_under_test", _BING_PATH)
 _bing = importlib.util.module_from_spec(_spec)

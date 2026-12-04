@@ -39,12 +39,12 @@ import tiktoken
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from researcher import Researcher
-from researcher.context.compression import ContextCompressor
-from researcher.context.jev_filter import JevContextCompressor
-from researcher.context.lexical import LexicalContextCompressor
-from researcher.context.retriever import SearchAPIRetriever
-from researcher.prompts import PromptFamily
+from backend import Researcher
+from backend.context.compression import ContextCompressor
+from backend.context.jev_filter import JevContextCompressor
+from backend.context.lexical import LexicalContextCompressor
+from backend.context.retriever import SearchAPIRetriever
+from backend.prompts import PromptFamily
 
 STRATEGIES = ["embeddings", "jev", "jev_top10", "none", "truncate"]
 MAX_RESULTS = 10  # what ContextManager.get_similar_content_by_query uses
@@ -71,7 +71,7 @@ async def build_context(strategy: str, query: str, pages: list[dict], researcher
     if strategy == "embeddings":
         text = await ContextCompressor(
             documents=pages,
-            embeddings=researcher.memory.get_embeddings(),
+            embeddings=backend.memory.get_embeddings(),
             similarity_threshold=researcher.cfg.similarity_threshold,
         ).async_get_context(query=query, max_results=MAX_RESULTS, cost_callback=costs.append)
     elif strategy == "jev":

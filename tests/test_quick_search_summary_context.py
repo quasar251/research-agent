@@ -16,12 +16,12 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from researcher.agent import Researcher
+from backend.agent import Researcher
 
 
 class QuickSearchSummaryContextTests(unittest.TestCase):
-    @patch("researcher.agent.get_search_results", new_callable=AsyncMock)
-    @patch("researcher.agent.create_chat_completion", new_callable=AsyncMock)
+    @patch("backend.agent.get_search_results", new_callable=AsyncMock)
+    @patch("backend.agent.create_chat_completion", new_callable=AsyncMock)
     @patch("langchain_openai.OpenAIEmbeddings")
     def test_summary_prompt_contains_real_retriever_fields(
         self, _mock_embeddings, mock_create_chat, mock_search

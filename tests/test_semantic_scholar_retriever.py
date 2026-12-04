@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
-from researcher.retrievers.semantic_scholar.semantic_scholar import (
+from backend.retrievers.semantic_scholar.semantic_scholar import (
     SemanticScholarSearch,
 )
 

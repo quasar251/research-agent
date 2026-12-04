@@ -31,8 +31,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 
-from researcher.agent import Researcher
-from researcher.utils.enum import ReportType, ReportSource, Tone
+from backend.agent import Researcher
+from backend.utils.enum import ReportType, ReportSource, Tone
 
 from evals.quality_eval.metrics import evaluate_report, skipped as _skipped, is_skipped as _is_skipped
 

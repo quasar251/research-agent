@@ -2,7 +2,7 @@
 
 import pytest
 
-from researcher.config.config import Config
+from backend.config.config import Config
 
 
 def test_list_env_trailing_comma():

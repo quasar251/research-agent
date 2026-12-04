@@ -37,6 +37,6 @@ description: 把研究 brief 拆解为 MECE 且可独立调研的子问题列表
 
 ## 本项目接入点
 
-- 大纲/子任务生成：`researcher/prompts.py` 的 generate_subtopics_prompt（L578）与 `backend/app/adapter/planner.py`；
+- 大纲/子任务生成：`backend/prompts.py` 的 generate_subtopics_prompt（L578）与 `backend/stages/planner.py`；
 - 拆解结果经 HITL 审批（确认 / 打回）后才进入检索，验收标准可展示给用户辅助决策；
 - 历史调研任务的反哺：成熟的拆解模板可沉淀为 planner 的 few-shot 示例。

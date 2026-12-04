@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parents[1] / "researcher" / "document" / "document.py"
+SRC = Path(__file__).resolve().parents[1] / "backend" / "document" / "document.py"
 
 
 def test_error_message_uses_file_extension():

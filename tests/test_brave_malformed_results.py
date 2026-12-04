@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
-from researcher.retrievers.brave.brave import BraveSearch
+from backend.retrievers.brave.brave import BraveSearch
 
 
 def _search(payload):
@@ -11,7 +11,7 @@ def _search(payload):
     resp = MagicMock()
     resp.raise_for_status = MagicMock()
     resp.json.return_value = payload
-    with patch("researcher.retrievers.brave.brave.requests.get", return_value=resp):
+    with patch("backend.retrievers.brave.brave.requests.get", return_value=resp):
         return r.search(max_results=5)
 
 

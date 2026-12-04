@@ -7,7 +7,7 @@ incoming value is one of them. It then stored ``sort.lower()``, corrupting
 query parameter. The Semantic Scholar API expects the camelCase form.
 """
 
-from researcher.retrievers.semantic_scholar.semantic_scholar import (
+from backend.retrievers.semantic_scholar.semantic_scholar import (
     SemanticScholarSearch,
 )
 

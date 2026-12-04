@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULE_PATH = ROOT / "researcher" / "scraper" / "utils.py"
+MODULE_PATH = ROOT / "backend" / "scraper" / "utils.py"
 
 
 class _Img:
@@ -38,12 +38,12 @@ def _load():
     bs4 = types.ModuleType("bs4")
     bs4.BeautifulSoup = object
     sys.modules.setdefault("bs4", bs4)
-    parental = types.ModuleType("researcher")
-    scraper = types.ModuleType("researcher.scraper")
-    sys.modules.setdefault("researcher", parental)
-    sys.modules.setdefault("researcher.scraper", scraper)
+    parental = types.ModuleType("backend")
+    scraper = types.ModuleType("backend.scraper")
+    sys.modules.setdefault("backend", parental)
+    sys.modules.setdefault("backend.scraper", scraper)
     spec = importlib.util.spec_from_file_location(
-        "researcher.scraper.utils", MODULE_PATH
+        "backend.scraper.utils", MODULE_PATH
     )
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from researcher.skills.deep_research import DeepResearchSkill
+from backend.skills.deep_research import DeepResearchSkill
 
 
 @pytest.mark.asyncio

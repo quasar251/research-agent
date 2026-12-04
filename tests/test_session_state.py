@@ -2,8 +2,8 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 
-from backend.app.store.runs import RunStore
-from backend.app.state.schema import STAGE_LABELS
+from backend.storage.runs import RunStore
+from backend.storage.schema import STAGE_LABELS
 
 
 def _store(tmp_path):

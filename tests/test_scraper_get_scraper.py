@@ -12,8 +12,8 @@ empty content. These tests pin correct routing.
 
 import unittest
 
-from researcher.scraper.scraper import Scraper
-from researcher.scraper import PyMuPDFScraper, BeautifulSoupScraper
+from backend.scraper.scraper import Scraper
+from backend.scraper import PyMuPDFScraper, BeautifulSoupScraper
 
 
 def _scraper():

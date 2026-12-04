@@ -2,7 +2,7 @@ import os
 import asyncio
 import pytest
 # Ensure this path is correct
-from researcher import Researcher
+from backend import Researcher
 from dotenv import load_dotenv
 load_dotenv()
 

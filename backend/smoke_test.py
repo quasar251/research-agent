@@ -1,4 +1,4 @@
-"""适配层冒烟测试：验证 REST + SSE 端点的基本可用性。
+"""HTTP 层冒烟测试：验证 REST + SSE 端点的基本可用性。
 
 阶段 1（大纲）不消耗 API，可离线测试；
 阶段 2（完整研究）需 OPENAI_API_KEY / TAVILY_API_KEY，此处跳过。
@@ -8,9 +8,10 @@
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# 让 `backend.*` 可导入（支持 `python backend/smoke_test.py` 直接运行）
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.main import create_app
+from backend.api.app import create_app
 from starlette.testclient import TestClient
 
 app = create_app()

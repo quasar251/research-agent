@@ -15,8 +15,8 @@ import json
 import time
 from pathlib import Path
 
-from researcher import Researcher
-from researcher.skills.context_manager import ContextManager
+from backend import Researcher
+from backend.skills.context_manager import ContextManager
 
 HERE = Path(__file__).parent
 

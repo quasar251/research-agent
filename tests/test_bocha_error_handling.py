@@ -14,7 +14,7 @@ import requests
 
 _BOCHA_PATH = (
     pathlib.Path(__file__).resolve().parent.parent
-    / "researcher"
+    / "backend"
     / "retrievers"
     / "bocha"
     / "bocha.py"

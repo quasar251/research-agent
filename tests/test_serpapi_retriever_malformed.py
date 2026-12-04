@@ -13,7 +13,7 @@ from unittest.mock import patch
 # (which pulls optional deps at import time).
 _SERPAPI_PATH = (
     pathlib.Path(__file__).resolve().parent.parent
-    / "researcher" / "retrievers" / "serpapi" / "serpapi.py"
+    / "backend" / "retrievers" / "serpapi" / "serpapi.py"
 )
 _spec = importlib.util.spec_from_file_location("_serpapi_under_test", _SERPAPI_PATH)
 _serpapi = importlib.util.module_from_spec(_spec)

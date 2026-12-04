@@ -1,5 +1,5 @@
-from researcher.config.config import Config
-from researcher.memory.embeddings import Memory
+from backend.config.config import Config
+from backend.memory.embeddings import Memory
 import asyncio
 import os
 from dotenv import load_dotenv

@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULE_PATH = ROOT / "researcher" / "vector_store" / "vector_store.py"
+MODULE_PATH = ROOT / "backend" / "vector_store" / "vector_store.py"
 
 
 def _load():
@@ -42,7 +42,7 @@ def _load():
     sys.modules["langchain_text_splitters"] = splitter_mod
 
     spec = importlib.util.spec_from_file_location(
-        "researcher.vector_store.vector_store", MODULE_PATH
+        "backend.vector_store.vector_store", MODULE_PATH
     )
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod

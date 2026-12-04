@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from researcher.context import jev_filter
-from researcher.context.jev_filter import JevClient, JevContextCompressor, JevError
+from backend.context import jev_filter
+from backend.context.jev_filter import JevClient, JevContextCompressor, JevError
 
 
 def _page(url, text):
@@ -133,8 +133,8 @@ def test_missing_key_is_a_jev_error(monkeypatch):
 
 
 def test_jev_without_a_key_falls_back_to_keyword_ranking_not_embeddings(monkeypatch):
-    from researcher.prompts import PromptFamily
-    from researcher.skills import context_manager as cm
+    from backend.prompts import PromptFamily
+    from backend.skills import context_manager as cm
 
     monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
 
@@ -165,14 +165,14 @@ def test_resolve_context_filter(monkeypatch, setting, key, expected):
         monkeypatch.setenv("TYPESAFE_API_KEY", key)
     else:
         monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
-    from researcher.context.select import resolve_context_filter
+    from backend.context.select import resolve_context_filter
 
     assert resolve_context_filter(setting) == expected
 
 
 def test_none_filter_passes_every_page_without_embeddings():
-    from researcher.prompts import PromptFamily
-    from researcher.skills import context_manager as cm
+    from backend.prompts import PromptFamily
+    from backend.skills import context_manager as cm
 
     def no_embeddings():
         raise AssertionError("the none filter must not build embeddings")
@@ -188,7 +188,7 @@ def test_none_filter_passes_every_page_without_embeddings():
 
 
 def test_embeddings_are_built_only_when_used(monkeypatch):
-    from researcher import agent
+    from backend import agent
 
     built = []
 
@@ -199,5 +199,5 @@ def test_embeddings_are_built_only_when_used(monkeypatch):
     monkeypatch.setattr(agent, "Memory", CountingMemory)
     researcher = agent.Researcher(query="q")
     assert built == [], "constructing a researcher must not build an embedding model"
-    first = researcher.memory
-    assert researcher.memory is first and len(built) == 1
+    first = backend.memory
+    assert backend.memory is first and len(built) == 1

@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
 
-from researcher.skills.researcher import ResearchConductor
+from backend.skills.researcher import ResearchConductor
 
 
 class FakeSnippetRetriever:

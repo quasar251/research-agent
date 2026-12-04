@@ -1,6 +1,6 @@
 """Regression: calculate_cost / format_token_count tolerate None token counts."""
 
-from researcher.actions.utils import calculate_cost, format_token_count
+from backend.actions.utils import calculate_cost, format_token_count
 
 
 def test_format_token_count_none_and_string():

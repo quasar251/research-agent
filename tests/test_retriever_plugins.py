@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from researcher.actions import retriever as retriever_module
-from researcher.actions.retriever import (
+from backend.actions import retriever as retriever_module
+from backend.actions.retriever import (
     RETRIEVER_ENTRY_POINT_GROUP,
     get_retriever,
     get_retrievers,
@@ -60,7 +60,7 @@ def test_unknown_name_without_plugin_is_none(installed):
 
 
 def test_builtin_name_cannot_be_shadowed(installed):
-    from researcher.retrievers import TavilySearch
+    from backend.retrievers import TavilySearch
 
     installed(FakeEntryPoint("tavily", AcmeSearch))
     assert get_retriever("tavily") is TavilySearch
@@ -74,7 +74,7 @@ def test_broken_plugin_is_skipped_with_a_warning(installed, caplog):
 
 
 def test_get_retrievers_mixes_builtin_and_plugin(installed):
-    from researcher.retrievers import Duckduckgo
+    from backend.retrievers import Duckduckgo
 
     installed(FakeEntryPoint("acme", AcmeSearch))
     cfg = SimpleNamespace(retrievers=None, retriever=None)
@@ -86,8 +86,8 @@ def test_real_entry_point_lookup_returns_nothing_for_unregistered_name():
 
 
 def test_config_accepts_a_plugin_retriever_name(monkeypatch):
-    from researcher.config.config import Config
-    from researcher.retrievers import utils as retriever_utils
+    from backend.config.config import Config
+    from backend.retrievers import utils as retriever_utils
 
     monkeypatch.setattr(retriever_utils, "get_plugin_retriever_names", lambda: ["acme"])
     assert Config().parse_retrievers("acme, tavily") == ["acme", "tavily"]

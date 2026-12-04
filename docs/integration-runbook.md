@@ -1,6 +1,6 @@
 # 真实端点联调记录（Integration Runbook）
 
-> 记录后端接入真实 LLM / Embedding 端点时的验证结果、踩坑与修复。脚本入口 `backend/live_check.py`，配置走 `.env`（密钥不进代码，见 `operations.md` §3）。
+> 记录后端接入真实 LLM / Embedding 端点时的验证结果、踩坑与修复。脚本入口 `backend/smoke_test.py`，配置走 `.env`（密钥不进代码，见 `operations.md` §3）。
 
 ---
 
@@ -32,7 +32,7 @@
 
 **现象**：DeepSeek 的 anthropic 兼容端点忽略 `tools` 参数，`complete_structured` 走 tool use 拿不到结果。
 
-**修复**：`complete_structured` 降级为「prompt 引导 JSON 输出 + 容错解析 + 解析失败重试」（`backend/app/llm/client.py`）。容错解析 `_parse_json` 容忍 markdown 代码块与前后噪声。
+**修复**：`complete_structured` 降级为「prompt 引导 JSON 输出 + 容错解析 + 解析失败重试」（`backend/llm/client.py`）。容错解析 `_parse_json` 容忍 markdown 代码块与前后噪声。
 
 ### 3.2 httpx2 的 brotli 解压 bug
 
@@ -56,7 +56,7 @@
 
 **根因**：Lead 的 prompt 没有约束公司/维度数量，且子任务由 LLM 自由拆解，与矩阵格子不对齐。
 
-**修复**（`backend/app/agents/lead.py`）：
+**修复**（`backend/agents/lead.py`）：
 
 1. prompt 明确约束「3~5 家公司、3~4 个维度」；
 2. schema 加 `minItems` / `maxItems`；

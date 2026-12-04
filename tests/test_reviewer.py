@@ -19,18 +19,18 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from backend.app.adapter import reviewer  # noqa: E402
-from backend.app.adapter.reviewer import (  # noqa: E402
+from backend.stages import reviewer  # noqa: E402
+from backend.stages.reviewer import (  # noqa: E402
     _build_feedback,
     _classify,
     _compact_for_frontend,
     embed_review,
     review_report,
 )
-from backend.app.adapter.planner import _parse_json  # noqa: E402
+from backend.stages.planner import _parse_json  # noqa: E402
 
 
-# 用假模块替换重依赖 researcher.utils.llm，避免测试触发 langchain/pandas 导入
+# 用假模块替换重依赖 backend.utils.llm，避免测试触发 langchain/pandas 导入
 class _FakeLLM:
     def __init__(self):
         self.calls = []
@@ -50,11 +50,11 @@ class _FakeLLM:
 def fake_llm(monkeypatch):
     import types
 
-    mod = types.ModuleType("researcher.utils.llm")
+    mod = types.ModuleType("backend.utils.llm")
     fake = _FakeLLM()
     mod.create_chat_completion = fake.create_chat_completion
-    monkeypatch.setitem(sys.modules, "researcher.utils.llm", mod)
-    monkeypatch.setattr("backend.app.adapter.researcher.load_context", lambda rid: "context text")
+    monkeypatch.setitem(sys.modules, "backend.utils.llm", mod)
+    monkeypatch.setattr("backend.stages.runner.load_context", lambda rid: "context text")
     return fake
 
 

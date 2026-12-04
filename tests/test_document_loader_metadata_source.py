@@ -11,17 +11,17 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULE_PATH = ROOT / "researcher" / "document" / "document.py"
+MODULE_PATH = ROOT / "backend" / "document" / "document.py"
 
 
 def _load():
     # Prevent researcher package __init__ from loading: load module via path.
-    pkg = types.ModuleType("researcher")
-    pkg.__path__ = [str(ROOT / "researcher")]
-    sys.modules.setdefault("researcher", pkg)
-    doc_pkg = types.ModuleType("researcher.document")
-    doc_pkg.__path__ = [str(ROOT / "researcher" / "document")]
-    sys.modules["researcher.document"] = doc_pkg
+    pkg = types.ModuleType("backend")
+    pkg.__path__ = [str(ROOT / "backend")]
+    sys.modules.setdefault("backend", pkg)
+    doc_pkg = types.ModuleType("backend.document")
+    doc_pkg.__path__ = [str(ROOT / "backend" / "document")]
+    sys.modules["backend.document"] = doc_pkg
 
     # Stub heavy langchain loaders referenced at import time.
     lcc = types.ModuleType("langchain_community")
@@ -46,7 +46,7 @@ def _load():
             sys.modules.pop(key)
 
     spec = importlib.util.spec_from_file_location(
-        "researcher.document.document_doc_testmod", MODULE_PATH
+        "backend.document.document_doc_testmod", MODULE_PATH
     )
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod

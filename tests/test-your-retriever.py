@@ -1,8 +1,8 @@
 import asyncio
 from dotenv import load_dotenv
-from researcher.config.config import Config
-from researcher.actions.retriever import get_retrievers
-from researcher.skills.researcher import ResearchConductor
+from backend.config.config import Config
+from backend.actions.retriever import get_retrievers
+from backend.skills.researcher import ResearchConductor
 import pprint
 # Load environment variables from .env file
 load_dotenv()

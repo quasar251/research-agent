@@ -7,22 +7,22 @@ from unittest.mock import MagicMock
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULE_PATH = ROOT / "researcher" / "retrievers" / "duckduckgo" / "duckduckgo.py"
+MODULE_PATH = ROOT / "backend" / "retrievers" / "duckduckgo" / "duckduckgo.py"
 
 
 def _load_duckduckgo_module():
-    # Load the module file directly so we never import researcher package
+    # Load the module file directly so we never import backend package
     # (pulling json_repair and other heavy deps is unrelated to this unit).
-    utils_mod = types.ModuleType("researcher.retrievers.utils")
+    utils_mod = types.ModuleType("backend.retrievers.utils")
     utils_mod.check_pkg = lambda *a, **k: None
-    pkg = types.ModuleType("researcher")
-    retrievers = types.ModuleType("researcher.retrievers")
-    sys.modules.setdefault("researcher", pkg)
-    sys.modules.setdefault("researcher.retrievers", retrievers)
-    sys.modules["researcher.retrievers.utils"] = utils_mod
+    pkg = types.ModuleType("backend")
+    retrievers = types.ModuleType("backend.retrievers")
+    sys.modules.setdefault("backend", pkg)
+    sys.modules.setdefault("backend.retrievers", retrievers)
+    sys.modules["backend.retrievers.utils"] = utils_mod
 
     spec = importlib.util.spec_from_file_location(
-        "researcher.retrievers.duckduckgo.duckduckgo", MODULE_PATH
+        "backend.retrievers.duckduckgo.duckduckgo", MODULE_PATH
     )
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
@@ -69,7 +69,7 @@ class DuckduckgoNormalizeTests(unittest.TestCase):
         self.assertEqual(Duckduckgo.search(retriever), [])
 
     def test_long_snippet_capped_to_100_chars(self):
-        # researcher.skills.researcher._search_relevant_source_urls()
+        # backend.skills.researcher._search_relevant_source_urls()
         # treats any body over 100 chars as already-fetched full text, which
         # skips the real scrape -- see issue #17. ddgs's ordinary result
         # snippets routinely exceed 100 chars, so this must be capped at the

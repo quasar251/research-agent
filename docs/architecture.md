@@ -28,76 +28,58 @@ research-agent/
 ├── pyproject.toml              # 根依赖管理（单包）
 ├── docs/                       # 落地文档
 ├── frontend/                   # Mock 前端（TS + Vite）
-├── backend/                    # Python 后端（核心运行时）
-│   └── app/
-│       ├── main.py             # FastAPI 入口
-│       ├── config.py           # 配置（模型、密钥、预算）
-│       ├── llm/                # anthropic sdk 封装
-│       │   ├── client.py       # Claude client
-│       │   └── mcp.py          # MCP 接入
-│       ├── state/              # 状态模块
-│       │   ├── schema.py       # 台账实体 schema
-│       │   ├── graph.py        # LangGraph StateGraph 状态 + reducer
-│       │   └── checkpoint.py   # SQLite 检查点（SqliteSaver）
-│       ├── orchestration/      # 调度模块
-│       │   ├── graph.py        # StateGraph 编排（四阶段节点 + 条件边）
-│       │   ├── supervisor.py   # Supervisor：阶段机 + 依赖感知
-│       │   └── dispatch.py     # 派发单元、缺口重派、聚合
-│       ├── context/            # 上下文模块
-│       │   ├── compiler.py     # 按角色编译
-│       │   ├── snapshot.py     # 上下文快照
-│       │   └── budget.py       # 预算压缩
-│       ├── memory/             # 记忆模块
-│       │   ├── core.py         # 核心记忆
-│       │   ├── longterm.py     # 长期记忆（检索式）
-│       │   └── distill.py      # 蒸馏节点
-│       ├── skill/              # Skill 模块
-│       │   ├── registry.py     # Skill 注册表
-│       │   ├── router.py       # 阶段路由（渐进式披露）
-│       │   └── loader.py       # prepare_context 按需加载
-│       ├── tools/              # Tool 模块
-│       │   └── registry.py     # MCP Tool Registry
-│       ├── security/           # 安全模块
-│       │   ├── injection.py    # 注入扫描
-│       │   ├── privacy.py      # 隐私脱敏
-│       │   └── gate.py         # PermissionGate
-│       ├── agents/             # 四角色 Agent
-│       │   ├── lead.py         # 规划者
-│       │   ├── collector.py    # 搜集
-│       │   ├── verifier.py     # 核查
-│       │   └── synthesizer.py  # 合成
-│       ├── observability/      # 可观测性（横切聚合）
-│       │   ├── metrics.py      # 指标派生
-│       │   ├── trace.py        # 追踪链查询
-│       │   └── audit.py        # 审计日志查询
-│       ├── api/                # FastAPI 接口层
-│       │   ├── routes.py       # 任务创建 / 查询
-│       │   └── sse.py          # SSE 流式进度推送
-│       └── runtime.py          # 统一运行时（串起七模块）
-├── eval/                       # 评估（顶层，独立）
+├── backend/                 # Python 核心包（能力 + 编排 + 存储 + HTTP 层）
+│   ├── serve.py                # 启动入口（uvicorn，8000）
+│   ├── smoke_test.py           # 联调自检脚本
+│   ├── agent.py                # 研究 Agent（Researcher）
+│   ├── report_spec.py          # 报告规范单一真源（章节骨架 / 体检规则）
+│   ├── prompts.py              # 提示词族
+│   ├── api/                    # FastAPI 接口层
+│   │   ├── app.py              # 应用工厂（CORS + 路由挂载）
+│   │   ├── routes.py           # REST：run CRUD / action / follow
+│   │   └── sse.py              # SSE：阶段状态机 + 后台 worker
+│   ├── stages/                 # 阶段编排（前后端契约适配）
+│   │   ├── runner.py           # 四级流水线（plan/research/outline/report）
+│   │   ├── planner.py          # 规划 / 大纲生成
+│   │   ├── report_mapper.py    # markdown → 前端报告结构
+│   │   ├── reviewer.py         # 报告审查（机械层 + LLM 语义层）
+│   │   ├── quality_guards.py   # 来源分级 / 引用校验 / 数值核验
+│   │   ├── followup.py         # 追问（流式 / 非流式）
+│   │   ├── stage_splitter.py   # 阶段数据 → 前端 StageData
+│   │   └── event_emitter.py    # SSE 事件格式化
+│   ├── storage/                # 状态模块
+│   │   ├── runs.py             # SQLite 会话存储（+ 旧 JSON 迁移）
+│   │   └── schema.py           # 台账实体 schema
+│   ├── skills/                 # 能力：检索编排 / 写作 / 策展 / 深研 / 上下文
+│   ├── retrievers/             # 21 个检索器后端
+│   ├── scraper/                # 网页抓取后端
+│   ├── actions/                # 查询拆解 / 抓取 / 报告生成
+│   └── config/ utils/ context/ memory/ vector_store/ mcp/ document/ llm_provider/
+├── evals/                      # 评估（顶层，独立）
 │   ├── report_quality.py       # RACE 报告质量评分
 │   ├── factuality.py           # FACT 事实引用核验
 │   └── process.py              # 过程质量评分
-└── test/                       # 测试（顶层）
-    ├── test_state.py           # 状态机转换
-    ├── test_dispatch.py        # 派发 / 缺口重派
-    └── test_flow.py            # 核心流程端到端
+└── tests/                      # 测试（顶层）
+    ├── test_session_state.py   # 状态机转换
+    ├── test_resume_gate.py     # 审批门控 / 断点续跑
+    └── test_report_spec.py     # 报告规范体检
 ```
 
 ---
 
 ## 3. 包结构与 import 关系
 
-单包方案：整个项目一个 `pyproject.toml`，`backend.app`、`eval`、`test` 都是包。
+单包方案：整个项目一个 `pyproject.toml`，`backend`、`evals`、`tests` 都是包。
 
 依赖方向单向，无环：
 
 ```
-test/  ──import──▶  backend.app  ◀──import──  eval/
+tests/  ──import──▶  backend  ◀──import──  evals/
 ```
 
-- `test/`：测 backend 核心流程，用 stub Agent + mock Tool，不调真实 LLM / 网络。
-- `eval/`：复用 `backend.app.state`（读状态实体）+ `backend.app.llm`（judge-as-LLM）+ `backend.app.observability`（读指标），做三层评估。
+- `backend`：唯一核心包 —— HTTP 层（路由与协议转换）、阶段编排（四级流水线 + HITL）、能力（检索/抓取/写作）与存储（会话状态）都在这里。
+- `tests/`：测核心流程，用 stub Agent + mock Tool，不调真实 LLM / 网络。
+- `evals/`：复用 `backend.storage`（读状态实体）+ `backend.config`（judge-as-LLM）做三层评估。
 
 ---
 

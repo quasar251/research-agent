@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULE_PATH = ROOT / "researcher" / "scraper" / "web_base_loader" / "web_base_loader.py"
+MODULE_PATH = ROOT / "backend" / "scraper" / "web_base_loader" / "web_base_loader.py"
 
 
 def _load():
@@ -27,14 +27,14 @@ def _load():
     req.Session = object
     sys.modules.setdefault("requests", req)
 
-    pkg = types.ModuleType("researcher")
-    scraper = types.ModuleType("researcher.scraper")
-    utils = types.ModuleType("researcher.scraper.utils")
+    pkg = types.ModuleType("backend")
+    scraper = types.ModuleType("backend.scraper")
+    utils = types.ModuleType("backend.scraper.utils")
     utils.get_relevant_images = lambda soup, link: []
     utils.extract_title = lambda soup: "T"
-    sys.modules["researcher"] = pkg
-    sys.modules["researcher.scraper"] = scraper
-    sys.modules["researcher.scraper.utils"] = utils
+    sys.modules["backend"] = pkg
+    sys.modules["backend.scraper"] = scraper
+    sys.modules["backend.scraper.utils"] = utils
 
     lc = types.ModuleType("langchain_community")
     lcd = types.ModuleType("langchain_community.document_loaders")
@@ -55,11 +55,11 @@ def _load():
     sys.modules["langchain_community"] = lc
     sys.modules["langchain_community.document_loaders"] = lcd
 
-    wpkg = types.ModuleType("researcher.scraper.web_base_loader")
-    sys.modules["researcher.scraper.web_base_loader"] = wpkg
+    wpkg = types.ModuleType("backend.scraper.web_base_loader")
+    sys.modules["backend.scraper.web_base_loader"] = wpkg
 
     spec = importlib.util.spec_from_file_location(
-        "researcher.scraper.web_base_loader.web_base_loader", MODULE_PATH
+        "backend.scraper.web_base_loader.web_base_loader", MODULE_PATH
     )
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod

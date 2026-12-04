@@ -20,7 +20,7 @@ too-short content.
 import random
 import unittest
 
-from researcher.scraper.scraper import (
+from backend.scraper.scraper import (
     Scraper,
     _looks_like_block_page,
     _looks_like_word_list,

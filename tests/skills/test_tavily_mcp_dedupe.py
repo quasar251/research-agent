@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from researcher.skills.researcher import ResearchConductor
+from backend.skills.researcher import ResearchConductor
 
 
 class TavilySearch:

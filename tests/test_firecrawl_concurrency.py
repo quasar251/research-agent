@@ -12,7 +12,7 @@ import asyncio
 
 import pytest
 
-import researcher.scraper.firecrawl.firecrawl as fc
+import backend.scraper.firecrawl.firecrawl as fc
 
 
 @pytest.fixture(autouse=True)

@@ -4,8 +4,8 @@ import tempfile
 
 os.environ["REPORT_STORE_PATH"] = os.path.join(tempfile.mkdtemp(), "reports.json")
 
-from backend.app.main import create_app  # noqa: E402
-from backend.app.store.runs import get_store  # noqa: E402
+from backend.api.app import create_app  # noqa: E402
+from backend.storage.runs import get_store  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
 

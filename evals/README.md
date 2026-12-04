@@ -194,7 +194,7 @@ All metric logic lives in `metrics.py`. The runner is `run_eval.py`.
 | **Hallucination** | Binary faithfulness check — report vs. scraped sources | 1 | ~$0.01/query |
 | **Unsupported Claim Rate** | Claim-level credibility: supported (1.0) / inferred (0.3–0.9) / unsupported (0.0) | 2 | ~$0.02/query |
 
-**Citation Faithfulness** measures whether sources the report *lists* in its `## References` are *actually cited* in the body (a low score flags decorative references). It deliberately does not reward raw coverage — reading many sources and citing only the useful ones is good practice, like a real researcher.
+**Citation Faithfulness** measures whether sources the report *lists* in its `## References` are *actually cited* in the body (a low score flags decorative references). It deliberately does not reward raw coverage — reading many sources and citing only the useful ones is good practice, like a real backend.
 
 **Unsupported Claim Rate** distinguishes between:
 

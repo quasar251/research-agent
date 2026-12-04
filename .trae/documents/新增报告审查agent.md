@@ -24,7 +24,7 @@ plan → research → outline → report → review → done
 
 ---
 
-## 1. 新增 `backend/app/adapter/reviewer.py`
+## 1. 新增 `backend/stages/reviewer.py`
 
 不重复实现校验逻辑：机械层直接消费 `report.structure`（`report_mapper` 已算好），语义层是唯一新增 LLM pass。
 
@@ -72,7 +72,7 @@ plan → research → outline → report → review → done
 
 ---
 
-## 3. 阶段机改造 `backend/app/api/sse.py`
+## 3. 阶段机改造 `backend/api/sse.py`
 
 `_run_worker` 的 `while True` 循环：
 
@@ -88,13 +88,13 @@ plan → research → outline → report → review → done
 - `_embed_review(report, review)` 小工具：`report.setdefault("structure",{})["review"] = _compact_for_frontend(review)`。
 - 顶部 import 加 `from ..adapter.reviewer import review_report`。
 
-**返工反馈注入** `backend/app/adapter/researcher.py`：
+**返工反馈注入** `backend/stages/runner.py`：
 - `run_stage_report` 签名加 `review_feedback: str = ""`；
 - `_outline_prompt` 签名加 `review_feedback: str = ""`，返回串末尾追加「【审查返工意见（必须修复）】{review_feedback}」；`run_stage_report` 调 `_outline_prompt(outline, depth, review_feedback)`。
 
 ---
 
-## 4. 持久化字段 `backend/app/store/runs.py`
+## 4. 持久化字段 `backend/storage/runs.py`
 
 新增三个 run 顶层字段，**走正式列 + 幂等迁移**（与 `plan_feedback`/`outline_feedback` 模式一致）：
 
@@ -110,7 +110,7 @@ plan → research → outline → report → review → done
 
 ---
 
-## 5. `backend/app/state/schema.py`
+## 5. `backend/storage/schema.py`
 
 - `STAGE_ORDER` 加 `review`（report 后、done 前）；
 - `STAGE_LABELS` 加 `"review": "报告审查"`（否则进度 label 回退成原始串）；

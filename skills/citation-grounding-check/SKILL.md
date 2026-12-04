@@ -33,8 +33,8 @@ description: 机械校验报告引用的存在性与内容一致性，守住可�
 
 ## 本项目接入点（已实现）
 
-- 机械校验：`backend/app/adapter/quality_guards.py` 的 validate_citations——编号越界（致命） / 来源不在证据池（致命） / 同域不同路径（可修） / 未被正文引用（可修），URL 归一化（去 fragment/query/尾斜杠）后比对；
+- 机械校验：`backend/stages/quality_guards.py` 的 validate_citations——编号越界（致命） / 来源不在证据池（致命） / 同域不同路径（可修） / 未被正文引用（可修），URL 归一化（去 fragment/query/尾斜杠）后比对；
 - 管线位置：report_mapper.markdown_to_real_report 报告组装后执行，结果并入 structure.quality；
 - 前端展示：报告头部体检条（引用 ✓ 或 ⚠N，悬停显示问题详情）；
 - 编号与参考文献一一对应：`report_mapper._build_reference_section` / `_linkify_inline_citations`（格式层，已有）；
-- **语义层校验（引文/主张是否真被来源支撑）已由 report-review 实现**：`backend/app/adapter/reviewer.py` 的语义层 pass 以独立立场核验承重主张与证据池的关系，输出 supported / doubt / refute / insufficient，refute 与无支撑承重主张触发返工。
+- **语义层校验（引文/主张是否真被来源支撑）已由 report-review 实现**：`backend/stages/reviewer.py` 的语义层 pass 以独立立场核验承重主张与证据池的关系，输出 supported / doubt / refute / insufficient，refute 与无支撑承重主张触发返工。

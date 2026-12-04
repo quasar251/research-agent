@@ -6,8 +6,8 @@ from unittest.mock import MagicMock
 import pytest
 from langchain_core.documents import Document
 
-from researcher.context.compression import ContextCompressor
-from researcher.prompts import PromptFamily
+from backend.context.compression import ContextCompressor
+from backend.prompts import PromptFamily
 
 
 @pytest.mark.asyncio

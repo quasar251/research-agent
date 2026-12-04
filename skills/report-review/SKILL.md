@@ -48,13 +48,13 @@ description: 报告交付前独立审查：机械层（引用/结构/数值）+ 
 
 ## 本项目接入点（已实现）
 
-- 审查主体：`backend/app/adapter/reviewer.py`
+- 审查主体：`backend/stages/reviewer.py`
   - `review_report(run, *, cfg, max_rounds)` 主入口（async，任何异常降级）；
   - 机械层：复用 `quality_guards.validate_citations` / `verify_numeric_claims` + `report.structure`；
   - 语义层：独立 LLM pass（优先 smart_llm，降级 fast_llm，temperature=0.1），与写作模型分离；
-  - 模型懒加载（`researcher.utils.llm`），不拖慢后端启动。
-- 阶段机：`backend/app/api/sse.py` 新增 `review` 阶段（report → review → done）；fatal 自动带反馈重入 report 重写，无 HITL；
+  - 模型懒加载（`backend.utils.llm`），不拖慢后端启动。
+- 阶段机：`backend/api/sse.py` 新增 `review` 阶段（report → review → done）；fatal 自动带反馈重入 report 重写，无 HITL；
 - 持久化：`run.review` / `run.review_feedback` / `run.review_rounds`（`runs.py` 新增列 + 幂等迁移）；
-- 状态：`backend/app/state/schema.py` STAGE_ORDER/LABELS/PROGRESS 含 review；
+- 状态：`backend/storage/schema.py` STAGE_ORDER/LABELS/PROGRESS 含 review；
 - 前端：报告头部「格式体检」条扩展展示「审查✓ / ⚠N致命」，可展开 `审查详情` 清单（`frontend/report.ts` structureHtml + `style.css`）；审查进行中复用 synthesize 卡片日志（`frontend/dialog.ts` handleCollectProgress 的 review 分支）；
 - 测试：`tests/test_reviewer.py`（机械层分类、JSON 容错、LLM 降级、语义致命判定、超轮次）。

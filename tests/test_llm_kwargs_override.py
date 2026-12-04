@@ -6,14 +6,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from researcher.utils.llm import create_chat_completion
+from backend.utils.llm import create_chat_completion
 
 
 async def _provider_kwargs(monkeypatch, **call_kwargs):
     monkeypatch.delenv("LLM_KWARGS", raising=False) if "env" not in call_kwargs else monkeypatch.setenv("LLM_KWARGS", call_kwargs.pop("env"))
     provider = MagicMock()
     provider.get_chat_response = AsyncMock(return_value="ok")
-    with patch("researcher.utils.llm.get_llm", return_value=provider) as mock_get_llm:
+    with patch("backend.utils.llm.get_llm", return_value=provider) as mock_get_llm:
         await create_chat_completion(
             messages=[{"role": "user", "content": "Generate a report"}],
             model="kimi-k3",

@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-MOD_PATH = ROOT / "researcher" / "retrievers" / "openalex" / "openalex.py"
+MOD_PATH = ROOT / "backend" / "retrievers" / "openalex" / "openalex.py"
 
 
 def _load():

@@ -8,7 +8,7 @@ AttributeError, so multi_agents never started.
 
 This imports both modules for real. The original version of this test
 stubbed multi_agents.agents into sys.modules to route around the
-import-time NameError in researcher/actions/query_processing.py, but
+import-time NameError in backend/actions/query_processing.py, but
 that fix ships in this same change, and the stubs leaked into sys.modules
 and broke collection of tests/test_new_agents.py.
 """

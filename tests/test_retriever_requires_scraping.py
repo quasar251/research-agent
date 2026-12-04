@@ -15,8 +15,8 @@ import types
 
 import pytest
 
-from researcher.retrievers.base import BaseRetriever
-from researcher.skills.researcher import ResearchConductor
+from backend.retrievers.base import BaseRetriever
+from backend.skills.researcher import ResearchConductor
 
 LONG_SNIPPET = "a plausible search snippet " * 20  # >100 chars, but only a snippet
 
@@ -116,11 +116,11 @@ def test_base_class_requires_a_search_method():
 @pytest.mark.parametrize(
     "import_path, cls_name, expected",
     [
-        ("researcher.retrievers.tavily.tavily_search", "TavilySearch", True),
-        ("researcher.retrievers.searx.searx", "SearxSearch", True),
-        ("researcher.retrievers.duckduckgo.duckduckgo", "Duckduckgo", True),
-        ("researcher.retrievers.pubmed_central.pubmed_central", "PubMedCentralSearch", False),
-        ("researcher.retrievers.custom.custom", "CustomRetriever", False),
+        ("backend.retrievers.tavily.tavily_search", "TavilySearch", True),
+        ("backend.retrievers.searx.searx", "SearxSearch", True),
+        ("backend.retrievers.duckduckgo.duckduckgo", "Duckduckgo", True),
+        ("backend.retrievers.pubmed_central.pubmed_central", "PubMedCentralSearch", False),
+        ("backend.retrievers.custom.custom", "CustomRetriever", False),
     ],
 )
 def test_shipped_declarations(import_path, cls_name, expected):

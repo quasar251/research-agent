@@ -10,7 +10,7 @@ return None for the rest.
 import logging
 import unittest
 
-from researcher.scraper.utils import parse_dimension
+from backend.scraper.utils import parse_dimension
 
 
 class TestParseDimension(unittest.TestCase):

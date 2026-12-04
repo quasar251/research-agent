@@ -17,7 +17,7 @@ import pytest
 def _load_agent_creator():
     path = (
         Path(__file__).resolve().parents[1]
-        / "researcher"
+        / "backend"
         / "actions"
         / "agent_creator.py"
     )

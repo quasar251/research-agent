@@ -1,4 +1,4 @@
-import researcher.agent as agent_module
+import backend.agent as agent_module
 
 
 class _FakeConfig:

@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from researcher.skills.researcher import ResearchConductor
+from backend.skills.researcher import ResearchConductor
 
 
 def _researcher(*, source_urls, verbose=True):
@@ -55,7 +55,7 @@ async def _run(research_data, verbose=True):
 
     with patch.object(ResearchConductor, "_get_context_by_urls",
                       AsyncMock(return_value=research_data)), \
-         patch("researcher.skills.researcher.stream_output", fake_stream_output), \
+         patch("backend.skills.researcher.stream_output", fake_stream_output), \
          patch.object(ResearchConductor, "plan_research", AsyncMock(return_value=[])):
         try:
             await conductor.conduct_research()

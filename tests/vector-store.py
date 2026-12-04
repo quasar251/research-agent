@@ -1,7 +1,7 @@
 import asyncio
 import pytest
 from typing import List
-from researcher import Researcher
+from backend import Researcher
 
 from langchain.text_splitter import CharacterTextSplitter
 from langchain_openai import OpenAIEmbeddings

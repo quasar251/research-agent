@@ -31,13 +31,13 @@ def test_multi_agents_loads_env_before_tracing_checks(monkeypatch):
     agents_module.ChiefEditorAgent = object
     monkeypatch.setitem(sys.modules, "multi_agents.agents", agents_module)
 
-    enum_module = types.ModuleType("researcher.utils.enum")
+    enum_module = types.ModuleType("backend.utils.enum")
 
     class Tone:
         Objective = "objective"
 
     enum_module.Tone = Tone
-    monkeypatch.setitem(sys.modules, "researcher.utils.enum", enum_module)
+    monkeypatch.setitem(sys.modules, "backend.utils.enum", enum_module)
 
     for name in (
         "MONOCLE_TRACING",

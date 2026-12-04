@@ -21,10 +21,10 @@ def _load_websocket_manager_module():
         "backend.server.websocket_manager",
         "backend.server.multi_agent_runner",
         "backend.server.server_utils",
-        "researcher.actions",
-        "researcher.utils.enum",
+        "backend.actions",
+        "backend.utils.enum",
         "report_type",
-        "backend.report_type",
+        "researcher.report_type",
         "fastapi",
     ):
         sys.modules.pop(module_name, None)
@@ -32,11 +32,11 @@ def _load_websocket_manager_module():
     fastapi_module = types.ModuleType("fastapi")
     fastapi_module.WebSocket = type("WebSocket", (), {})
 
-    report_type_module = types.ModuleType("backend.report_type")
+    report_type_module = types.ModuleType("researcher.report_type")
     report_type_module.BasicReport = type("BasicReport", (), {})
     report_type_module.DetailedReport = type("DetailedReport", (), {})
 
-    enum_module = types.ModuleType("researcher.utils.enum")
+    enum_module = types.ModuleType("backend.utils.enum")
 
     class ReportType(Enum):
         DetailedReport = "detailed_report"
@@ -47,7 +47,7 @@ def _load_websocket_manager_module():
     enum_module.ReportType = ReportType
     enum_module.Tone = Tone
 
-    actions_module = types.ModuleType("researcher.actions")
+    actions_module = types.ModuleType("backend.actions")
     actions_module.stream_output = lambda *args, **kwargs: None
 
     multi_agent_runner_module = types.ModuleType("backend.server.multi_agent_runner")
@@ -65,9 +65,9 @@ def _load_websocket_manager_module():
         {
             "fastapi": fastapi_module,
             "report_type": report_type_module,
-            "backend.report_type": report_type_module,
-            "researcher.utils.enum": enum_module,
-            "researcher.actions": actions_module,
+            "researcher.report_type": report_type_module,
+            "backend.utils.enum": enum_module,
+            "backend.actions": actions_module,
             "backend.server.multi_agent_runner": multi_agent_runner_module,
             "backend.server.server_utils": server_utils_module,
         },

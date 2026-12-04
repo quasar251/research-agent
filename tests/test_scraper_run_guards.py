@@ -18,21 +18,21 @@ from unittest.mock import AsyncMock, MagicMock, patch
 def _load_scraper_module():
     # Minimal stubs so scraper.py imports without the full gptr stack.
     root = Path(__file__).resolve().parents[1]
-    pkg = types.ModuleType("researcher")
-    pkg.__path__ = [str(root / "researcher")]
-    sys.modules.setdefault("researcher", pkg)
+    pkg = types.ModuleType("backend")
+    pkg.__path__ = [str(root / "backend")]
+    sys.modules.setdefault("backend", pkg)
 
-    utils_workers = types.ModuleType("researcher.utils.workers")
+    utils_workers = types.ModuleType("backend.utils.workers")
 
     class WorkerPool:  # pragma: no cover - type filler
         pass
 
     utils_workers.WorkerPool = WorkerPool
-    sys.modules["researcher.utils"] = types.ModuleType("researcher.utils")
-    sys.modules["researcher.utils.workers"] = utils_workers
+    sys.modules["backend.utils"] = types.ModuleType("backend.utils")
+    sys.modules["backend.utils.workers"] = utils_workers
 
-    scraper_pkg = types.ModuleType("researcher.scraper")
-    scraper_pkg.__path__ = [str(root / "researcher" / "scraper")]
+    scraper_pkg = types.ModuleType("backend.scraper")
+    scraper_pkg.__path__ = [str(root / "backend" / "scraper")]
     # Provide dummy scraper classes referenced by scraper.py imports
     for name in (
         "ArxivScraper",
@@ -45,7 +45,7 @@ def _load_scraper_module():
         "WebBaseLoaderScraper",
     ):
         setattr(scraper_pkg, name, object)
-    sys.modules["researcher.scraper"] = scraper_pkg
+    sys.modules["backend.scraper"] = scraper_pkg
 
     colorama = types.ModuleType("colorama")
     colorama.Fore = types.SimpleNamespace(YELLOW="")
@@ -54,18 +54,18 @@ def _load_scraper_module():
     sys.modules.setdefault("requests", types.ModuleType("requests"))
     sys.modules["requests"].Session = MagicMock
 
-    path = root / "researcher" / "scraper" / "scraper.py"
+    path = root / "backend" / "scraper" / "scraper.py"
     spec = importlib.util.spec_from_file_location(
-        "researcher.scraper.scraper_mod", path
+        "backend.scraper.scraper_mod", path
     )
     mod = importlib.util.module_from_spec(spec)
-    sys.modules["researcher.scraper.scraper_mod"] = mod
+    sys.modules["backend.scraper.scraper_mod"] = mod
     # Make relative imports inside scraper.py resolve
-    sys.modules["researcher.scraper"] = scraper_pkg
+    sys.modules["backend.scraper"] = scraper_pkg
     # reload with package context
     scraper_pkg.scraper = mod
     # inject for "from . import …"
-    import researcher.scraper as sp  # noqa
+    import backend.scraper as sp  # noqa
 
     for name in (
         "ArxivScraper",

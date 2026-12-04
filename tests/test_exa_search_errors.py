@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from researcher.retrievers.exa.exa import ExaSearch
+from backend.retrievers.exa.exa import ExaSearch
 
 
 def test_search_swallows_client_errors(monkeypatch):

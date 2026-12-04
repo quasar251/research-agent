@@ -37,4 +37,4 @@ description: 按 Chart.js 4 行业调研图表模板库绘制数据图表，产�
 
 ## 与本项目报告管线的关系
 
-调研报告内的图表通过 chart-spec JSON + 前端 SVG 渲染，支持 7 类：trend / compare / share / timeline / radar / funnel / bubble（类型白名单在 `backend/app/adapter/report_mapper.py` 的 `_CHART_TYPES`，渲染器在 `frontend/report.ts`，选型规则与示例在 `researcher/report_spec.py` 的 CHART_RULES / CHART_SPEC_EXAMPLE——三者需保持同步）。**模板库中的瀑布图（07）暂不在报告管线支持范围内**，仅用于独立 HTML 图表页。给报告新增图表类型时改上述三处；独立 HTML 图表页则直接用本 skill 的模板输出完整 HTML。
+调研报告内的图表通过 chart-spec JSON + 前端 SVG 渲染，支持 7 类：trend / compare / share / timeline / radar / funnel / bubble（类型白名单在 `backend/stages/report_mapper.py` 的 `_CHART_TYPES`，渲染器在 `frontend/report.ts`，选型规则与示例在 `backend/report_spec.py` 的 CHART_RULES / CHART_SPEC_EXAMPLE——三者需保持同步）。**模板库中的瀑布图（07）暂不在报告管线支持范围内**，仅用于独立 HTML 图表页。给报告新增图表类型时改上述三处；独立 HTML 图表页则直接用本 skill 的模板输出完整 HTML。

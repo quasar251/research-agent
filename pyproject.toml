@@ -68,7 +68,7 @@ eval = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["backend*", "researcher*", "multi_agents*", "evals*"]
+include = ["backend*", "multi_agents*", "evals*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -10,7 +10,7 @@ import requests
 
 _PATH = (
     pathlib.Path(__file__).resolve().parent.parent
-    / "researcher"
+    / "backend"
     / "retrievers"
     / "custom"
     / "custom.py"

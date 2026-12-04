@@ -1,5 +1,5 @@
-from researcher.config.config import Config
-from researcher.utils.llm import create_chat_completion
+from backend.config.config import Config
+from backend.utils.llm import create_chat_completion
 import asyncio
 from dotenv import load_dotenv
 load_dotenv()

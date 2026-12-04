@@ -83,7 +83,7 @@ class ChiefEditorAgent:
     def _add_workflow_edges(self, workflow):
         workflow.add_edge('browser', 'planner')
         workflow.add_edge('planner', 'human')
-        workflow.add_edge('researcher', 'writer')
+        workflow.add_edge('backend', 'writer')
         workflow.add_edge('writer', 'fact_checker')
         workflow.add_edge('visualizer', 'publisher')
         workflow.set_entry_point("browser")

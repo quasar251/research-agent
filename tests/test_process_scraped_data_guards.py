@@ -33,32 +33,32 @@ sys.modules.setdefault(
         Style=types.SimpleNamespace(RESET_ALL=""),
     ),
 )
-_mod("researcher")
-_mod("researcher.utils")
-_workers = _mod("researcher.utils.workers")
+_mod("backend")
+_mod("backend.utils")
+_workers = _mod("backend.utils.workers")
 _workers.WorkerPool = object
-_logger = _mod("researcher.utils.logger")
+_logger = _mod("backend.utils.logger")
 _logger.get_formatted_logger = lambda: MagicMock()
-_scraper = _mod("researcher.scraper")
+_scraper = _mod("backend.scraper")
 _scraper.Scraper = object
-_mod("researcher.config")
-_cfgm = _mod("researcher.config.config")
+_mod("backend.config")
+_cfgm = _mod("backend.config.config")
 _cfgm.Config = object
-_mod("researcher.actions")
+_mod("backend.actions")
 
 web_path = (
     pathlib.Path(__file__).resolve().parent.parent
-    / "researcher"
+    / "backend"
     / "actions"
     / "web_scraping.py"
 )
 spec = importlib.util.spec_from_file_location(
-    "researcher.actions.web_scraping",
+    "backend.actions.web_scraping",
     web_path,
 )
 ws = importlib.util.module_from_spec(spec)
-sys.modules["researcher.actions.web_scraping"] = ws
-ws.__package__ = "researcher.actions"
+sys.modules["backend.actions.web_scraping"] = ws
+ws.__package__ = "backend.actions"
 spec.loader.exec_module(ws)
 
 # Restore the real package; `ws` above is already bound.

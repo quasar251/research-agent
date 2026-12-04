@@ -1,6 +1,6 @@
 """Regression test: the package must be importable.
 
-researcher/actions/query_processing.py previously used `Any` in a
+backend/actions/query_processing.py previously used `Any` in a
 function annotation before importing it from `typing`, which crashed the
 whole package on import under Python versions without PEP 649/749 lazy
 annotation evaluation (i.e. everything before 3.14) -- including the
@@ -17,10 +17,10 @@ import unittest
 
 class TestPackageImports(unittest.TestCase):
     def test_researcher_imports(self):
-        import researcher  # noqa: F401
+        import backend  # noqa: F401
 
     def test_query_processing_imports(self):
-        import researcher.actions.query_processing  # noqa: F401
+        import backend.actions.query_processing  # noqa: F401
 
 
 if __name__ == "__main__":

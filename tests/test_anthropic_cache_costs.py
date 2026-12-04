@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def _load_costs():
-    path = Path(__file__).resolve().parents[1] / "researcher" / "utils" / "costs.py"
+    path = Path(__file__).resolve().parents[1] / "backend" / "utils" / "costs.py"
     spec = importlib.util.spec_from_file_location("gptr_costs_under_test", path)
     mod = importlib.util.module_from_spec(spec)
     assert spec.loader is not None

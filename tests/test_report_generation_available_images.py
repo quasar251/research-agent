@@ -9,47 +9,47 @@ from unittest.mock import AsyncMock, patch
 
 _PATH = (
     pathlib.Path(__file__).resolve().parent.parent
-    / "researcher"
+    / "backend"
     / "actions"
     / "report_generation.py"
 )
 
 
 def _load_module():
-    pkg = types.ModuleType("researcher")
+    pkg = types.ModuleType("backend")
     pkg.__path__ = [str(_PATH.parent.parent)]
-    sys.modules.setdefault("researcher", pkg)
-    actions = types.ModuleType("researcher.actions")
+    sys.modules.setdefault("backend", pkg)
+    actions = types.ModuleType("backend.actions")
     actions.__path__ = [str(_PATH.parent)]
-    sys.modules.setdefault("researcher.actions", actions)
+    sys.modules.setdefault("backend.actions", actions)
 
     for name in [
-        "researcher.config",
-        "researcher.config.config",
-        "researcher.utils",
-        "researcher.utils.llm",
-        "researcher.utils.logger",
-        "researcher.prompts",
-        "researcher.utils.enum",
+        "backend.config",
+        "backend.config.config",
+        "backend.utils",
+        "backend.utils.llm",
+        "backend.utils.logger",
+        "backend.prompts",
+        "backend.utils.enum",
     ]:
         if name not in sys.modules:
             sys.modules[name] = types.ModuleType(name)
 
-    sys.modules["researcher.utils.logger"].get_formatted_logger = lambda: __import__(
+    sys.modules["backend.utils.logger"].get_formatted_logger = lambda: __import__(
         "logging"
     ).getLogger("t")
-    sys.modules["researcher.prompts"].PromptFamily = object
-    sys.modules["researcher.prompts"].get_prompt_by_report_type = lambda *a, **k: (
+    sys.modules["backend.prompts"].PromptFamily = object
+    sys.modules["backend.prompts"].get_prompt_by_report_type = lambda *a, **k: (
         lambda *args, **kwargs: "PROMPT"
     )
-    sys.modules["researcher.utils.enum"].Tone = SimpleNamespace
-    sys.modules["researcher.config.config"].Config = object
-    sys.modules["researcher.utils.llm"].create_chat_completion = AsyncMock(
+    sys.modules["backend.utils.enum"].Tone = SimpleNamespace
+    sys.modules["backend.config.config"].Config = object
+    sys.modules["backend.utils.llm"].create_chat_completion = AsyncMock(
         return_value="REPORT"
     )
 
     # Avoid double-load running olderbodies
-    mod_name = "researcher.actions.report_generation_under_test2"
+    mod_name = "backend.actions.report_generation_under_test2"
     spec = importlib.util.spec_from_file_location(mod_name, _PATH)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[mod_name] = mod

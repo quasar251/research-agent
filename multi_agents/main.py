@@ -37,7 +37,7 @@ if os.environ.get("MONOCLE_TRACING", "").strip().lower() in ("1", "true", "yes",
 from multi_agents.agents import ChiefEditorAgent
 import asyncio
 import json
-from researcher.utils.enum import Tone
+from backend.utils.enum import Tone
 
 # Run with LangSmith if API key is set
 if os.environ.get("LANGCHAIN_API_KEY"):
@@ -64,9 +64,9 @@ def open_task():
     elif strategic_llm:
         task["model"] = strategic_llm
 
-    # 注入报告格式规范（与 researcher/report_spec.py 共用单一真源）
+    # 注入报告格式规范（与 backend/report_spec.py 共用单一真源）
     try:
-        from researcher.report_spec import spec_prompt_block
+        from backend.report_spec import spec_prompt_block
 
         task["guidelines"] = list(task.get("guidelines") or []) + [
             spec_prompt_block(depth="deep", language="chinese")

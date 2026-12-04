@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 
 _SERPER_PATH = (
     pathlib.Path(__file__).resolve().parent.parent
-    / "researcher"
+    / "backend"
     / "retrievers"
     / "serper"
     / "serper.py"

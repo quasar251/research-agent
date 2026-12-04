@@ -10,7 +10,7 @@ import pytest
 
 path = (
     Path(__file__).resolve().parents[1]
-    / "researcher"
+    / "backend"
     / "utils"
     / "rate_limiter.py"
 )

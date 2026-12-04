@@ -7,27 +7,27 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULE_PATH = ROOT / "researcher" / "scraper" / "beautiful_soup" / "beautiful_soup.py"
+MODULE_PATH = ROOT / "backend" / "scraper" / "beautiful_soup" / "beautiful_soup.py"
 
 
 def _load():
     # package stubs for relative imports
-    pkg = types.ModuleType("researcher")
-    pkg.__path__ = [str(ROOT / "researcher")]
-    sys.modules.setdefault("researcher", pkg)
-    sc = types.ModuleType("researcher.scraper")
-    sc.__path__ = [str(ROOT / "researcher" / "scraper")]
-    sys.modules["researcher.scraper"] = sc
-    bs_pkg = types.ModuleType("researcher.scraper.beautiful_soup")
-    bs_pkg.__path__ = [str(ROOT / "researcher" / "scraper" / "beautiful_soup")]
-    sys.modules["researcher.scraper.beautiful_soup"] = bs_pkg
+    pkg = types.ModuleType("backend")
+    pkg.__path__ = [str(ROOT / "backend")]
+    sys.modules.setdefault("backend", pkg)
+    sc = types.ModuleType("backend.scraper")
+    sc.__path__ = [str(ROOT / "backend" / "scraper")]
+    sys.modules["backend.scraper"] = sc
+    bs_pkg = types.ModuleType("backend.scraper.beautiful_soup")
+    bs_pkg.__path__ = [str(ROOT / "backend" / "scraper" / "beautiful_soup")]
+    sys.modules["backend.scraper.beautiful_soup"] = bs_pkg
 
-    utils = types.ModuleType("researcher.scraper.utils")
+    utils = types.ModuleType("backend.scraper.utils")
     utils.get_relevant_images = lambda *a, **k: []
     utils.extract_title = lambda soup: ""
     utils.get_text_from_soup = lambda soup: "text"
     utils.clean_soup = lambda soup: soup
-    sys.modules["researcher.scraper.utils"] = utils
+    sys.modules["backend.scraper.utils"] = utils
 
     bs4 = types.ModuleType("bs4")
     bs4.BeautifulSoup = MagicMock
@@ -38,7 +38,7 @@ def _load():
             sys.modules.pop(key)
 
     spe = importlib.util.spec_from_file_location(
-        "researcher.scraper.beautiful_soup.bs_none_testmod", MODULE_PATH
+        "backend.scraper.beautiful_soup.bs_none_testmod", MODULE_PATH
     )
     mod = importlib.util.module_from_spec(spe)
     sys.modules[spe.name] = mod

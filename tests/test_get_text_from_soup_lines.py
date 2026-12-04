@@ -6,7 +6,7 @@ from bs4 import BeautifulSoup
 
 
 def _load():
-    path = Path(__file__).resolve().parents[1] / "researcher" / "scraper" / "utils.py"
+    path = Path(__file__).resolve().parents[1] / "backend" / "scraper" / "utils.py"
     spec = importlib.util.spec_from_file_location("su", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

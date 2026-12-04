@@ -11,7 +11,7 @@ from types import SimpleNamespace
 def _load_filter_urls():
     src = (
         Path(__file__).resolve().parents[1]
-        / "researcher"
+        / "backend"
         / "actions"
         / "web_scraping.py"
     ).read_text()

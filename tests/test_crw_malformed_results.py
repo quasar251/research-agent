@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
-from researcher.retrievers.crw.crw import CRWRetriever
+from backend.retrievers.crw.crw import CRWRetriever
 
 
 def _search(envelope):
@@ -10,7 +10,7 @@ def _search(envelope):
     resp = MagicMock()
     resp.raise_for_status = MagicMock()
     resp.json.return_value = envelope
-    with patch("researcher.retrievers.crw.crw.requests.post", return_value=resp):
+    with patch("backend.retrievers.crw.crw.requests.post", return_value=resp):
         return r.search(max_results=5)
 
 

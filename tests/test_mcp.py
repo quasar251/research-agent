@@ -96,7 +96,7 @@ async def test_web_search_mcp():
     print("=" * 50)
     
     try:
-        from researcher import Researcher
+        from backend import Researcher
         
         # Create web search MCP configuration
         mcp_configs = get_mcp_config()
@@ -158,7 +158,7 @@ async def test_github_mcp():
     print("=" * 50)
     
     try:
-        from researcher import Researcher
+        from backend import Researcher
         
         # Create GitHub MCP configuration
         mcp_configs = get_github_mcp_config()

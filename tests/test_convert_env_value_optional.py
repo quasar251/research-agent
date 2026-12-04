@@ -3,7 +3,7 @@ from typing import Optional, Union
 
 import pytest
 
-from researcher.config.config import Config
+from backend.config.config import Config
 
 
 @pytest.mark.parametrize(

@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Callable, List, TypeVar
 from tqdm import tqdm
 from dotenv import load_dotenv
-from researcher.agent import Researcher
-from researcher.utils.enum import ReportType, ReportSource, Tone
+from backend.agent import Researcher
+from backend.utils.enum import ReportType, ReportSource, Tone
 from evals.simple_evals.simpleqa_eval import SimpleQAEval
 from langchain_openai import ChatOpenAI
 

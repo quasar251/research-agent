@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from researcher.skills.image_generator import ImageGenerator
+from backend.skills.image_generator import ImageGenerator
 
 
 def _make_generator(max_images: int = 3) -> ImageGenerator:
@@ -36,7 +36,7 @@ async def test_plan_images_recovers_fenced_json(monkeypatch):
         )
 
     monkeypatch.setattr(
-        "researcher.skills.image_generator.create_chat_completion",
+        "backend.skills.image_generator.create_chat_completion",
         fake_chat,
     )
     concepts = await gen._plan_image_concepts("report text", "query")

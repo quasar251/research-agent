@@ -133,7 +133,7 @@ uv run python backend/serve.py
 联调自检（用真实配置分步验证 LLM 结构化输出、Embedding、完整调研链路）：
 
 ```bash
-python backend/live_check.py
+python backend/smoke_test.py
 ```
 
 接口清单与对接路线见 [`docs/api-integration.md`](docs/api-integration.md)，配置与部署见 [`docs/operations.md`](docs/operations.md)。
@@ -144,26 +144,27 @@ python backend/live_check.py
 
 ```
 research-agent/
-├── frontend/              # Vite + TypeScript Mock 演示前端（含 index.html 入口）
+├── frontend/              # Vite + TypeScript 前端（含 index.html 入口）
 │
-├── backend/               # Python FastAPI + LangGraph 后端
-│   ├── serve.py           # 启动入口（真实 LLM / 离线 Mock 自动切换）
-│   ├── live_check.py      # 联调自检脚本
-│   └── app/
-│       ├── agents/        # 多 Agent（Lead / Collector / Verifier / Synthesizer）
-│       ├── orchestration/ # 调度（阶段感知 + 依赖感知）
-│       ├── state/         # 状态（单一事实源 + 检查点）
-│       ├── context/       # 上下文编译
-│       ├── memory/        # 记忆（跨会话投影）
-│       ├── skill/         # 技能（受控注入）
-│       ├── tools/         # 工具（原子能力）
-│       ├── security/      # 安全（横切）
-│       ├── observability/ # 可观测性
-│       ├── llm/           # LLM 封装（Anthropic Claude）
-│       └── api/           # 路由（HTTP + SSE）
+├── backend/               # Python 核心包：能力 + 编排 + 存储 + HTTP 层
+│   ├── serve.py           # 启动入口（uvicorn，127.0.0.1:8000）
+│   ├── smoke_test.py      # 联调自检脚本
+│   ├── agent.py           # 研究 Agent（Researcher）
+│   ├── report_spec.py     # 报告规范单一真源（章节骨架 / 体检规则）
+│   ├── prompts.py         # 提示词族
+│   ├── api/               # HTTP 层：REST + SSE 路由（只做协议转换）
+│   ├── stages/            # 四级流水线编排 + HITL 审批 + SSE 事件 + 报告映射
+│   ├── storage/           # 会话状态（SQLite，含旧 JSON 迁移）
+│   ├── skills/            # 能力：检索编排 / 写作 / 策展 / 深研 / 上下文
+│   ├── retrievers/        # 21 个检索器后端
+│   ├── scraper/           # 网页抓取后端
+│   ├── actions/           # 查询拆解 / 抓取 / 报告生成 / Agent 选择
+│   └── config/ utils/ context/ memory/ vector_store/ mcp/ document/ llm_provider/
 │
+├── multi_agents/          # 旧 LangGraph 多 Agent 编排（当前不在运行时链路上）
+├── evals/                 # 评估
 ├── docs/                  # 设计文档（架构 / 状态 / 调度 / 可观测性 / 评估 …）
-├── test/                  # 后端测试（pytest）
+├── tests/                 # 后端测试（pytest）
 ├── agent-core.md          # 核心设计（可执行最小主线）
 └── agent-extended.md      # 扩展设计（记忆 / 技能 / 安全 / 自进化）
 ```
@@ -193,15 +194,14 @@ research-agent/
 uv run pytest test -q
 
 # 只跑离线端到端测试
-uv run pytest test/test_offline_e2e.py -q
+uv run pytest tests/ -q
 ```
 
 后端 LLM 层通过 `LLMClient` 协议抽象，测试时注入 Mock，**无需真实 API Key**。
 
-离线 E2E（`test/test_offline_e2e.py`）覆盖简单调研全流程、深度调研 HITL 审批（confirm / retry）、SSE 阶段事件、模拟等待时间与中间态轮询、追问、幂等与参数校验。共享离线 Mock 在 `backend/app/llm/mock.py`：
+离线测试位于 `tests/`（如 `tests/test_resume_gate.py` 覆盖审批门控与断点续跑、`tests/test_reviewer.py` 覆盖报告审查、`tests/test_quality_guards.py` 覆盖来源分级与引用校验），**无需真实 API Key**。
 
-- 设置 `MOCK_DELAY_MS=200` 可让每次 LLM 调用前等待 200ms，本地联调时能真实看到阶段推进动画，例如 `MOCK_DELAY_MS=200 uv run python backend/serve.py`。
-- 不设则延迟为 0，测试与演示都瞬时完成。
+> 说明：`backend/llm/mock.py` 共享 Mock 与 `test/test_offline_e2e.py` 尚未落地，阶段 1（大纲）之外的研究链路需要配置真实 API Key。
 
 ### 前后端同时启动
 

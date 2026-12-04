@@ -124,8 +124,8 @@
 
 ### 3.4 报告结构 schema
 
-> 实现以 `researcher/report_spec.py` 为单一真源：写作 prompt 与结构校验共用同一份定义
-> （生成端 `researcher/prompts.py`、校验端 `backend/app/adapter/report_mapper.py`）。
+> 实现以 `backend/report_spec.py` 为单一真源：写作 prompt 与结构校验共用同一份定义
+> （生成端 `backend/prompts.py`、校验端 `backend/stages/report_mapper.py`）。
 
 报告是调研任务的最终交付物，由合成角色产出，章节结构为固定骨架（两档共用，deep 全量、simple 收敛）：
 

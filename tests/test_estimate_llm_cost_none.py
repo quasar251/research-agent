@@ -4,7 +4,7 @@ import pathlib
 
 _PATH = (
     pathlib.Path(__file__).resolve().parent.parent
-    / "researcher"
+    / "backend"
     / "utils"
     / "costs.py"
 )

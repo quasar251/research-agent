@@ -16,7 +16,7 @@ import unittest
 from unittest import mock
 from urllib.parse import urlparse, parse_qs
 
-from researcher.retrievers.google.google import GoogleSearch
+from backend.retrievers.google.google import GoogleSearch
 
 
 class _Resp:
@@ -30,7 +30,7 @@ class GoogleSearchUrlEncodingTests(unittest.TestCase):
         with mock.patch.dict(os.environ, env):
             gs = GoogleSearch(query)
         with mock.patch(
-            "researcher.retrievers.google.google.requests.get",
+            "backend.retrievers.google.google.requests.get",
             return_value=_Resp(),
         ) as m:
             gs.search()

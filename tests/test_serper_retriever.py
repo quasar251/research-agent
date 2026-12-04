@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
-from researcher.retrievers.serper.serper import SerperSearch
+from backend.retrievers.serper.serper import SerperSearch
 
 
 def test_skip_items_missing_link(monkeypatch):

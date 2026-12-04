@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 
 ARXIV_PATH = (
     Path(__file__).resolve().parents[1]
-    / "researcher"
+    / "backend"
     / "scraper"
     / "arxiv"
     / "arxiv.py"

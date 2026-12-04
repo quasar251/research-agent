@@ -2,7 +2,7 @@
 
 import asyncio
 
-from researcher.context.lexical import LexicalContextCompressor, bm25_scores, tokenize
+from backend.context.lexical import LexicalContextCompressor, bm25_scores, tokenize
 
 
 def _page(url, text):
@@ -56,7 +56,7 @@ def test_context_is_formatted_like_the_other_filters():
 
 
 def test_rank_written_sections_finds_the_related_section():
-    from researcher.context.lexical import rank_written_sections
+    from backend.context.lexical import rank_written_sections
 
     sections = [
         {"section_title": "Battery costs", "written_content": ANSWER * 3},
