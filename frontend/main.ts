@@ -15,7 +15,7 @@ import {
   loadConvs,
   seedConvs,
   deleteConversation,
-  clearConversations,
+  deleteConversations,
   setSidebarRefresh,
 } from './store';
 import {
@@ -28,10 +28,17 @@ import {
   openReportPage,
 } from './dialog';
 import { startRouter, onRoute, currentRoute, push, type Route } from './router';
-import { realHistory, realHistoryState, loadRealHistory, setHistoryRefresh, deleteRealHistoryItem } from './history';
+import {
+  realHistory,
+  realHistoryState,
+  loadRealHistory,
+  setHistoryRefresh,
+  deleteRealHistoryItem,
+  deleteRealHistoryItems,
+} from './history';
 import { bindAssistantKeys } from './assistant';
 import { welcomeHtml } from './views';
-import { openConsole, isConsoleOpen, closeConsole } from './console';
+import { renderConsolePage, isConsoleOpen, leaveConsole } from './console';
 import {
   tasks,
   taskItemHtml,
@@ -41,6 +48,7 @@ import {
   setTasksRefresh,
 } from './tasks';
 import { openCompare } from './compare';
+import { askConfirm } from './confirmDialog';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 
@@ -74,11 +82,42 @@ function applyTheme(theme: 'dark' | 'light'): void {
 }
 
 /* ---------------- 侧边栏 ---------------- */
+
+/* 批量删除：进入选择模式后整行点击 = 勾选/取消，不再打开会话 */
+let batchMode = false;
+const batchSelected = new Set<string>();
+
+/** 当前侧栏历史列表的 id（真实模式用 run_id，demo 用会话 id） */
+function currentHistoryIds(): string[] {
+  return runMode.current === 'real'
+    ? realHistory.map((r) => r.run_id)
+    : conversations.map((c) => c.id);
+}
+
+/** 批量模式下的勾选方块 */
+function checkHtml(id: string): string {
+  if (!batchMode) return '';
+  return `<span class="hi-check${batchSelected.has(id) ? ' checked' : ''}" aria-hidden="true"></span>`;
+}
+
+/** 批量模式下的条目附加类 */
+function batchClass(id: string): string {
+  if (!batchMode) return '';
+  return ` batch${batchSelected.has(id) ? ' selected' : ''}`;
+}
+
+function toggleBatchItem(id: string): void {
+  if (batchSelected.has(id)) batchSelected.delete(id);
+  else batchSelected.add(id);
+  renderSidebar();
+}
+
 function convItemHtml(c: (typeof conversations)[number]): string {
   const depthLabel = c.depth === 'deep' ? '深度' : '简版';
   const active = c.id === activeConvId ? ' active' : '';
   return `
-    <div class="history-item${active}" data-conv="${c.id}">
+    <div class="history-item${active}${batchClass(c.id)}" data-conv="${c.id}">
+      ${checkHtml(c.id)}
       <button class="hi-body" data-conv="${c.id}" title="点击回放此对话">
         <div class="hi-top">
           <div class="hi-title">${esc(c.title)}</div>
@@ -106,7 +145,8 @@ function realItemHtml(r: (typeof realHistory)[number]): string {
   // 调研深度（后端记录 simple / deep）
   const depthLabel = r.depth === 'simple' ? '简版' : '深度';
   return `
-    <div class="history-item" data-realrun="${r.run_id}">
+    <div class="history-item${batchClass(r.run_id)}" data-realrun="${r.run_id}">
+      ${checkHtml(r.run_id)}
       <button class="hi-body" data-realrun="${r.run_id}" title="点击载入此调研">
         <div class="hi-top">
           <div class="hi-title">${esc(r.intent || '(未命名)')}</div>
@@ -144,6 +184,88 @@ function renderSidebar(): void {
     taskList.innerHTML = tasks.map(taskItemHtml).join('');
     convCount.textContent = String(conversations.length);
     spend.textContent = `今日 ¥${todaySpend.toFixed(2)}`;
+  }
+  renderBatchBar();
+}
+
+/** 同步批量操作区：按钮文案、全选状态、删除计数 */
+function renderBatchBar(): void {
+  const bar = document.getElementById('batchBar');
+  const toggle = document.getElementById('batchConvs');
+  const all = document.getElementById('batchAll');
+  const del = document.getElementById('batchDelete') as HTMLButtonElement | null;
+  if (!bar || !toggle || !all || !del) return;
+
+  const ids = currentHistoryIds();
+  // 列表刷新后清掉已不存在的 id（单条删除 / 后端变更）
+  const alive = new Set(ids);
+  for (const id of [...batchSelected]) if (!alive.has(id)) batchSelected.delete(id);
+
+  // 列表为空时无法进入批量模式（真实模式加载中不算空，避免刚点开就被退出）
+  const loading = runMode.current === 'real' && realHistoryState === 'loading';
+  if (batchMode && ids.length === 0 && !loading) {
+    batchMode = false;
+    batchSelected.clear();
+  }
+
+  bar.hidden = !batchMode;
+  toggle.textContent = batchMode ? '取消' : '管理';
+  toggle.classList.toggle('active', batchMode);
+  // 空列表时没有可管理对象，入口置灰（比点击后无反应更明确）
+  (toggle as HTMLButtonElement).disabled = ids.length === 0 && !loading;
+  const allSelected = ids.length > 0 && ids.every((id) => batchSelected.has(id));
+  all.textContent = allSelected ? '取消全选' : '全选';
+  del.textContent = `删除 ${batchSelected.size}`;
+  del.disabled = batchSelected.size === 0;
+}
+
+/** 真实模式单条删除：确认后调用后端并刷新侧栏；若删除的是当前查看的调研，回到首页 */
+async function confirmDeleteRealRun(runId: string): Promise<void> {
+  const item = realHistory.find((r) => r.run_id === runId);
+  const ok = await askConfirm({
+    title: '删除调研记录',
+    message: '该调研的过程、报告与追问记录将一并删除，不可恢复。',
+    detail: item?.intent ? `「${esc(item.intent)}」` : undefined,
+    confirmText: '删除',
+  });
+  if (!ok) return;
+
+  await deleteRealHistoryItem(runId);
+  const route = currentRoute();
+  if ((route.name === 'research' || route.name === 'report') && route.id === runId) {
+    if (isConsoleOpen()) push({ name: 'console' });
+    else push({ name: 'home' });
+  }
+}
+
+/** 执行批量删除（真实模式走后端单事务，demo 走 localStorage） */
+async function runBatchDelete(): Promise<void> {
+  const ids = [...batchSelected];
+  if (!ids.length) return;
+  const what = runMode.current === 'real' ? '调研记录' : '历史对话';
+  const ok = await askConfirm({
+    title: `删除 ${ids.length} 条${what}`,
+    message: '所选记录及其调研过程将被永久移除，不可恢复。',
+    detail: `共 ${ids.length} 条${what}`,
+    confirmText: '删除',
+  });
+  if (!ok) return;
+
+  const del = document.getElementById('batchDelete') as HTMLButtonElement | null;
+  if (del) {
+    del.disabled = true;
+    del.textContent = '删除中…';
+  }
+  if (runMode.current === 'real') await deleteRealHistoryItems(ids);
+  else deleteConversations(ids);
+
+  batchSelected.clear();
+  batchMode = false;
+  renderSidebar();
+
+  const route = currentRoute();
+  if (!isConsoleOpen() && (route.name === 'research' || route.name === 'report') && ids.includes(route.id ?? '')) {
+    push({ name: 'home' });
   }
 }
 
@@ -190,7 +312,11 @@ function shell(): string {
         <div class="side-scroll">
           <div class="history">
             <div class="history-label">历史对话 <span class="count" id="convCount"></span>
-              <button class="clear-convs" id="clearConvs" title="清空历史">清空</button>
+              <button class="batch-convs" id="batchConvs" title="管理历史记录：批量选择或清空">管理</button>
+            </div>
+            <div class="batch-bar" id="batchBar" hidden>
+              <button class="batch-all" id="batchAll">全选</button>
+              <button class="batch-delete" id="batchDelete" disabled>删除 0</button>
             </div>
             <div class="history-list" id="convList"></div>
           </div>
@@ -230,8 +356,8 @@ function shell(): string {
           <div class="search-box">
             <div class="search-left-group">
               <div class="depth-toggle" id="depthToggle">
-                <button class="depth-opt" data-depth="simple">简单</button>
-                <button class="depth-opt active" data-depth="deep">深度</button>
+                <button class="depth-opt active" data-depth="simple">简单</button>
+                <button class="depth-opt" data-depth="deep">深度</button>
               </div>
               <span class="divider"></span>
               <div class="model-select-wrapper">
@@ -310,12 +436,13 @@ function bind(): void {
   });
 
   document.getElementById('newBtn')!.addEventListener('click', () => {
-    if (isConsoleOpen()) closeConsole();
-    // 走路由：URL 回到首页，applyRoute 负责渲染
+    // 走路由：URL 回到首页，applyRoute 负责渲染与离开控制台
     push({ name: 'home' });
   });
 
-  document.getElementById('consoleBtn')!.addEventListener('click', openConsole);
+  document.getElementById('consoleBtn')!.addEventListener('click', () => {
+    push({ name: 'console' });
+  });
 
   document.getElementById('convList')!.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
@@ -326,37 +453,76 @@ function bind(): void {
         void loadRealHistory();
         return;
       }
+      // 批量模式：整行点击 = 勾选，不打开会话、不触发单条删除
+      if (batchMode) {
+        const row = target.closest<HTMLElement>('[data-realrun]');
+        const id = row?.dataset.realrun;
+        if (id) toggleBatchItem(id);
+        return;
+      }
       const del = target.closest<HTMLElement>('.hi-del');
       if (del?.dataset.del) {
-        if (confirm('确定删除该调研记录？')) void deleteRealHistoryItem(del.dataset.del);
+        void confirmDeleteRealRun(del.dataset.del);
         return;
       }
       const r = target.closest<HTMLElement>('[data-realrun]');
       if (r?.dataset.realrun) {
-        if (isConsoleOpen()) closeConsole();
-        // 走路由：URL 同步为 /research/:id，applyRoute 负责恢复会话
+        // 走路由：URL 同步为 /research/:id，applyRoute 负责离开控制台并恢复会话
         push({ name: 'research', id: r.dataset.realrun });
       }
       return;
     }
+    // 批量模式：整行点击 = 勾选
+    if (batchMode) {
+      const row = target.closest<HTMLElement>('[data-conv]');
+      const id = row?.dataset.conv;
+      if (id) toggleBatchItem(id);
+      return;
+    }
     const del = target.closest<HTMLElement>('.hi-del');
     if (del) {
-      deleteConversation(del.dataset.del ?? '');
+      const id = del.dataset.del ?? '';
+      void (async () => {
+        const conv = conversations.find((c) => c.id === id);
+        const ok = await askConfirm({
+          title: '删除历史对话',
+          message: '该对话及其调研记录将被永久移除，不可恢复。',
+          detail: conv?.title ? `「${esc(conv.title)}」` : undefined,
+          confirmText: '删除',
+        });
+        if (!ok) return;
+        deleteConversation(id);
+        if (isConsoleOpen()) push({ name: 'console' });
+        else if (conv && conv.id === activeConvId) push({ name: 'home' });
+      })();
       return;
     }
     const item = target.closest<HTMLElement>('.hi-body');
     if (!item) return;
     const conv = conversations.find((c) => c.id === item.dataset.conv);
     if (conv) {
-      /* 控制台页内点击历史会话：先退回对话页再回放 */
-      if (isConsoleOpen()) closeConsole();
+      // 控制台页内点击 demo 会话：先由路由退回首页，再回放
+      if (isConsoleOpen()) push({ name: 'home' });
       replayConversation(conv);
     }
   });
 
-  document.getElementById('clearConvs')!.addEventListener('click', () => {
-    if (conversations.length === 0) return;
-    if (confirm('确定清空全部历史对话？此操作不可恢复。')) clearConversations();
+  document.getElementById('batchConvs')!.addEventListener('click', () => {
+    batchMode = !batchMode;
+    batchSelected.clear();
+    renderSidebar();
+  });
+
+  document.getElementById('batchAll')!.addEventListener('click', () => {
+    const ids = currentHistoryIds();
+    const allSelected = ids.length > 0 && ids.every((id) => batchSelected.has(id));
+    if (allSelected) batchSelected.clear();
+    else ids.forEach((id) => batchSelected.add(id));
+    renderSidebar();
+  });
+
+  document.getElementById('batchDelete')!.addEventListener('click', () => {
+    void runBatchDelete();
   });
 
   document.getElementById('taskList')!.addEventListener('click', (e) => {
@@ -385,6 +551,9 @@ const chat = document.getElementById('chat')!;
 
 /** 路由 → 视图：唯一的路由渲染入口（push / popstate 都走这里） */
 async function applyRoute(r: Route): Promise<void> {
+  // 离开控制台页时先还原它改动的全局状态（输入区 / 滚动锁 / 标题），再由目标视图渲染
+  if (r.name !== 'console') leaveConsole();
+
   switch (r.name) {
     case 'research':
       if (r.id) await openRealRun(r.id);
@@ -392,18 +561,24 @@ async function applyRoute(r: Route): Promise<void> {
     case 'report':
       if (r.id) await openReportPage(r.id);
       return;
+    case 'console':
+      await renderConsolePage();
+      return;
     case 'home':
       showWelcome(suggestions);
       return;
     case 'compare':
-    case 'console':
-      // 对比 / 控制台暂未接入路由，仍使用 overlay
+      // 对比仍使用 overlay，尚未接入路由
       return;
   }
 }
 
 /** 数据由 Python 后端提供：先拉取，再渲染界面（未就绪时给出明确提示） */
 async function boot(): Promise<void> {
+  // 路由：先绑定 popstate 并订阅，再按模式准备数据（支持刷新直达 /console、/report/:id）
+  startRouter();
+  onRoute((r) => void applyRoute(r));
+
   // 真实模式：不依赖 mock 后端，直接进入可交互界面（send 走 /research）
   if (runMode.current === 'real') {
     chat.innerHTML = welcomeHtml([]);
@@ -411,9 +586,6 @@ async function boot(): Promise<void> {
     bind();
     await loadRealHistory(); // 从后端 TaskStore 加载历史
     setStatus('真实模式 · 待命中', 'idle');
-    // 路由：绑定 popstate + 应用初始路由（支持刷新直达 /report/:id）
-    startRouter();
-    onRoute((r) => void applyRoute(r));
     void applyRoute(currentRoute());
     return;
   }

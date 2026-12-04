@@ -23,8 +23,15 @@ DEFAULT_DIMS = [
 ]
 
 
-def build_plan_stage_data(plan: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-    """阶段 0 (align/规划) 的 StageData：HITL 审核用的调研规划。"""
+def build_plan_stage_data(
+    plan: Optional[dict[str, Any]] = None,
+    memory: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    """阶段 0 (align/规划) 的 StageData：HITL 审核用的调研规划。
+
+    memory：跨会话调研记忆命中摘要（reuse/stale/sections/claims），命中时随规划卡下发，
+    供前端展示「已复用历史调研」以便用户感知增量续研。
+    """
     plan = plan or {}
     dims = [str(d).strip() for d in (plan.get("dims") or []) if str(d).strip()]
     subtasks = [str(s).strip() for s in (plan.get("subtasks") or []) if str(s).strip()]
@@ -38,11 +45,19 @@ def build_plan_stage_data(plan: Optional[dict[str, Any]] = None) -> dict[str, An
         "sources": [],
         "claims": [],
         "claims_count": 0,
+        "memory": memory,
     }
 
 
-def build_outline_stage_data(outline: Optional[list[str]] = None) -> dict[str, Any]:
-    """阶段 2 (synthesize) 的 StageData：HITL 审核用的报告大纲（章节列表）。"""
+def build_outline_stage_data(
+    outline: Optional[list[str]] = None,
+    memory: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    """阶段 2 (synthesize) 的 StageData：HITL 审核用的报告大纲（章节列表）。
+
+    memory：跨会话调研记忆命中摘要，命中时随大纲卡下发，供前端展示
+    「参考历史优质报告结构，结合新资料重新整理」以便用户感知增量续研。
+    """
     sections = [str(s).strip() for s in (outline or []) if str(s).strip()]
     return {
         "kind": "outline",
@@ -54,6 +69,7 @@ def build_outline_stage_data(outline: Optional[list[str]] = None) -> dict[str, A
         "sources": [],
         "claims": [],
         "claims_count": 0,
+        "memory": memory,
     }
 
 

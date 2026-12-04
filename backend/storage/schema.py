@@ -93,6 +93,9 @@ def new_run(run_id: str, intent: str, depth: str, model: str) -> dict[str, Any]:
         "review": None,
         "review_feedback": "",
         "review_rounds": 0,
+        # 回流式重检索：补检索轮次 / 本轮缺口目标（缺证据的承重主张 → 子任务）
+        "gap_rounds": 0,
+        "gap_targets": None,
         # HITL 审批事件流（阶段 / 动作 / 用户输入），追加式
         "hitl_events": [],
         # 追问对话历史（问题 / 回答 / 时间 / 模型），追加式

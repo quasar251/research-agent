@@ -54,6 +54,7 @@ _SCALAR_COLUMNS = (
     "outline_feedback",
     "review_feedback",
     "review_rounds",
+    "gap_rounds",
 )
 
 # 结构化 JSON 列（内容本体仍在这里，artifacts 只登记索引）
@@ -68,6 +69,8 @@ _JSON_COLUMNS = (
     "collect_done",
     "collect_summaries",
     "review",
+    "gap_targets",
+    "memory",
 )
 
 # record 顶层键 → 表列映射之外的所有键（extra 列兜底，保证新增字段不丢）
@@ -107,6 +110,9 @@ CREATE TABLE IF NOT EXISTS runs (
     review             TEXT,
     review_feedback    TEXT DEFAULT '',
     review_rounds      INTEGER DEFAULT 0,
+    gap_rounds         INTEGER DEFAULT 0,
+    gap_targets        TEXT,
+    memory             TEXT,
     progress_stage     TEXT,
     progress_phase     TEXT,
     progress_label     TEXT,
@@ -173,6 +179,15 @@ CREATE TABLE IF NOT EXISTS contexts (
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT
+);
+
+CREATE TABLE IF NOT EXISTS research_memory (
+    fp          TEXT PRIMARY KEY,
+    topic       TEXT,
+    run_id      TEXT,
+    payload     TEXT,
+    created_at  TEXT,
+    updated_at  TEXT
 );
 """
 
@@ -245,6 +260,40 @@ class RunStore:
             conn.executescript(_SCHEMA)
             conn.commit()
             self._migrate_review_columns(conn)
+            self._migrate_gap_columns(conn)
+            self._migrate_memory_columns(conn)
+
+    def _migrate_memory_columns(self, conn: sqlite3.Connection) -> None:
+        """为旧库幂等补齐 memory 列（跨会话调研记忆摘要，新库建表已含）。"""
+        if self._meta_get("memory_cols_v1"):
+            return
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(runs)").fetchall()}
+        if "memory" not in cols:
+            try:
+                conn.execute("ALTER TABLE runs ADD COLUMN memory TEXT")
+            except sqlite3.OperationalError:
+                pass
+        conn.commit()
+        self._meta_set("memory_cols_v1", "1")
+
+    def _migrate_gap_columns(self, conn: sqlite3.Connection) -> None:
+        """为旧库幂等补齐 gap_rounds / gap_targets 列（回流式重检索，新库建表已含）。"""
+        if self._meta_get("gap_cols_v1"):
+            return
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(runs)").fetchall()}
+        adds = [
+            ("gap_rounds", "INTEGER DEFAULT 0"),
+            ("gap_targets", "TEXT"),
+        ]
+        for name, decl in adds:
+            if name in cols:
+                continue
+            try:
+                conn.execute(f"ALTER TABLE runs ADD COLUMN {name} {decl}")
+            except sqlite3.OperationalError:
+                pass
+        conn.commit()
+        self._meta_set("gap_cols_v1", "1")
 
     def _migrate_review_columns(self, conn: sqlite3.Connection) -> None:
         """为旧库幂等补齐 review / review_feedback / review_rounds 列（新库建表已含）。"""
@@ -397,6 +446,7 @@ class RunStore:
         row["costs"] = float(rec.get("costs") or 0.0)
         row["elapsed_seconds"] = float(rec.get("elapsed_seconds") or 0.0)
         row["review_rounds"] = int(rec.get("review_rounds") or 0)
+        row["gap_rounds"] = int(rec.get("gap_rounds") or 0)
         for col in _JSON_COLUMNS:
             row[col] = _dumps(rec.get(col))
         progress = rec.get("progress") or {}
@@ -436,6 +486,9 @@ class RunStore:
             "review": _loads(row["review"]),
             "review_feedback": row["review_feedback"] or "",
             "review_rounds": int(row["review_rounds"] or 0),
+            "gap_rounds": int(row["gap_rounds"] or 0),
+            "gap_targets": _loads(row["gap_targets"]),
+            "memory": _loads(row["memory"]),
             "hitl_events": children.get("hitl_events") or [],
             "followups": children.get("followups") or [],
             "error": row["error"],
@@ -701,13 +754,27 @@ class RunStore:
             ]
 
     def delete(self, run_id: str) -> bool:
+        return bool(self.delete_many([run_id]))
+
+    def delete_many(self, run_ids: List[str]) -> List[str]:
+        """批量删除会话（单事务，含子表）。
+
+        幂等：不存在 / 已删除的 run_id 直接跳过，不报错。
+        返回实际删除的 run_id 列表（保持传入顺序，去重）。
+        """
+        ids = [rid for rid in dict.fromkeys(run_ids or []) if rid]
+        if not ids:
+            return []
+        deleted: List[str] = []
         with self._lock:
             conn = self._conn_or_create()
             try:
                 conn.execute("BEGIN IMMEDIATE")
-                cur = conn.execute("DELETE FROM runs WHERE run_id = ?", (run_id,))
-                deleted = cur.rowcount > 0
-                if deleted:
+                for run_id in ids:
+                    cur = conn.execute("DELETE FROM runs WHERE run_id = ?", (run_id,))
+                    if cur.rowcount <= 0:
+                        continue
+                    deleted.append(run_id)
                     conn.execute("DELETE FROM artifacts WHERE run_id = ?", (run_id,))
                     conn.execute("DELETE FROM followups WHERE run_id = ?", (run_id,))
                     conn.execute("DELETE FROM hitl_events WHERE run_id = ?", (run_id,))
@@ -717,7 +784,7 @@ class RunStore:
             except Exception:
                 conn.rollback()
                 raise
-            return deleted
+        return deleted
 
     def update(self, run_id: str, *, note: str = "", **fields: Any) -> Optional[dict[str, Any]]:
         """更新字段并实时落盘；stage/status 变化自动同步 progress 并记一条历史。"""
@@ -927,6 +994,66 @@ class RunStore:
         """结构化全局状态视图。"""
         rec = self.get(run_id)
         return state_view(rec) if rec else None
+
+    # ---- 跨会话调研记忆（已验收运行的来源/证据沉淀） ----
+
+    def save_memory(
+        self, fp: str, topic: str, run_id: str, payload: dict[str, Any]
+    ) -> None:
+        """写入 / 覆盖一条主题记忆（按主题指纹 fp 唯一）。"""
+        if not fp:
+            return
+        with self._lock:
+            conn = self._conn_or_create()
+            stamp = now()
+            conn.execute(
+                "INSERT INTO research_memory(fp, topic, run_id, payload, created_at, updated_at) "
+                "VALUES(?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(fp) DO UPDATE SET topic = excluded.topic, "
+                "run_id = excluded.run_id, payload = excluded.payload, "
+                "updated_at = excluded.updated_at",
+                (fp, topic or "", run_id or "", _dumps(payload), stamp, stamp),
+            )
+            conn.commit()
+
+    def load_memory(self, fp: str) -> Optional[dict[str, Any]]:
+        """按主题指纹读取记忆（不存在返回 None）。"""
+        if not fp:
+            return None
+        with self._lock:
+            conn = self._conn_or_create()
+            row = conn.execute(
+                "SELECT payload FROM research_memory WHERE fp = ?", (fp,)
+            ).fetchone()
+            if row is None:
+                return None
+            data = _loads(row["payload"], {})
+            return data if isinstance(data, dict) else {}
+
+    def delete_memory(self, fp: str) -> bool:
+        """撤回一条主题记忆（审查未通过时使用，避免旧结论继续被当作增量依据）。"""
+        if not fp:
+            return False
+        with self._lock:
+            conn = self._conn_or_create()
+            cur = conn.execute("DELETE FROM research_memory WHERE fp = ?", (fp,))
+            conn.commit()
+            return bool(cur.rowcount)
+
+    def all_memories(self) -> List[dict[str, Any]]:
+        """读取全部主题记忆（增量规划做邻近主题召回时使用）。"""
+        with self._lock:
+            conn = self._conn_or_create()
+            rows = conn.execute(
+                "SELECT fp, topic, payload FROM research_memory ORDER BY updated_at DESC"
+            ).fetchall()
+            out: list[dict[str, Any]] = []
+            for row in rows:
+                payload = _loads(row["payload"], {})
+                if not isinstance(payload, dict):
+                    continue
+                out.append({"fp": row["fp"], "topic": row["topic"] or "", "payload": payload})
+            return out
 
 
 # 全局单例（由 main.py 创建后注入）

@@ -1,6 +1,6 @@
 // 真实模式历史：记录由后端 RunStore（SQLite: data/research.db）持久化，前端只负责加载与刷新侧栏。
 // 与 demo 的 localStorage 会话（store.ts）相互独立。
-import { fetchRealRuns, deleteRealRun, type RealRunSummary } from './realApi';
+import { fetchRealRuns, deleteRealRun, deleteRealRuns, type RealRunSummary } from './realApi';
 
 export let realHistory: RealRunSummary[] = [];
 
@@ -32,6 +32,13 @@ export async function loadRealHistory(): Promise<void> {
 export async function deleteRealHistoryItem(runId: string): Promise<void> {
   await deleteRealRun(runId);
   await loadRealHistory();
+}
+
+/** 批量删除后端历史并刷新侧栏；返回实际删除成功的 run_id 列表 */
+export async function deleteRealHistoryItems(runIds: string[]): Promise<string[]> {
+  const result = await deleteRealRuns(runIds);
+  await loadRealHistory();
+  return result.deleted;
 }
 
 export function clearRealHistory(): void {

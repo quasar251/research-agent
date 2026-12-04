@@ -7,6 +7,7 @@
   GET    /research/{run_id}/state       → 结构化全局状态（含 next_action）
   GET    /research/{run_id}/artifacts/{name} → 中间产物（dict/list → JSON，文本 → markdown）
   DELETE /research/{run_id}             → {run_id, deleted: true}
+  POST   /research/batch-delete         body {run_ids} → {deleted, count, missing}
   POST   /research/{run_id}/action      body {action, feedback?} → {run_id, status, stage, next_action}
   POST   /research/{run_id}/follow      body {question} → {run_id, answer, ok}
   POST   /research/{run_id}/follow/stream → SSE 增量
@@ -43,7 +44,7 @@ class CreateRequest(BaseModel):
     """创建调研请求：只建会话记录，不启动执行（执行由 SSE 订阅触发）。"""
 
     intent: str
-    depth: str = "deep"
+    depth: str = "simple"
     model: str = "flash"
 
 
@@ -74,6 +75,12 @@ async def create_research(body: CreateRequest):
 class ActionRequest(BaseModel):
     action: str  # "confirm" | "retry"
     feedback: str = ""
+
+
+class RatingRequest(BaseModel):
+    """报告质量评价：好 / 一般 / 差。"""
+
+    rating: str  # "good" | "normal" | "bad"
 
 
 class FollowRequest(BaseModel):
@@ -148,6 +155,25 @@ async def delete_run(run_id: str):
     return {"run_id": run_id, "deleted": True}
 
 
+class BatchDeleteRequest(BaseModel):
+    """批量删除请求：一次事务删掉多个会话。"""
+
+    run_ids: list[str]
+
+
+@router.post("/research/batch-delete")
+async def batch_delete_runs(body: BatchDeleteRequest):
+    """批量删除调研记录（幂等：不存在 / 已删除的 id 直接跳过）。
+
+    放在 /research/{run_id} 之下的独立路径，避免与单个 GET/DELETE 通配路径冲突。
+    """
+    store = get_store()
+    deleted = store.delete_many(body.run_ids)
+    deleted_set = set(deleted)
+    missing = [rid for rid in dict.fromkeys(body.run_ids) if rid and rid not in deleted_set]
+    return {"deleted": deleted, "count": len(deleted), "missing": missing}
+
+
 @router.post("/research/{run_id}/action")
 async def handle_action(run_id: str, body: ActionRequest):
     store = get_store()
@@ -201,6 +227,20 @@ async def handle_action(run_id: str, body: ActionRequest):
         }
 
     raise HTTPException(400, f"unknown action: {body.action}")
+
+
+@router.post("/research/{run_id}/rating")
+async def rate_run(run_id: str, body: RatingRequest):
+    """报告质量评价：好 / 一般 / 差，覆盖写入（重复评价以最后一次为准）。"""
+    rating = (body.rating or "").strip().lower()
+    if rating not in ("good", "normal", "bad"):
+        raise HTTPException(400, f"invalid rating: {body.rating}")
+    store = get_store()
+    run = store.get(run_id)
+    if not run:
+        raise HTTPException(404, "run not found")
+    rec = store.update(run_id, rating=rating, note=f"用户评价报告质量：{rating}")
+    return {"run_id": run_id, "rating": (rec or {}).get("rating", rating)}
 
 
 @router.get("/research/{run_id}/artifacts/{name}")

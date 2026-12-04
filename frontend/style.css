@@ -31,6 +31,8 @@
   --step-line: rgba(236, 230, 217, 0.14);
   --progress-track: rgba(236, 230, 217, 0.12);
   --success: #7fa062;
+  --danger: #d9534a;
+  --danger-soft: rgba(217, 83, 74, 0.12);
 }
 
 [data-theme='light'] {
@@ -64,6 +66,8 @@
   --step-line: #e8e4d9;
   --progress-track: #e8e4d9;
   --success: #4a8b63;
+  --danger: #c4433a;
+  --danger-soft: rgba(196, 67, 58, 0.1);
 }
 
 [data-theme='light'] body::before {
@@ -266,13 +270,80 @@ button {
 
 .history-label {
   font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.16em;
+  font-size: 11px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* 「管理」入口：低调的文字按钮，靠右 */
+.batch-convs {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: var(--ink-faint);
+  transition: color 0.15s, background 0.15s;
+}
+
+.batch-convs:hover {
+  color: var(--ink);
+  background: var(--bg-elev2);
+}
+
+/* 批量操作条：全选 + 删除 N */
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 6px;
+}
+
+.batch-bar[hidden] {
+  display: none;
+}
+
+.batch-all {
+  flex: 1;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--ink-dim);
+  background: transparent;
+  transition: background 0.15s, color 0.15s;
+}
+
+.batch-all:hover {
+  background: var(--bg-elev2);
+  color: var(--ink);
+}
+
+.batch-delete {
+  flex: 1;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--danger);
+  transition: opacity 0.15s, background 0.15s;
+}
+
+.batch-delete:disabled {
+  color: var(--ink-faint);
+  background: var(--bg-elev2);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.batch-delete:not(:disabled):hover {
+  opacity: 0.88;
 }
 
 .history-label .count, .depth-opt:not(.active):hover, .task-depth {
@@ -303,6 +374,52 @@ button {
 .history-item.active {
   background: var(--accent-soft);
   border-color: rgba(234, 91, 52, 0.35);
+}
+
+/* 批量模式：整行可勾选，隐藏单条删除按钮，正文左侧让出勾选位 */
+.history-item.batch .hi-del {
+  display: none;
+}
+
+.history-item.batch .hi-body {
+  padding-left: 36px;
+}
+
+.history-item.batch.selected {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* 勾选方块 */
+.hi-check {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.hi-check.checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.hi-check.checked::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  width: 5px;
+  height: 8px;
+  border: 2px solid #fff;
+  border-top: 0;
+  border-left: 0;
+  transform: rotate(40deg);
 }
 
 .hi-body {
@@ -1172,6 +1289,14 @@ button {
   border-color: var(--accent);
 }
 
+.markdown-body .ref-date {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  margin-left: 6px;
+  white-space: nowrap;
+}
+
 /* 流式追问回答：段落排版（LLM 自带 1./2. 编号，不再叠加列表序号） */
 .follow-stream-text {
   font-size: 13.5px;
@@ -1503,6 +1628,14 @@ button {
 
 .section-md {
   margin-top: 16px;
+}
+
+.section-md > .sec-head {
+  margin-bottom: 10px;
+}
+
+.section-md > .sec-head .sec-title {
+  font-family: 'Noto Serif SC', serif;
 }
 
 .insight-card {
@@ -2949,7 +3082,8 @@ button {
   transition: all 0.2s;
 }
 
-.research-card.reader-mode .back-btn {
+.research-card.reader-mode .back-btn,
+.research-card[data-report-page] .back-btn {
   display: inline-flex;
 }
 
@@ -3934,6 +4068,109 @@ button {
   min-width: 0;
   color: var(--ink);
   word-break: break-word;
+}
+
+/* 增量续研：记忆命中徽标与可展开明细 */
+.stage-memory-val {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.stage-memory-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.stage-memory-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(214, 122, 90, 0.12);
+  color: #b4532a;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.stage-memory-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stage-memory-topic {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.stage-memory-when {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+.stage-memory-stat {
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--bg-elev2);
+  border: 1px solid var(--card-line);
+  color: var(--ink-soft, #6b6b6b);
+}
+.stage-memory-note {
+  font-size: 11.5px;
+  color: var(--ink-faint);
+}
+/* 第一阶段：沿用的历史检索链接 */
+.stage-memory-links {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.stage-memory-link {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #2f6b4f;
+  text-decoration: none;
+  border-bottom: 1px dashed rgba(47, 107, 79, 0.35);
+  word-break: break-word;
+  align-self: flex-start;
+  max-width: 100%;
+}
+.stage-memory-link:hover {
+  color: #1f4c37;
+}
+/* 第三阶段：参考的历史章节名 */
+.stage-memory-secs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stage-memory-sec {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--bg-elev2);
+  border: 1px solid var(--card-line);
+  border-radius: 8px;
+  padding: 2px 10px 2px 6px;
+  word-break: break-word;
+}
+.stage-memory-sec-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(180, 83, 42, 0.12);
+  color: #b4532a;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 /* 短枚举胶囊（调研对象 / 调研维度） */
@@ -5039,6 +5276,12 @@ button {
 }
 
 /* ---------------- 独立报告页（路由 /report/:id） ---------------- */
+.research-card[data-report-page] {
+  width: 100%;
+  max-width: 880px;
+  margin: 0 auto;
+}
+
 .report-page-bar {
   display: flex;
   align-items: center;
@@ -5052,11 +5295,285 @@ button {
   backdrop-filter: blur(8px);
 }
 
+.report-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+/* 报告质量评价：好 / 一般 / 差（分段选择器，位于顶栏左上角） */
+.report-rate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.report-rate-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+.report-rate-label::before {
+  content: '★';
+  font-size: 11px;
+  color: var(--ink-faint);
+  opacity: 0.7;
+}
+/* 三档独立胶囊：差(红)→一般(琥珀)→好(绿)，白底+同色描边+深色文字，悬停/选中浅淡底 */
+.rate-group {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 0;
+}
+.rate-btn {
+  position: relative;
+  min-width: 78px;
+  padding: 6px 20px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+  color: var(--rate-text);
+  background: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--rate-color) 45%, transparent);
+  border-radius: 999px;
+  cursor: pointer;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background 0.26s ease,
+    border-color 0.26s ease,
+    box-shadow 0.26s ease,
+    color 0.26s ease,
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rate-btn .rate-emoji {
+  display: inline-block;
+  margin-right: 2px;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* 三档鲜明语义色（--rate-color 用于描边/填充，--rate-text 为对比更高的深色文字） */
+.rate-btn[data-rate='good'] {
+  --rate-color: #2e9e5b;
+  --rate-text: #1d6b3d;
+}
+.rate-btn[data-rate='normal'] {
+  --rate-color: #c9922a;
+  --rate-text: #7d5715;
+}
+.rate-btn[data-rate='bad'] {
+  --rate-color: #d9544a;
+  --rate-text: #963029;
+}
+.rate-btn:hover {
+  background: color-mix(in srgb, var(--rate-color) 10%, #ffffff);
+  border-color: color-mix(in srgb, var(--rate-color) 70%, transparent);
+  transform: translateY(-1px);
+}
+.rate-btn:hover .rate-emoji {
+  transform: scale(1.08);
+}
+.rate-btn:active {
+  background: color-mix(in srgb, var(--rate-color) 14%, #ffffff);
+  transform: translateY(0) scale(0.98);
+}
+.rate-btn.is-active {
+  background: color-mix(in srgb, var(--rate-color) 18%, #ffffff);
+  border-color: var(--rate-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--rate-color) 14%, transparent);
+}
+.rate-btn.is-active:hover {
+  background: color-mix(in srgb, var(--rate-color) 22%, #ffffff);
+}
+.rate-group.is-submitting .rate-btn {
+  opacity: 0.75;
+}
+
+/* ---------- 评价提交后的全屏巨型 emoji 动画 ---------- */
+.rate-burst {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  overflow: hidden;
+}
+.rate-burst-emoji {
+  font-size: clamp(140px, 32vw, 420px);
+  line-height: 1;
+  will-change: transform, opacity;
+  animation: rateBurstIn 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.rate-burst-particle {
+  position: absolute;
+  font-size: clamp(28px, 5vw, 64px);
+  line-height: 1;
+  will-change: transform, opacity;
+  animation: rateBurstParticle 1.1s ease-out forwards;
+}
+@keyframes rateBurstIn {
+  0% {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  35% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  55% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.04);
+    opacity: 0;
+  }
+}
+@keyframes rateBurstParticle {
+  0% {
+    transform: translate(-50%, -50%) scale(0.4);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1);
+    opacity: 0;
+  }
+}
+
 .report-page-title {
+  flex: 1;
+  min-width: 0;
   font-size: 14px;
   font-weight: 600;
   color: var(--ink-dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(8, 6, 4, 0.6);
+  backdrop-filter: blur(6px);
+  animation: confirm-fade 0.24s ease;
+}
+
+.confirm-dialog {
+  width: min(360px, 100%);
+  padding: 22px 24px 18px;
+  border-radius: 14px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.36);
+  animation: confirm-rise 0.24s ease;
+}
+
+.confirm-title {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+
+.confirm-message {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--ink-dim);
+  letter-spacing: 0.01em;
+}
+
+.confirm-detail {
+  margin-top: 14px;
+  padding-left: 11px;
+  border-left: 2px solid color-mix(in srgb, var(--danger) 55%, transparent);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+  word-break: break-all;
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.confirm-btn {
+  flex: 1;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.confirm-cancel {
+  border: 1px solid var(--line-strong);
+  color: var(--ink-dim);
+  background: transparent;
+}
+
+.confirm-cancel:hover {
+  background: var(--bg-elev2);
+  color: var(--ink);
+}
+
+.confirm-ok {
+  background: var(--danger);
+  color: #fff;
+}
+
+.confirm-ok:hover {
+  opacity: 0.88;
+}
+
+@keyframes confirm-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes confirm-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 840px) {
+  .confirm-dialog {
+    padding: 20px 18px 16px;
+  }
+  .confirm-actions {
+    gap: 8px;
+  }
 }

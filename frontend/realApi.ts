@@ -108,6 +108,30 @@ export interface StageData {
   coverage?: number;
   /** 内容类型：plan（调研规划，渲染到阶段一）/ outline（报告大纲，渲染到阶段三） */
   kind?: string;
+  /** 跨会话调研记忆命中摘要（仅 plan 阶段、命中历史时下发） */
+  memory?: MemorySummary | null;
+}
+
+/** 跨会话调研记忆命中摘要：同主题此前已验收运行被召回时的复用情况。 */
+export interface MemorySummary {
+  /** 命中的历史主题（便于用户确认「是哪一次调研」） */
+  topic?: string;
+  /** 该记忆最近一次验收通过的时间 */
+  updated_at?: string;
+  /** 时效内可直接沿用的来源数 */
+  reuse?: number;
+  /** 陈旧/无发布时间、需复核的来源数 */
+  stale?: number;
+  /** 已定稿章节数（结构可沿用，不必从零重研） */
+  sections?: number;
+  /** 已验证主张数（跳过重复验证） */
+  claims?: number;
+  /** 可沿用结构的章节标题明细 */
+  section_titles?: string[];
+  /** 可沿用的来源明细（标题 + 链接 + 等级 + 发布时间） */
+  reuse_sources?: { title?: string; url?: string; grade?: string; published_at?: string }[];
+  /** 需复核的来源明细（标题 + 链接 + 等级 + 发布时间） */
+  stale_sources?: { title?: string; url?: string; grade?: string; published_at?: string }[];
 }
 
 /** 检索中实时里程碑（阶段二子任务开始/完成），前端据此实时更新任务清单。 */
@@ -316,9 +340,16 @@ export interface RealRunDetail {
   outline_feedback?: string | null;
   /** HITL 审批事件流（阶段 / 动作 / 输入内容） */
   hitl_events?: HitlEvent[];
+  /** 跨会话调研记忆命中摘要（命中历史时存在，供恢复展示） */
+  memory?: MemorySummary | null;
   /** 追问对话历史（问题 / 回答 / 时间 / 模型） */
   followups?: RealFollowup[];
+  /** 用户对报告质量的评价：good（好）/ normal（一般）/ bad（差） */
+  rating?: string | null;
 }
+
+/** 报告质量评价档位。 */
+export type ReportRating = 'good' | 'normal' | 'bad';
 
 /** 后端落库的追问记录。 */
 export interface RealFollowup {
@@ -415,6 +446,36 @@ export async function deleteRealRun(runId: string): Promise<boolean> {
   }
 }
 
+export interface RealBatchDeleteResult {
+  /** 实际删除成功的 run_id */
+  deleted: string[];
+  count: number;
+  /** 后端不存在 / 已被删除的 run_id */
+  missing: string[];
+}
+
+/** 批量删除历史任务记录（单事务，幂等）。 */
+export async function deleteRealRuns(runIds: string[]): Promise<RealBatchDeleteResult> {
+  const empty: RealBatchDeleteResult = { deleted: [], count: 0, missing: [...runIds] };
+  if (!runIds.length) return empty;
+  try {
+    const resp = await fetch(`${API_BASE}/research/batch-delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ run_ids: runIds }),
+    });
+    if (!resp.ok) return empty;
+    const data = (await resp.json()) as Partial<RealBatchDeleteResult>;
+    return {
+      deleted: Array.isArray(data.deleted) ? data.deleted : [],
+      count: Number(data.count) || 0,
+      missing: Array.isArray(data.missing) ? data.missing : [],
+    };
+  } catch {
+    return empty;
+  }
+}
+
 /**
  * HITL 审批动作：confirm / retry（retry 可带 feedback）。
  *
@@ -435,6 +496,25 @@ export async function realAction(
     if (!resp.ok) return null;
     const data = (await resp.json()) as { next_action?: string };
     return { ok: true, next_action: data.next_action ?? '' };
+  } catch {
+    return null;
+  }
+}
+
+/** 评价报告质量（好 / 一般 / 差）：写库覆盖，重复评价以最后一次为准。 */
+export async function rateRealRun(
+  runId: string,
+  rating: ReportRating,
+): Promise<{ ok: boolean; rating: string } | null> {
+  try {
+    const resp = await fetch(`${API_BASE}/research/${runId}/rating`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating }),
+    });
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as { rating?: string };
+    return { ok: true, rating: data.rating ?? rating };
   } catch {
     return null;
   }

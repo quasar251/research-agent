@@ -35,7 +35,8 @@ def _conductor(retriever_classes):
         info=lambda *a, **k: None, warning=lambda *a, **k: None, error=lambda *a, **k: None
     )
     # _get_new_urls dedupes against researcher state; identity keeps tests focused.
-    c._get_new_urls = lambda urls: asyncio.sleep(0, result=urls)
+    # It returns (urls_to_fetch, pages_reused_from_cache).
+    c._get_new_urls = lambda urls: asyncio.sleep(0, result=(list(urls), []))
     return c
 
 

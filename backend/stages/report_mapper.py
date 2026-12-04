@@ -12,6 +12,10 @@ swot/risks/bars/series 等结构化组件降级为 prose（前端自动回退到
 
 参考资料：正文里的「参考资料」章节与解析出的 refs 合并成一份清单，
 放在报告末尾（section heading = 「参考资料」），正文角标 [n] 仍可跳转到对应条目。
+
+对应 skills/ 下两个报告 skill 的运行时实现：
+- 解析与规范化（markdown→RealReport）：skills/report-markdown-normalizer
+- 章节骨架合规校验：skills/report-structure-schema-check（骨架定义在 backend/report_spec.py）
 """
 import json
 import re
@@ -33,6 +37,12 @@ def markdown_to_real_report(
     depth 决定结构校验用哪套骨架（见 backend/report_spec.py）。
     """
     import markdown as md
+
+    # 标题去序号：模型常把 prompt 里的编号抄进标题（## 3. 市场规模与增长）。
+    # 摘要/核心结论被剥离后正文首章序号就从「3.」开始，这里统一剥掉，
+    # 序号交给排版层（前端 sec-index / 目录）生成。
+    # 必须在抽取 takeaways / 参考文献之前处理，保证章节匹配不受序号影响。
+    markdown_text = _strip_heading_numbers(markdown_text)
 
     takeaways = _extract_takeaways(markdown_text)
 
@@ -56,13 +66,22 @@ def markdown_to_real_report(
     if not refs and sources:
         refs = _refs_from_sources(sources)
 
+    # 统一补全发布时间：用来源 URL 回查 sources 里的 published_at
+    date_map = _build_date_map(sources)
+    refs = _attach_ref_dates(refs, date_map)
+
     sections = [{"heading": "", "kind": "markdown", "paragraphs": [html]}]
     ref_html = _build_reference_section(refs, ref_items)
     if ref_html:
         sections.append({"heading": "参考资料", "kind": "markdown", "paragraphs": [ref_html]})
     citations = (
         [
-            {"title": r["label"], "source": r["url"], "date": "", "strength": "inferred"}
+            {
+                "title": r["label"],
+                "source": r["url"],
+                "date": r.get("date", ""),
+                "strength": "inferred",
+            }
             for r in refs
         ]
         if refs
@@ -512,6 +531,39 @@ def _check_structure(
     return result
 
 
+def _build_date_map(sources: Optional[list[dict[str, Any]]]) -> dict[str, str]:
+    """建立「URL → 发布时间」映射，用于回查引用条目的日期。
+
+    sources 里的 published_at 由检索器（Tavily published_date）或抓取页
+    解析（JSON-LD / meta / <time>）得到，统一规整为 YYYY-MM-DD。
+    """
+    date_map: dict[str, str] = {}
+    for s in sources or []:
+        if not isinstance(s, dict):
+            continue
+        date = (s.get("published_at") or "").strip()
+        if not date:
+            continue
+        for key in ("url", "raw_url"):
+            url = (s.get(key) or "").strip()
+            if url:
+                date_map.setdefault(url, date)
+    return date_map
+
+
+def _attach_ref_dates(
+    refs: list[dict[str, str]], date_map: dict[str, str]
+) -> list[dict[str, str]]:
+    """给每条引用按 URL 回查补上 date 字段（查不到就留空，不编造）。"""
+    out: list[dict[str, str]] = []
+    for r in refs:
+        url = (r.get("url") or "").strip()
+        r = dict(r)
+        r["date"] = date_map.get(url, "") if url else ""
+        out.append(r)
+    return out
+
+
 def _build_reference_section(
     refs: list[dict[str, str]], extra_items: Optional[list[dict[str, Any]]] = None
 ) -> str:
@@ -526,7 +578,12 @@ def _build_reference_section(
     items = []
     for e in entries:
         attr = f' id="{e["id"]}"' if e.get("id") else ""
-        items.append(f"<li{attr}>{e['html']}</li>")
+        date_html = (
+            f' <span class="ref-date">{html_escape(e["date"])}</span>'
+            if e.get("date")
+            else ""
+        )
+        items.append(f"<li{attr}>{e['html']}{date_html}</li>")
     return (
         '<div class="ref-list"><div class="ref-title">参考资料 SOURCES</div>'
         f"<ol>{''.join(items)}</ol></div>"
@@ -590,7 +647,7 @@ def _merge_reference_items(
             html = _render_ref_item(item["text"]) + ("" if item["urls"] else _ref_link_html(url))
         else:
             html = html_escape(ref.get("label") or "") + _ref_link_html(url)
-        entries.append({"id": f"ref-{i + 1}", "html": html})
+        entries.append({"id": f"ref-{i + 1}", "html": html, "date": ref.get("date", "")})
 
     # 正文里未被后端 refs 覆盖的条目：追加在末尾
     for j, item in enumerate(items):
@@ -676,7 +733,28 @@ def html_escape(text: str) -> str:
 
 # 章节标题匹配（用于剥离与前端独立展示区重复的章节）
 _SUMMARY_HEADS = (r"摘要", r"内容摘要", r"abstract", r"executive summary")
-_CONCLUSION_HEADS = (r"结论", r"总结", r"结语", r"展望", r"研判")
+# 只剥「核心结论」类章节（前端 KEY TAKEAWAYS 独立展示）。
+# 不要用单字「结论」做匹配：「结论与建议」会被整章误删，最终报告比审核大纲少一章。
+_CONCLUSION_HEADS = (
+    r"核心结论",
+    r"关键结论",
+    r"核心要点",
+    r"主要结论",
+    r"核心判断",
+    r"key\s*takeaways?",
+)
+
+# markdown 标题行自带的序号：「## 3. xxx」「## 一、xxx」。
+# 3.1 这类小数编号不算（\.(?!\d) 防止把「3.1」剥成「1」）。
+_HEADING_NUM_RE = re.compile(
+    r"^(#{1,6})[ \t]*(?:\d{1,2}(?:\.(?!\d)|[、)．])|[一二三四五六七八九十]{1,3}[、.])[ \t]*",
+    re.M,
+)
+
+
+def _strip_heading_numbers(markdown_text: str) -> str:
+    """剥掉 markdown 标题自带的中英文序号（编号由排版层统一生成）。"""
+    return _HEADING_NUM_RE.sub(r"\1 ", markdown_text)
 _REFERENCE_HEADS = (
     r"参考文献",
     r"參考文獻",
@@ -814,7 +892,7 @@ def _build_citations(sources: Optional[list[dict[str, Any]]]) -> list[dict[str, 
             {
                 "title": s.get("title", s.get("raw_url", "")),
                 "source": s.get("url", s.get("raw_url", "")),
-                "date": "",
+                "date": s.get("published_at", "") or "",
                 "strength": "inferred",
             }
         )
@@ -832,6 +910,10 @@ def _extract_takeaways(markdown: str) -> list[dict[str, Any]]:
             in_section = bool(
                 re.search(r"要点|结论|核心判断|总结|takeaway|key\s", stripped, re.IGNORECASE)
             )
+            # 「结论与建议」「总结与展望」是正文论证章，不是要点摘要章，
+            # 否则建议条目会被当成核心结论，与正文章节内容重复。
+            if re.search(r"建议|展望|风险", stripped):
+                in_section = False
             continue
         if not in_section:
             continue

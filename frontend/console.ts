@@ -1,6 +1,7 @@
 import { esc } from './common';
 import { realHistory, loadRealHistory } from './history';
-import { isResearchRunning, restoreFollowDock } from './dialog';
+import { isResearchRunning, restoreFollowDock, dockComposer } from './dialog';
+import { push, back } from './router';
 
 /* ================================================================
  * 用户控制台 · 调研台账（独立页面视图，复用 .main 布局与顶栏）
@@ -11,13 +12,20 @@ import { isResearchRunning, restoreFollowDock } from './dialog';
  * 不再用 demo 本地会话做估算。
  * ================================================================ */
 
-let consoleOpen = false;
+/** 控制台是否正在显示（由路由 /console 驱动，不再是 overlay 状态） */
+let consoleActive = false;
+/** Esc 返回首页的监听器（进出页面时挂载 / 解绑） */
+let escHandler: ((e: KeyboardEvent) => void) | null = null;
+/** 进入控制台前的 document.title，离开时还原 */
+let prevTitle = '';
 
 export function isConsoleOpen(): boolean {
-  return consoleOpen;
+  return consoleActive;
 }
 
 interface RunStat {
+  /** 后端 run_id：台账行点击可跳转对应调研过程页 */
+  runId: string;
   topic: string;
   depth: 'deep' | 'simple';
   model: string;
@@ -87,6 +95,7 @@ function collectStats(): RunStat[] {
     const tokenIn = r.input_tokens ?? 0;
     const tokenOut = r.output_tokens ?? 0;
     return {
+      runId: r.run_id,
       topic: r.intent || '(未命名)',
       depth: r.depth === 'simple' ? 'simple' : 'deep',
       model: r.model ?? 'flash',
@@ -121,7 +130,7 @@ function activityRow(s: RunStat, i: number): string {
   const cls = s.status === 'completed' ? 'done' : s.status === 'failed' ? 'failed' : 'running';
   const stage = s.status === 'completed' ? '' : ` · ${STAGE_LABEL[s.stage] ?? s.stage}`;
   return `
-    <div class="ca-row">
+    <div class="ca-row" data-run="${esc(s.runId)}" role="link" tabindex="0" title="查看这次调研的过程与报告">
       <span class="ca-idx">${String(i + 1).padStart(2, '0')}</span>
       <div class="ca-main">
         <div class="ca-topic">${esc(s.topic)}</div>
@@ -232,68 +241,111 @@ function consoleHtml(stats: RunStat[]): string {
     </div>`;
 }
 
-export function openConsole(): void {
-  if (consoleOpen) return;
-  const main = document.querySelector<HTMLElement>('.main');
+/* ---------------- 路由页面 ---------------- */
+
+function bindEsc(): void {
+  unbindEsc();
+  escHandler = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') goBackFromConsole();
+  };
+  document.addEventListener('keydown', escHandler);
+}
+
+function unbindEsc(): void {
+  if (!escHandler) return;
+  document.removeEventListener('keydown', escHandler);
+  escHandler = null;
+}
+
+/** 离开控制台：有来路就按浏览器历史回退，直接打开 /console 时回首页 */
+function goBackFromConsole(): void {
+  const from = (window.history.state as { from?: string } | null)?.from;
+  if (from) back();
+  else push({ name: 'home' });
+}
+
+/** 把台账渲染进主区（#chat），并绑定页内交互 */
+function paint(): void {
+  const chat = document.getElementById('chat');
+  if (!chat) return;
+  chat.classList.remove('welcome-mode');
+  chat.innerHTML = `<section class="console-view" id="consoleView">${consoleHtml(collectStats())}</section>`;
+
+  chat.querySelector<HTMLElement>('#consoleBack')?.addEventListener('click', goBackFromConsole);
+
+  // 台账行走路由：/research/:id，支持浏览器前进后退与刷新直达
+  const list = chat.querySelector<HTMLElement>('.ca-list');
+  const runOf = (target: EventTarget | null): string | undefined =>
+    (target as HTMLElement | null)?.closest<HTMLElement>('.ca-row')?.dataset.run;
+  list?.addEventListener('click', (e) => {
+    const id = runOf(e.target);
+    if (id) push({ name: 'research', id });
+  });
+  list?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const id = runOf(e.target);
+    if (!id) return;
+    e.preventDefault();
+    push({ name: 'research', id });
+  });
+}
+
+/**
+ * 渲染控制台页（路由 /console 的视图入口）。
+ * 控制台是全页视图：隐藏输入区与追问栏，把台账放进 #chat，进出由路由统一驱动。
+ */
+export async function renderConsolePage(): Promise<void> {
   const chat = document.getElementById('chat');
   const composer = document.getElementById('composer');
-  if (!main || !chat || !composer) return;
+  const main = document.querySelector<HTMLElement>('.main');
+  if (!chat) return;
 
-  chat.style.display = 'none';
-  composer.style.display = 'none';
+  consoleActive = true;
+  // 首页态下 #composer 是 #chat 的子节点，而下面会用 innerHTML 整块替换 #chat，
+  // 先把它归位到 .main，否则输入框会被销毁、返回首页时整页渲染中断。
+  if (composer && chat.contains(composer)) dockComposer();
+  else if (composer) composer.style.display = 'none';
   document.getElementById('followDock')?.classList.add('hidden');
-  main.classList.remove('scroll-locked');
+  main?.classList.remove('scroll-locked');
 
-  const crumb = main.querySelector<HTMLElement>('.crumb');
+  document.getElementById('consoleBtn')?.classList.add('active');
+  const crumb = main?.querySelector<HTMLElement>('.crumb');
   if (crumb) {
     crumb.dataset.prev = crumb.textContent ?? '';
     crumb.textContent = '调研台 / 用户控制台';
   }
+  prevTitle = document.title;
+  document.title = '用户控制台 · 研小报';
 
-  const view = document.createElement('section');
-  view.className = 'console-view';
-  view.id = 'consoleView';
-  view.innerHTML = consoleHtml(collectStats());
-  main.appendChild(view);
-  consoleOpen = true;
+  bindEsc();
+  paint();
+  if (main) main.scrollTop = 0;
 
-  view.querySelector('#consoleBack')!.addEventListener('click', closeConsole);
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      closeConsole();
-      main.removeEventListener('keydown', onKey);
-    }
-  };
-  main.addEventListener('keydown', onKey);
-  main.scrollTop = 0;
-
-  // 打开时刷新一次后端历史（成本/耗时等以最新落盘数据为准）
-  void loadRealHistory().then(() => {
-    if (!consoleOpen) return;
-    const v = document.getElementById('consoleView');
-    if (v) v.innerHTML = consoleHtml(collectStats());
-  });
+  // 台账以最新落盘数据为准（成本 / 耗时 / 状态）；重绘时保留用户当前滚动位置
+  await loadRealHistory();
+  if (!consoleActive) return;
+  paint();
 }
 
-export function closeConsole(): void {
-  if (!consoleOpen) return;
-  document.getElementById('consoleView')?.remove();
-  const chat = document.getElementById('chat');
-  const composer = document.getElementById('composer');
-  chat?.style.removeProperty('display');
-  composer?.style.removeProperty('display');
+/** 离开控制台页（路由切换到其它视图前调用）：恢复对话页被改动的状态 */
+export function leaveConsole(): void {
+  if (!consoleActive) return;
+  consoleActive = false;
+  unbindEsc();
 
-  const crumb = document.querySelector<HTMLElement>('.crumb');
+  const composer = document.getElementById('composer');
+  composer?.style.removeProperty('display');
+  document.getElementById('consoleBtn')?.classList.remove('active');
+
+  const main = document.querySelector<HTMLElement>('.main');
+  const crumb = main?.querySelector<HTMLElement>('.crumb');
   if (crumb && crumb.dataset.prev !== undefined) {
     crumb.textContent = crumb.dataset.prev;
     delete crumb.dataset.prev;
   }
+  document.title = prevTitle || '研小报 · deep research';
 
-  /* 恢复对话页状态：调研进行中则继续锁定滚动，已完成则恢复追问栏 */
-  if (isResearchRunning()) {
-    document.querySelector<HTMLElement>('.main')?.classList.add('scroll-locked');
-  } else {
-    restoreFollowDock();
-  }
-  consoleOpen = false;
+  // 调研进行中保持滚动锁，否则恢复追问栏
+  if (isResearchRunning()) main?.classList.add('scroll-locked');
+  else restoreFollowDock();
 }

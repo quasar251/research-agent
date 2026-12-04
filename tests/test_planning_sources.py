@@ -33,11 +33,12 @@ class PlanningSourcesTests(unittest.IsolatedAsyncioTestCase):
 
         researcher = SimpleNamespace(
             retrievers=[Retriever], cfg=SimpleNamespace(max_search_results_per_query=5),
-            verbose=False, websocket=None, visited_urls=set(), role="Researcher",
+            verbose=False, websocket=None, visited_urls=set(), scraped_cache={}, role="Researcher",
             parent_query="", report_type=report_type, kwargs={}, add_costs=lambda *a: None,
             add_research_sources=lambda *a: None, vector_store=None,
             scraper_manager=SimpleNamespace(browse_urls=AsyncMock(side_effect=browse)),
             context_manager=SimpleNamespace(get_similar_content_by_query=AsyncMock(side_effect=compress)),
+            _log_event=AsyncMock(),
         )
         return ResearchConductor(researcher), calls
 

@@ -143,7 +143,7 @@ def _pick_model(cfg: Any) -> tuple[str, str]:
 async def _semantic_review(report: dict[str, Any], sources: list[dict[str, Any]], context: str, cfg: Any) -> dict[str, Any]:
     """语义层：独立 LLM pass。任何异常降级为 ran=False，不抛错。"""
     result: dict[str, Any] = {"ran": False, "model": "", "findings": [], "fatal": [], "fixable": []}
-    body = _strip_html(_body_html(report))[:8000]
+    body = _strip_html(_body_html(report))[:5000]
     claims = "\n".join(f"- {c}" for c in _load_bearing_claims(report)) or "（无）"
     src_lines = []
     for i, s in enumerate(sources or [], start=1):
@@ -153,8 +153,8 @@ async def _semantic_review(report: dict[str, Any], sources: list[dict[str, Any]]
         url = str(s.get("url") or "")
         grade = str(s.get("grade") or "")
         src_lines.append(f"[{i}] {title} {url} {grade}".strip())
-    src_block = "\n".join(src_lines[:30]) or "（无来源）"
-    ctx_block = (context or "")[:12000] or "（无原始素材）"
+    src_block = "\n".join(src_lines[:15]) or "（无来源）"
+    ctx_block = (context or "")[:6000] or "（无原始素材）"
 
     prompt = REVIEW_PROMPT.format(claims=claims, body=body or "（无正文）", sources=src_block, context=ctx_block)
     model, provider = _pick_model(cfg)
@@ -197,7 +197,9 @@ async def _semantic_review(report: dict[str, Any], sources: list[dict[str, Any]]
         verdict = str(f.get("verdict") or "").strip().lower()
         load_bearing = bool(f.get("load_bearing"))
         item = {
+            # claim 截断只用于 prompt / 摘要展示，缺口命中改用下方完整原文
             "claim": str(f.get("claim") or "")[:120],
+            "claim_full": str(f.get("claim") or ""),
             "verdict": verdict,
             "load_bearing": load_bearing,
             "confidence": str(f.get("confidence") or ""),
@@ -272,8 +274,10 @@ def _classify(mechanical: dict[str, Any], semantic: dict[str, Any]) -> tuple[lis
     # semantic
     for f in semantic.get("fatal") or []:
         is_refute = f.get("verdict") == "refute"
+        # code 区分两种致命：refute（被证伪，只能改写）vs evidence_gap（缺证据，可补检索）
+        code = f"semantic_{f.get('verdict') or 'fatal'}"
         fatal.append(_finding(
-            "semantic", f"semantic_{f.get('verdict') or 'fatal'}",
+            "semantic", code,
             f"语义核验：主张「{f.get('claim') or ''}」" + ("被证据证伪" if is_refute else "无证据支撑（承重主张）"),
             detail=f.get("note") or "",
             suggestion="返工：删除或改写该主张，并用证据池真实来源重新支撑",
@@ -375,6 +379,9 @@ async def review_report(run: dict[str, Any], *, cfg: Any = None, max_rounds: int
         sources = []
     round_num = int(run.get("review_rounds") or 0) + 1
     base = _base_result(round_num)
+    # 简报（simple）只跑机械层（引用/数值/结构），跳过语义 LLM pass：
+    # 简版本就轻量，全量语义审查会显著拖长总时长且收益有限。
+    is_simple = (str(run.get("depth") or "simple").lower() != "deep")
 
     try:
         if cfg is None:
@@ -382,7 +389,10 @@ async def review_report(run: dict[str, Any], *, cfg: Any = None, max_rounds: int
         context = load_context(run_id)
         mechanical = _mechanical_review(report, sources, context)
         base["mechanical"] = mechanical
-        semantic = await _semantic_review(report, sources, context, cfg)
+        if is_simple:
+            semantic = {"ran": False, "model": "", "findings": [], "fatal": [], "fixable": [], "skipped": "simple"}
+        else:
+            semantic = await _semantic_review(report, sources, context, cfg)
         base["semantic"] = semantic
         fatal, fixable = _classify(mechanical, semantic)
     except Exception as exc:  # 审查本身异常：不阻断交付，标记 error
@@ -407,3 +417,80 @@ async def review_report(run: dict[str, Any], *, cfg: Any = None, max_rounds: int
         base["status"] = "rework"
         base["feedback"] = _build_feedback(fatal, fixable)
     return base
+
+
+# 缺口提取：只认语义层「无证据支撑」的承重主张（refute 是证伪，补检索无效，必须改写）
+_GAP_VERDICT = "insufficient"
+
+
+def _context_subtask_map(context: str) -> list[tuple[int, str]]:
+    """解析证据池的「## 子任务 N：<任务>」分段，返回 [(N, 任务文本)]（N 从 1 起）。"""
+    import re
+
+    out: list[tuple[int, str]] = []
+    for line in (context or "").splitlines():
+        m = re.match(r"^## 子任务\s*(\d+)\s*：\s*(.+?)\s*$", line.strip())
+        if m:
+            out.append((int(m.group(1)), m.group(2).strip()))
+    return out
+
+
+def extract_evidence_gaps(review: dict[str, Any], context: str) -> list[dict[str, Any]]:
+    """从审查结果中提取「证据缺口」子任务清单（回流式重检索的定向目标）。
+
+    缺口来源：semantic.findings 中 verdict=insufficient 且 load_bearing 的主张。
+    归属子任务：用主张文本在「## 子任务 N：…」分段内做命中，命中不到则归到全部子任务。
+
+    Args:
+        review: review_report 的返回 dict（需含 semantic.findings）。
+        context: 证据池原文（load_context 读出的分段素材）。
+    Returns:
+        [{"subtask": int, "task": str, "claims": [str, ...], "queries": [str, ...]}]
+        仅包含有缺口的子任务；按子任务序号升序。
+    """
+    semantic = review.get("semantic") or {}
+    findings = semantic.get("findings") or []
+    gaps = [
+        f for f in findings
+        if isinstance(f, dict)
+        and str(f.get("verdict") or "").lower() == _GAP_VERDICT
+        and bool(f.get("load_bearing"))
+    ]
+    if not gaps:
+        return []
+
+    segments = _context_subtask_map(context)
+    if not segments:
+        # 无分段（单 Agent 兜底路径）：所有缺口归入一个虚拟子任务
+        return [{
+            "subtask": 0,
+            "task": "",
+            "claims": [str(g.get("claim_full") or g.get("claim") or "") for g in gaps],
+            "queries": [str(g.get("claim_full") or g.get("claim") or "") for g in gaps],
+        }]
+
+    grouped: dict[int, dict[str, Any]] = {}
+    for seg_idx, (num, task) in enumerate(segments):
+        start = (context or "").find(f"## 子任务 {num}")
+        end = (context or "").find(f"## 子任务 {segments[seg_idx + 1][0]}") if seg_idx + 1 < len(segments) else len(context or "")
+        body = (context or "")[start:end] if start >= 0 else ""
+        for g in gaps:
+            claim = str(g.get("claim_full") or g.get("claim") or "")
+            if claim and claim in body:
+                slot = grouped.setdefault(num, {"subtask": num, "task": task, "claims": [], "queries": []})
+                slot["claims"].append(claim)
+                slot["queries"].append(claim)
+
+    # 命中不到任何分段的缺口：全部落到首个子任务，避免被丢弃
+    orphan = []
+    for g in gaps:
+        claim = str(g.get("claim_full") or g.get("claim") or "")
+        if not any(claim in (slot.get("claims") or []) for slot in grouped.values()):
+            orphan.append(claim)
+    if orphan and segments:
+        num, task = segments[0]
+        slot = grouped.setdefault(num, {"subtask": num, "task": task, "claims": [], "queries": []})
+        slot["claims"].extend(orphan)
+        slot["queries"].extend(orphan)
+
+    return [grouped[k] for k in sorted(grouped)]

@@ -5,6 +5,10 @@ description: 以独立立场对报告主张做对抗性核验，输出支持/存
 
 # 主张核验（Claim Verification）
 
+> **实现归属**：本 skill 是核验**判定规范**（四态裁决 + 独立立场原则）。其**语义层**实现位于
+> `report-review` 的独立 LLM pass（`backend/stages/reviewer.py`）；**机械层**实现位于
+> `quality_guards.verify_numeric_claims`。本 skill 负责定义"怎么判"，不重复实现两层的代码。
+
 整条链上最需要独立立场的环节：生成环节天然倾向维护自己的结论，
 核验必须是一个"唱反调"的独立节点——与写作分离，独立执行。
 

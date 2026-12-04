@@ -190,17 +190,24 @@ _SIMPLE_FALLBACK_SUBTASKS = _FALLBACK_SUBTASKS[:3]
 
 
 async def run_stage_plan(
-    query: str, model: str = "", feedback: str = "", depth: str = "deep"
+    query: str,
+    model: str = "",
+    feedback: str = "",
+    depth: str = "deep",
+    memory_block: str = "",
 ) -> dict[str, Any]:
     """阶段 1：LLM 生成调研规划（供用户审核）。
 
     feedback 为用户打回时填写的修改意见，重试时据此重新生成。
     depth=simple（简版）固定 3 个子任务；depth=deep（深度）固定 6 个。
+    memory_block 为历史调研记忆摘要（增量续研时注入，提示跳过已完结维度）。
     Returns:
         {"dims": [...], "subtasks": [...], "deliverables": [...]}
     """
     try:
-        plan = await generate_plan(query, get_cfg(), feedback=feedback, depth=depth)
+        plan = await generate_plan(
+            query, get_cfg(), feedback=feedback, depth=depth, memory_block=memory_block
+        )
     except Exception:
         plan = {}
 
@@ -244,18 +251,33 @@ async def _run_task_agents(
     query: str,
     subtasks: list[str],
     handler: "ResearchProgressHandler",
+    *,
+    queries: Optional[list[list[str]]] = None,
+    shared_urls: Optional[set[str]] = None,
+    shared_cache: Optional[dict[str, dict]] = None,
+    label_offset: int = 0,
 ) -> tuple[str, list[dict[str, Any]], float]:
     """主路径：每个子任务派一个 Agent 并行检索，最后汇总素材与来源。
 
     - 每个 Agent 是独立的 researcher 实例，只负责一个子任务（独立上下文 / 独立抓取）；
     - Agent 之间共享 visited_urls 集合，避免同一页面被重复抓取；
     - 汇总时按子任务分段拼接 context，来源去重合并，成本累加。
+
+    定向补检索扩展（回流式重检索用）：
+    - queries：按子任务给出“缺口主张”清单；非空时每个 Agent 改为围绕这些缺口
+      检索（subtopics=该子任务的缺口主张集合），而不是重复整条子任务；
+    - shared_urls / shared_cache：外部传入已有缓存集合，补检索阶段与历史检索共享，
+      已抓过的页面直接复用、不重复抓取；
+    - label_offset：分段序号偏移，补检索汇总的分段从 N+1 起编号，追加时不与原分段冲突。
     """
     from backend import Researcher
 
-    shared_urls: set[str] = set()  # 跨 Agent 共享：同一 URL 只抓一次
+    shared_urls = shared_urls if shared_urls is not None else set()
+    shared_cache = shared_cache if shared_cache is not None else {}
 
-    def _make_agent(task: str) -> Any:
+    def _make_agent(task: str, gap_queries: Optional[list[str]]) -> Any:
+        # 定向补检索：subtopics 用缺口主张，让 Agent 只找能支撑该主张的证据
+        focus = [q for q in (gap_queries or []) if str(q).strip()]
         return Researcher(
             query=task,
             # 子任务研究：只产出素材，不单独写报告
@@ -263,13 +285,17 @@ async def _run_task_agents(
             # 让 Agent 知道上位主题（用于角色选择与检索措辞）
             parent_query=query,
             visited_urls=shared_urls,
+            scraped_cache=shared_cache,
             verbose=False,
             log_handler=handler,
             # 直接按该任务检索（跳过自动规划），一次任务 = 一次检索
-            subtopics=[task],
+            subtopics=focus or [task],
         )
 
-    agents = [_make_agent(task) for task in subtasks]
+    agents = [
+        _make_agent(task, (queries[idx] if queries and idx < len(queries) else None))
+        for idx, task in enumerate(subtasks)
+    ]
     # return_exceptions：单个 Agent 失败不影响其它 Agent
     await asyncio.gather(
         *[agent.conduct_research() for agent in agents], return_exceptions=True
@@ -284,7 +310,7 @@ async def _run_task_agents(
         if isinstance(ctx, list):
             ctx = "\n".join(str(c) for c in ctx)
         if ctx.strip():
-            chunks.append(f"## 子任务 {idx}：{task}\n\n{ctx.strip()}")
+            chunks.append(f"## 子任务 {label_offset + idx}：{task}\n\n{ctx.strip()}")
         for src in agent.get_research_sources() or []:
             if not isinstance(src, dict):
                 continue
@@ -297,6 +323,7 @@ async def _run_task_agents(
                     "url": url,
                     "title": str(src.get("title") or url),
                     "raw_url": url,
+                    "published_at": str(src.get("published_at") or ""),
                 }
             )
         costs += float(agent.get_costs() or 0.0)
@@ -377,6 +404,119 @@ async def run_stage_research(
     }
 
 
+async def run_stage_gap_refetch(
+    query: str,
+    subtasks: list[str],
+    gap_queries: list[list[str]],
+    model: str = "",
+    depth: str = "simple",
+    on_progress: Optional[ProgressCallback] = None,
+    run_id: str = "",
+    emit_progress: Optional[ProgressDetailCallback] = None,
+    shared_urls: Optional[set[str]] = None,
+    shared_cache: Optional[dict[str, dict]] = None,
+    label_offset: int = 0,
+) -> dict[str, Any]:
+    """定向补检索：针对已有素材的缺口主张，逐子任务派 Agent 补充证据。
+
+    与 run_stage_research 的主检索路径完全独立，不改动正常流程：
+    - 检索围绕缺口主张（gap_queries）而非重复整条子任务；
+    - 复用历史检索的 visited_urls / scraped_cache，已抓过的页面不重复抓取；
+    - 汇总分段从 label_offset+1 起编号，追加到既有素材时不与原分段冲突。
+
+    Returns:
+        {"context": str, "sources": list, "costs": float, "stage_seconds": dict}
+    """
+    timer = StageTimer()
+
+    async def emit(stage: Optional[str]) -> None:
+        await timer.emit(stage)
+        if on_progress and stage:
+            await on_progress(stage)
+
+    emitted_stages: set[str] = set()
+
+    async def emit_once(stage: Optional[str]) -> None:
+        if not stage or stage in emitted_stages:
+            return
+        emitted_stages.add(stage)
+        await emit(stage)
+
+    handler = ResearchProgressHandler(emit_once, emit_progress)
+
+    task_list = [t for t in (subtasks or []) if str(t).strip()]
+    if not task_list:
+        return {
+            "context": "",
+            "sources": [],
+            "costs": 0.0,
+            "stage_seconds": timer.close(),
+        }
+
+    context, sources, costs = await _run_task_agents(
+        query,
+        task_list,
+        handler,
+        queries=gap_queries,
+        shared_urls=shared_urls,
+        shared_cache=shared_cache,
+        label_offset=label_offset,
+    )
+
+    # 来源准入与分级（与主检索路径保持一致）
+    from .quality_guards import grade_sources
+
+    sources, sources_rejected = grade_sources(sources)
+    return {
+        "context": context,
+        "sources": sources,
+        "sources_rejected": sources_rejected,
+        "costs": costs,
+        "stage_seconds": timer.close(),
+    }
+
+
+async def run_stage_memory_reuse(
+    query: str,
+    sources: Optional[list[dict[str, Any]]] = None,
+    shared_urls: Optional[set[str]] = None,
+    shared_cache: Optional[dict[str, dict]] = None,
+    label_offset: int = 0,
+) -> dict[str, Any]:
+    """沿用记忆来源：把 fresh 记忆中的来源并入现有证据池，避免重复抓取。
+
+    轻量函数，不发起任何检索：
+    - sources 中的 URL 视作已抓取页面，加入 shared_urls 集合；
+    - 已存在 shared_cache 时按 url 补齐条目（无内容时以空 dict 占位）；
+    - 返回可与 merge_sources 配合使用的增量来源（按 url 去重）。
+
+    Returns:
+        {"sources": list, "shared_urls": set, "shared_cache": dict}
+    """
+    shared_urls = shared_urls if shared_urls is not None else set()
+    shared_cache = shared_cache if shared_cache is not None else {}
+    reused: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for src in sources or []:
+        if not isinstance(src, dict):
+            continue
+        url = str(src.get("url") or src.get("raw_url") or "").strip()
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        shared_urls.add(url)
+        if url not in shared_cache:
+            shared_cache[url] = {}
+        reused.append(
+            {
+                "url": url,
+                "title": str(src.get("title") or url),
+                "raw_url": url,
+            }
+        )
+    return {"sources": reused, "shared_urls": shared_urls, "shared_cache": shared_cache}
+
+
 async def run_stage_outline(
     query: str, context: str, model: str = "", feedback: str = "", depth: str = "deep"
 ) -> list[str]:
@@ -401,12 +541,25 @@ def _outline_prompt(outline: list[str], depth: str = "deep", review_feedback: st
     """
     from backend.report_spec import spec_prompt_block
 
-    lines = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(outline))
-    prompt = (
-        "请严格按照以下章节大纲撰写报告，保持章节顺序与标题，"
-        "每个章节都要有实质内容与引用来源：\n" + lines
-        + "\n\n" + spec_prompt_block(depth=depth, language="chinese")
-    )
+    # 大纲列表不加「1. 2.」编号：模型会把编号直接抄进 markdown 标题，
+    # 而执行摘要/核心结论在前端是独立展示区（正文里会被剥离），
+    # 首个正文章节就会变成「3.」，看起来像序号异常。
+    lines = "\n".join(f"- {s}" for s in outline)
+    if outline:
+        # 已审核大纲 = 标题唯一真源：此时不再注入规范骨架，
+        # 否则模型会在「大纲标题」与「骨架标题」之间混用，导致最终报告与大纲不一致。
+        prompt = (
+            "请严格按照以下章节大纲撰写报告，标题与顺序以大纲为准，"
+            "每个章节都要有实质内容与引用来源：\n" + lines
+            + "\n\n【大纲执行规则】\n"
+            "- 每个一级章节标题必须与上面大纲逐字一致，不得改写、替换、合并或增删；\n"
+            "- 不要在大纲标题前自行添加「1.」「2.」「一、」这类序号；\n"
+            "- 可以在章节内部用二级/三级小标题组织内容。\n\n"
+            + spec_prompt_block(depth=depth, language="chinese", include_skeleton=False)
+        )
+    else:
+        # 无大纲时退化为规范骨架直写
+        prompt = spec_prompt_block(depth=depth, language="chinese")
     if review_feedback and review_feedback.strip():
         prompt += (
             "\n\n【审查返工意见（必须修复，否则报告不合格）】\n"
@@ -494,3 +647,35 @@ async def run_stage_report(
     }
 
     return {"report": report, "metrics": metrics, "sources": src_list}
+
+
+def merge_context(base: str, extra: str) -> str:
+    """追加补检索素材到证据池（保留原有分段，不覆盖）。
+
+    补检索返回的 extra 已带「## 子任务 N+…」分段，直接拼到 base 之后；
+    两者都为空时返回 base；extra 为空返回 base（no-op）。
+    """
+    base = base or ""
+    extra = (extra or "").strip()
+    if not extra:
+        return base
+    if not base.strip():
+        return extra
+    return base.rstrip() + "\n\n---\n\n" + extra
+
+
+def merge_sources(
+    base: list[dict[str, Any]], extra: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """来源按 url 去重合并：保留 base 顺序，追加 extra 中新增的 url。"""
+    merged: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for src in list(base or []) + list(extra or []):
+        if not isinstance(src, dict):
+            continue
+        url = str(src.get("url") or src.get("raw_url") or "").strip()
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        merged.append(src)
+    return merged

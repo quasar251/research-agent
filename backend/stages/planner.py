@@ -23,7 +23,7 @@ OUTLINE_SYSTEM_PROMPT = (
 PLAN_PROMPT = """为以下调研主题制定一份研究规划。
 
 调研主题：{query}
-{feedback_block}
+{feedback_block}{memory_block}
 请仅输出 JSON（不要 markdown 代码块），结构如下：
 {{
   "dims": ["研究维度1", "研究维度2"],
@@ -139,12 +139,17 @@ def _subtasks_rule(depth: str) -> str:
 
 
 async def generate_plan(
-    query: str, cfg: Any, feedback: str = "", depth: str = "deep"
+    query: str,
+    cfg: Any,
+    feedback: str = "",
+    depth: str = "deep",
+    memory_block: str = "",
 ) -> dict[str, Any]:
     """生成调研规划。
 
     depth=simple（简版）：固定 3 个子任务，与三段式轻量管线对齐；
     depth=deep（深度）：固定 6 个子任务。
+    memory_block：历史调研记忆摘要（增量续研时注入，提示聚焦增量、跳过已完结维度）。
 
     Returns:
         {"dims": [...], "subtasks": [...], "deliverables": [...]}
@@ -154,6 +159,11 @@ async def generate_plan(
         PLAN_PROMPT.format(
             query=query,
             feedback_block=_feedback_block(feedback),
+            memory_block=(
+                f"\n{memory_block.strip()}\n"
+                "请在规划时聚焦尚未覆盖的增量问题，已定稿的维度不要重复拆分子任务。\n"
+                if memory_block and memory_block.strip() else ""
+            ),
             subtasks_rule=_subtasks_rule(depth),
         ),
         PLAN_SYSTEM_PROMPT,
@@ -184,17 +194,35 @@ async def generate_outline(
 
     ctx = context if isinstance(context, str) else "\n".join(str(c) for c in (context or []))
     spec_count = len(chapters_for_depth(depth))
+    is_deep = (depth or "deep").lower() == "deep"
+    if is_deep:
+        count_hint = (
+            f"参考下列 {spec_count} 个规范章节设计大纲，实际章节数按研究素材丰富度弹性决定："
+            "素材充分可拆分细化为更多章节，素材单薄可合并相邻章节，"
+            "但执行摘要、核心结论、信息来源等必需章节不得缺失"
+        )
+    else:
+        # 简报：严格收敛章节数，禁止为求详尽而拆章膨胀（否则会出现十几节的「简版」）。
+        count_hint = (
+            f"本次为简版报告，严格控制章节总数：以下列 {spec_count} 个规范章节为准，"
+            f"最终章节数不得超过 {spec_count} 节；不要把单个章节拆分成多个小节凑数，"
+            "素材不足时合并相邻章节而非增章；"
+            "执行摘要、核心结论、信息来源等必需章节不得缺失"
+        )
     content = await _ask(
         OUTLINE_PROMPT.format(
             query=query,
             context=ctx[:8000],
             feedback_block=_feedback_block(feedback),
             outline_block=outline_prompt_block(depth=depth),
-            count_hint=f"参考下列 {spec_count} 个规范章节设计大纲，实际章节数按研究素材丰富度弹性决定：素材充分可拆分细化为更多章节，素材单薄可合并相邻章节，但执行摘要、核心结论、信息来源等必需章节不得缺失",
+            count_hint=count_hint,
         ),
         OUTLINE_SYSTEM_PROMPT,
         cfg,
     )
     data = _parse_json(content)
     sections = [str(s).strip() for s in (data.get("sections") or []) if str(s).strip()]
+    # 简报兜底：模型若不听话仍超量，硬截断到规范章节数，确保章节数受控。
+    if not is_deep and spec_count and len(sections) > spec_count:
+        sections = sections[:spec_count]
     return sections

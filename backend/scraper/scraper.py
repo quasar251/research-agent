@@ -16,6 +16,7 @@ from colorama import Fore, init
 
 from backend.utils.workers import WorkerPool
 from backend.utils.url_security import UnsafeURLError, validate_url
+from backend.scraper.pubdate import fetch_published_at
 
 from . import (
     ArxivScraper,
@@ -262,16 +263,29 @@ class Scraper:
                         "title": title,
                     }
 
+                published_at = await asyncio.get_running_loop().run_in_executor(
+                    self.worker_pool.executor, self._published_at, link, None
+                )
+
                 return {
                     "url": link,
                     "raw_content": content,
                     "image_urls": image_urls,
                     "title": title,
+                    "published_at": published_at,
                 }
 
             except Exception as e:
                 self.logger.error(f"Error processing {link}: {str(e)}")
                 return {"url": link, "raw_content": None, "image_urls": [], "title": ""}
+
+    def _published_at(self, link, session):
+        """抓取页面元数据，尽力提取发布日期；失败静默返回空串，不影响正文抓取。"""
+        try:
+            return fetch_published_at(link, session)
+        except Exception as e:
+            self.logger.debug(f"Published date extraction failed for {link}: {e}")
+            return ""
 
     def _reject(self, link, title, reason):
         """Treat a fetched-but-unusable page as a scrape failure, in the same

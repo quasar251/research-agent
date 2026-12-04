@@ -41,8 +41,10 @@ def _mount_spa(app: FastAPI) -> None:
         # /api/* 与 SSE 已由上方路由处理；走到这里说明该接口不存在，直接 404，避免被 index.html 掩盖
         if full_path.startswith("api/"):
             raise HTTPException(status_code=404, detail="Not Found")
-        target = os.path.join(_DIST_DIR, full_path) if full_path else ""
-        if full_path and os.path.isfile(target):
+        # 归一化后再判断，避免 ../ 之类路径穿越读到 dist 之外的文件
+        target = os.path.realpath(os.path.join(_DIST_DIR, full_path)) if full_path else ""
+        inside_dist = target.startswith(os.path.realpath(_DIST_DIR) + os.sep)
+        if full_path and inside_dist and os.path.isfile(target):
             return FileResponse(target)
         # 其余路径一律交给前端路由（/report/:id、/research/:id …）
         return FileResponse(index_html)

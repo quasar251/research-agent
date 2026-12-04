@@ -6,7 +6,7 @@
  *   /research/:id    调研过程卡片（SSE 实时进度 + HITL 审批）
  *   /report/:id      报告阅读页（独立、可分享、可刷新直达）
  *   /compare         双行业对比（当前仍用 overlay，尚未接入路由）
- *   /console         用户控制台（当前仍用 overlay，尚未接入路由）
+ *   /console         用户控制台（调研台账，可刷新直达 / 前进后退）
  *
  * 用法：
  *   startRouter();                       // 绑定 popstate
@@ -80,7 +80,8 @@ export function push(route: Route): void {
     emit();
     return;
   }
-  window.history.pushState({}, '', path);
+  // state 里记上来路，供页面内的「返回」判断该 back 还是回首页
+  window.history.pushState({ from: window.location.pathname }, '', path);
   emit();
 }
 

@@ -22,8 +22,8 @@ export function fmtTime(d: Date): string {
 
 /* ---------------- 全局状态（应用外壳与对话区共享） ---------------- */
 export const state = {
-  /** 当前报告深度 */
-  depth: 'deep' as ReportDepth,
+  /** 当前报告深度（新建任务默认简版） */
+  depth: 'simple' as ReportDepth,
   /** 深度是否已锁定（一次对话只做一次） */
   depthLocked: false,
   /** 当前模型（flash=deepseek-chat 快，pro=deepseek-reasoner 强推理） */

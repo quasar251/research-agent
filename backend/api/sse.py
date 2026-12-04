@@ -19,7 +19,7 @@ worker 与 SSE 解耦：SSE 断开不中断研究，跑完写 store；重新订�
 """
 import asyncio
 import time
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter
 from starlette.responses import StreamingResponse
@@ -27,6 +27,10 @@ from starlette.responses import StreamingResponse
 from ..storage.runs import get_store
 from ..stages.runner import (
     load_context,
+    merge_context,
+    merge_sources,
+    run_stage_gap_refetch,
+    run_stage_memory_reuse,
     run_stage_outline,
     run_stage_plan,
     run_stage_report,
@@ -53,14 +57,22 @@ _SSE_HEADERS = {
 _STAGE_TO_DISPLAY = {
     "plan": "align",
     "research": "collect",
+    "research_gap": "collect",
     "outline": "synthesize",
     "report": "synthesize",
     "review": "synthesize",
     "done": "synthesize",
 }
 
-# 报告审查最大返工轮次：超过则交付当前版本（防死循环）
-MAX_REVIEW_ROUNDS = 2
+# 报告审查最大返工轮次：超过则交付当前版本（防死循环）。
+# 每轮返工 = 重写整篇 + 再审查，成本极高；1 轮即可修掉主要致命问题，避免拖长总时长。
+MAX_REVIEW_ROUNDS = 1
+
+# 回流式重检索最大轮次：审查发现「证据不足」后，定向补检索的轮次上限（独立于审查轮次）
+MAX_GAP_ROUNDS = 1
+
+# 触发回流的最小承重缺口数：少于该值直接改写（删主张 / 标推测），补检索不划算
+GAP_TRIGGER_MIN = 1
 
 # 正在运行的 worker：run_id -> 事件队列
 _runners: dict[str, asyncio.Queue] = {}
@@ -204,10 +216,62 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
             model = run.get("model", "flash")
 
             if stage == "plan":
-                plan = await run_stage_plan(
-                    query, model, run.get("plan_feedback") or "", depth=depth
+                # 跨会话调研记忆：同主题已验收运行先召回，增量续研（跳过已完结维度）
+                from ..stages.memory import (
+                    incremental_view,
+                    memory_prompt_block,
+                    recall_memory,
                 )
-                plan_data = build_plan_stage_data(plan)
+
+                memory = recall_memory(query, store)
+                mem_view = incremental_view(memory)
+                memory_summary = None
+                if mem_view.get("hit"):
+                    sections = mem_view.get("sections") or []
+                    reuse_sources = mem_view.get("reuse_sources") or []
+                    stale_sources = mem_view.get("stale_sources") or []
+                    memory_summary = {
+                        "topic": str((memory or {}).get("topic") or ""),
+                        "updated_at": str((memory or {}).get("updated_at") or ""),
+                        "reuse": len(reuse_sources),
+                        "stale": len(stale_sources),
+                        "sections": len(sections),
+                        "claims": len(mem_view.get("claims") or []),
+                        # 明细：让用户看清具体复用了哪些章节标题 / 哪些可沿用来源 / 哪些待复核
+                        "section_titles": [
+                            str(s.get("title") or "").strip()
+                            for s in sections
+                            if isinstance(s, dict) and str(s.get("title") or "").strip()
+                        ],
+                        "reuse_sources": [
+                            {
+                                "title": str(s.get("title") or "").strip(),
+                                "url": str(s.get("url") or "").strip(),
+                                "grade": str(s.get("grade") or "").strip(),
+                                "published_at": str(s.get("published_at") or "").strip(),
+                            }
+                            for s in reuse_sources
+                            if isinstance(s, dict)
+                        ],
+                        "stale_sources": [
+                            {
+                                "title": str(s.get("title") or "").strip(),
+                                "url": str(s.get("url") or "").strip(),
+                                "grade": str(s.get("grade") or "").strip(),
+                                "published_at": str(s.get("published_at") or "").strip(),
+                            }
+                            for s in stale_sources
+                            if isinstance(s, dict)
+                        ],
+                    }
+                plan = await run_stage_plan(
+                    query,
+                    model,
+                    run.get("plan_feedback") or "",
+                    depth=depth,
+                    memory_block=memory_prompt_block(mem_view),
+                )
+                plan_data = build_plan_stage_data(plan, memory=memory_summary)
                 plan_seconds = round(time.monotonic() - started, 1)
                 stage_seconds = dict(run.get("stage_seconds") or {})
                 stage_seconds["align"] = plan_seconds
@@ -218,6 +282,7 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                     status="waiting_approval",
                     stage_data=plan_data,
                     plan=plan,
+                    memory=memory_summary,
                     stage_seconds=stage_seconds,
                     elapsed_seconds=round(
                         (run.get("elapsed_seconds") or 0) + plan_seconds, 1
@@ -237,12 +302,106 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                 await q.put(approval_event("plan", plan_data, stage_seconds))
                 return
 
+            if stage == "research_gap":
+                # 回流式重检索：针对上一轮审查标记的「证据不足」承重主张做定向补检索，
+                # 结果追加进证据池后回到 report 重写（不重跑大纲，不改大纲结构）
+                await on_progress("collect")
+                targets = run.get("gap_targets") or []
+                subtasks = [str(t.get("task") or "").strip() for t in targets if isinstance(t, dict)]
+                gap_queries = [
+                    [str(c) for c in (t.get("queries") or []) if str(c).strip()]
+                    if isinstance(t, dict) else []
+                    for t in targets
+                ]
+                if not subtasks:
+                    # 缺口目标丢失（异常恢复）：直接回 report，走纯改写路线
+                    store.update(
+                        run_id,
+                        stage="report",
+                        note="补检索缺口目标为空，直接返回改写",
+                    )
+                    continue
+
+                old_context = load_context(run_id)
+                from ..stages.reviewer import _context_subtask_map
+                from ..stages.runner import save_context as _save_context
+
+                refetch = await run_stage_gap_refetch(
+                    query,
+                    subtasks,
+                    gap_queries,
+                    model,
+                    depth,
+                    on_progress,
+                    run_id,
+                    emit_progress=emit_progress,
+                    shared_urls=set(),
+                    shared_cache={},
+                    label_offset=len(_context_subtask_map(old_context)),
+                )
+
+                new_context = merge_context(old_context, refetch.get("context", ""))
+                if refetch.get("context"):
+                    # 追加素材写回证据池（不覆盖原有分段）
+                    _save_context(run_id, new_context)
+
+                merged_sources = merge_sources(
+                    run.get("sources") or [], refetch.get("sources") or []
+                )
+                merged_seconds = _merge_stage_seconds(run, refetch.get("stage_seconds"))
+                extra_cost = float(refetch.get("costs") or 0.0)
+                store.update(
+                    run_id,
+                    stage="report",
+                    sources=merged_sources,
+                    costs=float(run.get("costs") or 0.0) + extra_cost,
+                    stage_seconds=merged_seconds,
+                    gap_rounds=int(run.get("gap_rounds") or 0) + 1,
+                    gap_targets=None,
+                    note=(
+                        f"定向补检索完成，新增 {len(refetch.get('sources') or [])} 条来源，"
+                        "回到报告重写"
+                    ),
+                )
+                store.register_artifact(
+                    run_id, "context", "context", "research_gap",
+                    f"contexts:{run_id}",
+                    chars=len(new_context),
+                )
+                store.register_artifact(
+                    run_id, "sources", "sources", "research_gap", "sources",
+                    count=len(merged_sources),
+                )
+                await emit_progress({
+                    "kind": "gap_refetch_done",
+                    "detail": (
+                        f"已针对 {len(subtasks)} 个子任务补充检索，"
+                        f"新增 {len(refetch.get('sources') or [])} 条来源"
+                    ),
+                })
+                # 不 return：循环回到顶部读 stage="report"
+                continue
+
             if stage == "research":
                 subtasks = (run.get("plan") or {}).get("subtasks") or []
+
+                # 增量续研：沿用同主题记忆中时效内的来源，并入证据池、不再重复抓取
+                from ..stages.memory import incremental_view, recall_memory
+
+                mem_view = incremental_view(recall_memory(query, store))
+                reused_sources: list[dict[str, Any]] = []
+                if mem_view.get("hit") and mem_view.get("reuse_sources"):
+                    reuse = await run_stage_memory_reuse(
+                        query, mem_view.get("reuse_sources")
+                    )
+                    reused_sources = reuse.get("sources") or []
+
                 result = await run_stage_research(
                     query, model, depth, subtasks, on_progress, run_id,
                     emit_progress=emit_progress,
                 )
+
+                merged_sources = merge_sources(reused_sources, result.get("sources") or [])
 
                 # 检索完成 → 生成报告大纲 → 等待审核（两级 HITL 对所有 depth 统一生效）
                 # deep 模式检索阶段也可用 multi_agents 产出 context/sources，大纲审核后再撰写
@@ -253,7 +412,7 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                     run.get("outline_feedback") or "",
                     depth,
                 )
-                outline_data = build_outline_stage_data(outline)
+                outline_data = build_outline_stage_data(outline, memory=run.get("memory"))
                 stage_seconds = _merge_stage_seconds(run, result.get("stage_seconds"))
                 store.update(
                     run_id,
@@ -262,7 +421,7 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                     status="waiting_approval",
                     stage_data=outline_data,
                     outline=outline,
-                    sources=result.get("sources"),
+                    sources=merged_sources,
                     costs=result.get("costs", 0.0),
                     stage_seconds=stage_seconds,
                     elapsed_seconds=round(
@@ -278,7 +437,7 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                 )
                 store.register_artifact(
                     run_id, "sources", "sources", "research", "sources",
-                    count=len(result.get("sources") or []),
+                    count=len(merged_sources or []),
                 )
                 store.register_artifact(
                     run_id, "outline", "outline", "outline", "outline",
@@ -293,7 +452,7 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                 outline = await run_stage_outline(
                     query, context, model, run.get("outline_feedback") or "", depth
                 )
-                outline_data = build_outline_stage_data(outline)
+                outline_data = build_outline_stage_data(outline, memory=run.get("memory"))
                 store.update(
                     run_id,
                     stage="report",
@@ -397,6 +556,24 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                             else "审查达最大返工次数，交付当前版本"
                         ),
                     )
+                    # 跨会话调研记忆：仅审查通过（ok）的运行沉淀为行业知识基座；
+                    # 未通过的运行不外溢到记忆，并撤回同主题旧记忆，避免下一轮被误导
+                    from ..stages.memory import persist_run_memory, topic_fingerprint
+
+                    accepted = bool(review.get("ok")) and str(review.get("status") or "") != "max_rounds_exceeded"
+                    if accepted:
+                        if persist_run_memory(store.get(run_id) or {}, store):
+                            await emit_progress({
+                                "kind": "memory",
+                                "detail": "本次验收结果已沉淀为同主题调研记忆",
+                            })
+                    else:
+                        intent = str((store.get(run_id) or {}).get("intent") or "")
+                        if store.delete_memory(topic_fingerprint(intent)):
+                            await emit_progress({
+                                "kind": "memory",
+                                "detail": "本次未通过验收，已撤回同主题历史记忆（不再作为增量续研依据）",
+                            })
                     await emit_progress({
                         "kind": "review",
                         "detail": (
@@ -407,6 +584,45 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                     })
                     await q.put(done_event())
                     return
+
+                # 回流式重检索判定：致命问题里是否「只有证据不足、没有证伪/其他」，
+                # 且有可定向补检索的子任务、且未超过补检索轮次上限。
+                gaps: list[dict] = []
+                refetchable = False
+                if not exceeded:
+                    context = load_context(run_id)
+                    from ..stages.reviewer import extract_evidence_gaps
+
+                    gaps = extract_evidence_gaps(review, context)
+                    fatal_items = review.get("fatal") or []
+                    codes = {str(f.get("code") or "") for f in fatal_items}
+                    # 全部致命都落在证据缺口（semantic_insufficient）才走补检索；
+                    # 出现 refute / citation / structure 等其他致命时，补检索无法解决，仍走改写
+                    refetchable = (
+                        bool(gaps)
+                        and len(gaps) >= GAP_TRIGGER_MIN
+                        and codes.issubset({"semantic_insufficient"})
+                        and int(run.get("gap_rounds") or 0) < MAX_GAP_ROUNDS
+                    )
+
+                if refetchable:
+                    store.update(
+                        run_id,
+                        stage="research_gap",
+                        gap_targets=gaps,
+                        review_feedback=review.get("feedback") or "",
+                        note=(
+                            f"审查发现 {len(gaps)} 个子任务证据不足，"
+                            f"回流定向补检索（第 {int(run.get('gap_rounds') or 0) + 1} 轮）"
+                        ),
+                    )
+                    await emit_progress({
+                        "kind": "gap_refetch",
+                        "detail": (
+                            f"发现 {len(gaps)} 个子任务证据不足，回流补检索后再写"
+                        ),
+                    })
+                    continue
 
                 # fatal → 自动返工：写反馈，回到 report 阶段重写（无 HITL）
                 store.update(

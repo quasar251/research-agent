@@ -5,6 +5,10 @@ description: 机械校验报告引用的存在性与内容一致性，守住可�
 
 # 引用存在性与内容一致性校验（Citation Grounding Check）
 
+> **实现归属**：本 skill 是引用校验**判定规范**（五态 + fatal/fixable）。其**机械层**实现位于
+> `quality_guards.validate_citations`；**语义层**（引文是否真支撑主张）实现位于
+> `report-review` 的语义 pass（`backend/stages/reviewer.py`）。本 skill 负责定义"怎么判"，不重复实现代码。
+
 可追溯承诺的底线：可机械验证程度最高、ROI 最高、返工成本最低。
 先把这一环做扎实，比任何生成优化都更能提升报告可信度。
 

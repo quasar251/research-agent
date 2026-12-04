@@ -149,7 +149,8 @@ class TavilySearch:
                 if not href:
                     continue
                 body = obj.get("content") or obj.get("snippet") or ""
-                search_response.append({"href": href, "body": body})
+                published = obj.get("published_date") or obj.get("published") or ""
+                search_response.append({"href": href, "body": body, "published_date": published})
         except Exception as e:
             print(f"Error: {e}. Failed fetching sources. Resulting in empty response.")
             search_response = []

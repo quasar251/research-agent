@@ -67,6 +67,7 @@ class Researcher:
         parent_query: str = "",
         subtopics: list | None = None,
         visited_urls: set | None = None,
+        scraped_cache: dict | None = None,
         verbose: bool = True,
         context=None,
         headers: dict | None = None,
@@ -101,6 +102,9 @@ class Researcher:
             parent_query: Parent query for subtopic reports.
             subtopics: List of subtopics to research.
             visited_urls: Set of already visited URLs.
+            scraped_cache: URL -> already scraped page content. Pass the same dict
+                to several researchers to let them reuse pages one of them read
+                instead of dropping the duplicate hits as "no content".
             verbose (bool): Whether to output verbose logs.
             context: Pre-loaded research context.
             headers (dict, optional): Additional headers for requests and configuration.
@@ -159,6 +163,7 @@ class Researcher:
         self.parent_query = parent_query
         self.subtopics = subtopics or []
         self.visited_urls = visited_urls if visited_urls is not None else set()
+        self.scraped_cache = scraped_cache if scraped_cache is not None else {}
         self.verbose = verbose
         self.context = context or []
         self.headers = headers or {}

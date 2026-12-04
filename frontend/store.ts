@@ -168,11 +168,21 @@ export function deleteConversation(id: string): void {
   sidebarRefresh();
 }
 
-export function clearConversations(): void {
-  conversations = [];
-  todaySpend = 0;
-  activeConvId = null;
-  activeConv = null;
+/** 批量删除 demo 会话（与单条删除同口径：同步今日花费与当前会话） */
+export function deleteConversations(ids: string[]): void {
+  const drop = new Set(ids);
+  if (!drop.size) return;
+  let refund = 0;
+  conversations = conversations.filter((c) => {
+    if (!drop.has(c.id)) return true;
+    refund += c.cost;
+    if (activeConvId === c.id) {
+      activeConvId = null;
+      activeConv = null;
+    }
+    return false;
+  });
+  todaySpend = Math.max(0, todaySpend - refund);
   saveConvs();
   sidebarRefresh();
 }

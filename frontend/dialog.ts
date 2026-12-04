@@ -19,19 +19,22 @@ import {
   getRealRun,
   getRealState,
   realAction,
+  rateRealRun,
   streamRealFollow,
   deleteRealFollowup,
+  type ReportRating,
   type RealReport,
   type RealMetrics,
   type RealRunDetail,
   type RealRunState,
   type StageData,
+  type MemorySummary,
   type RealFollowup,
   type HitlEvent,
   type RealProgressData,
 } from './realApi';
 import { loadRealHistory } from './history';
-import { fullReportHtml } from './report';
+import { fullReportHtml, reportMarkdown } from './report';
 import {
   setAssistantHost,
   showAssistantFab,
@@ -802,9 +805,31 @@ function finishCard(rt: CardRuntime): void {
 
 /* ---------------- 独立报告页（路由 /report/:id） ---------------- */
 
+/** 文件名安全化：去掉 Windows/URL 非法字符，并限制长度。 */
+function safeFileName(name: string): string {
+  const cleaned = name
+    .replace(/[\\/:*?"<>|\r\n]+/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.slice(0, 60) || '报告';
+}
+
+/** 触发浏览器下载一段文本（不依赖后端接口）。 */
+function downloadTextFile(name: string, text: string, mime: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: `${mime};charset=utf-8` }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /**
  * 渲染独立报告页：从后端取回报告整页展示，不依赖卡片内存态。
  * 价值：URL 可分享、刷新直达、浏览器前进后退可用。
+ * 顶栏左侧是标题，右侧是导出与返回操作。
  */
 export async function openReportPage(runId: string): Promise<void> {
   const chat = document.getElementById('chat')!;
@@ -830,16 +855,106 @@ export async function openReportPage(runId: string): Promise<void> {
     <div class="research-card" data-report-page="${esc(runId)}">
       <div class="main-card">
         <div class="report-page-bar">
-          <button class="back-btn" data-act="back-to-research">← 返回调研过程</button>
-          <span class="report-page-title">${esc(mapped.topic || '调研报告')}</span>
+          ${ratingBarHtml(detail.rating || null)}
+          <div class="report-page-actions">
+            <button class="back-btn" data-act="export-md" title="下载 Markdown 文件">导出 MD</button>
+            <button class="back-btn" data-act="export-pdf" title="在打印对话框中选择「另存为 PDF」">导出 PDF</button>
+            <button class="back-btn" data-act="back-to-research">← 返回调研过程</button>
+          </div>
         </div>
         <div class="document-area">${body}</div>
       </div>
     </div>`;
+  const baseName = `${safeFileName(mapped.topic || '调研报告')}-${runId}`;
+  chat.querySelector('[data-act="export-md"]')?.addEventListener('click', () => {
+    downloadTextFile(`${baseName}.md`, reportMarkdown(mapped, depth), 'text/markdown');
+    setStatus('已导出 Markdown', 'ok');
+  });
+  chat.querySelector('[data-act="export-pdf"]')?.addEventListener('click', () => {
+    window.print();
+  });
   chat.querySelector('[data-act="back-to-research"]')?.addEventListener('click', () => {
     push({ name: 'research', id: runId });
   });
+  bindRatingBar(chat, runId);
   setStatus('报告阅读', 'ok');
+}
+
+/** 报告质量评价栏：好 / 一般 / 差，点击即写库并高亮当前选择。 */
+function ratingBarHtml(current: string | null): string {
+  const opts: { key: ReportRating; emoji: string; text: string }[] = [
+    { key: 'bad', emoji: '😞', text: '差' },
+    { key: 'normal', emoji: '😐', text: '一般' },
+    { key: 'good', emoji: '😄', text: '好' },
+  ];
+  const btns = opts
+    .map(
+      (o) =>
+        `<button class="rate-btn${current === o.key ? ' is-active' : ''}" data-rate="${o.key}">` +
+        `<span class="rate-emoji">${o.emoji}</span>${o.text}</button>`,
+    )
+    .join('');
+  return `<div class="report-rate"><span class="report-rate-label">报告质量</span><div class="rate-group">${btns}</div></div>`;
+}
+
+/** 评价提交成功后，全屏播放对应档位的巨型 emoji 动画（非阻塞、播完自动清理）。 */
+function playRateEmojiBurst(rating: ReportRating): void {
+  const emojiMap: Record<ReportRating, string> = { bad: '😞', normal: '😐', good: '😄' };
+  const emoji = emojiMap[rating] || '😄';
+  const particleMap: Record<ReportRating, string[]> = {
+    bad: ['😭', '💧'],
+    normal: ['🤔', '💭'],
+    good: ['🎉', '✨'],
+  };
+  const particles = particleMap[rating] || particleMap.good;
+  const layer = document.createElement('div');
+  layer.className = 'rate-burst';
+  const main = document.createElement('div');
+  main.className = 'rate-burst-emoji';
+  main.textContent = emoji;
+  layer.appendChild(main);
+  const count = 8;
+  for (let i = 0; i < count; i += 1) {
+    const p = document.createElement('div');
+    p.className = 'rate-burst-particle';
+    p.textContent = particles[i % particles.length];
+    const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+    const dist = 28 + Math.random() * 18;
+    p.style.left = '50%';
+    p.style.top = '50%';
+    p.style.setProperty('--dx', `${Math.cos(angle) * dist}vw`);
+    p.style.setProperty('--dy', `${Math.sin(angle) * dist}vh`);
+    p.style.animationDelay = `${Math.random() * 0.12}s`;
+    layer.appendChild(p);
+  }
+  document.body.appendChild(layer);
+  window.setTimeout(() => layer.remove(), 1300);
+}
+
+/** 绑定评价按钮：点击后调用后端写库，成功则刷新高亮与状态提示。 */
+function bindRatingBar(root: HTMLElement, runId: string): void {
+  const bar = root.querySelector<HTMLElement>('.report-rate');
+  if (!bar) return;
+  bar.addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-rate]');
+    if (!btn) return;
+    const rating = btn.dataset.rate as ReportRating | undefined;
+    if (!rating) return;
+    bar.classList.add('is-submitting');
+    const res = await rateRealRun(runId, rating);
+    bar.classList.remove('is-submitting');
+    if (!res) {
+      setStatus('评价提交失败', 'idle');
+      return;
+    }
+    const target = bar.querySelector<HTMLElement>(`[data-rate="${res.rating}"]`);
+    if (target) {
+      bar.querySelectorAll('.rate-btn').forEach((el) => el.classList.remove('is-active'));
+      target.classList.add('is-active');
+    }
+    playRateEmojiBurst(res.rating as ReportRating);
+    setStatus('已提交评价', 'ok');
+  });
 }
 
 function enterReader(rt: CardRuntime): void {
@@ -1360,10 +1475,12 @@ function mergeLegacyReferences(sections: Section[]): Section[] {
     if (!hit) return;
     used.add(bodyItems.indexOf(hit));
     const link = li.querySelector('.ref-link');
+    const date = li.querySelector('.ref-date');
     // 正文条目自带链接时不再重复挂「原文」，否则保留原来的原文链接
     li.innerHTML =
       (hit as HTMLElement).innerHTML +
-      (hit.querySelector('a') ? '' : link?.outerHTML || '');
+      (hit.querySelector('a') ? '' : link?.outerHTML || '') +
+      (date?.outerHTML || '');
   });
   // 正文里没被覆盖的条目：追加到清单末尾
   bodyItems.forEach((b, i) => {
@@ -1735,6 +1852,13 @@ function handleCollectProgress(rt: CardRuntime, data: RealProgressData): void {
     scrollDoc(rt);
     return;
   }
+  // 跨会话记忆沉淀：本次验收结果已写入同主题记忆，提示「下次可增量续研」
+  if (data.kind === 'memory') {
+    const synth = realState(rt).work[2];
+    if (synth) synth.log(data.detail || '本次结果已沉淀为同主题调研记忆，下次可直接增量续研');
+    scrollDoc(rt);
+    return;
+  }
   // 懒构建：极端时序下 collect 阶段已启动但清单尚未建好时，先补建
   if (!realState(rt).collect?.built) ensureCollectTasks(rt);
   const S = realState(rt).collect;
@@ -1849,19 +1973,84 @@ function stageList(items: string[]): string {
 function planHtml(data: StageData): string {
   const dims = (data.dims || []).filter(Boolean);
   const subs = data.subtasks || [];
-  const meta = stageMetaRow('调研维度', dims.length ? stageChips(dims) : esc('—'));
+  const memHtml = memoryMetaRow(data.memory, 'links');
+  const meta = stageMetaRow('调研维度', dims.length ? stageChips(dims) : esc('—')) + memHtml;
   const body = `<div class="stage-card-subtitle">子任务</div>${stageList(
     subs.map((t) => esc(t.question || t.dim || '')),
   )}`;
   return stageCard('调研规划', `${subs.length} 项子任务`, meta, body);
 }
 
+/** 记忆命中行：同主题此前已验收运行被召回时，展示增量续研的复用情况（让用户感知「专业 agent 记忆」）。
+ *  mode='links'：第一阶段只展示可沿用的检索链接（其余靠新检索补充）；
+ *  mode='sections'：第三阶段只展示可参考的历史章节名。 */
+function memoryMetaRow(mem: MemorySummary | null | undefined, mode: 'links' | 'sections'): string {
+  if (!mem) return '';
+  const reuse = mem.reuse || 0;
+  const stale = mem.stale || 0;
+  const sections = mem.sections || 0;
+  const claims = mem.claims || 0;
+  if (reuse + stale + sections + claims <= 0) return '';
+  const topic = (mem.topic || '').trim();
+  const when = (mem.updated_at || '').trim();
+  const whenDate = when ? new Date(when.replace(' ', 'T') + (when.length <= 10 ? 'T00:00:00' : '')) : null;
+  const whenText = whenDate && !isNaN(whenDate.getTime())
+    ? `${whenDate.getMonth() + 1}月${whenDate.getDate()}日 ${fmtTime(whenDate)}`
+    : '';
+  const badge = `<span class="stage-memory-badge">🧠 命中历史调研</span>`;
+  const topicText = topic
+    ? `<div class="stage-memory-meta"><span class="stage-memory-topic">「${esc(topic)}」</span>${whenText ? `<span class="stage-memory-when">上次 ${esc(whenText)} 验收通过</span>` : ''}</div>`
+    : '';
+  const reuseSrcs = (mem.reuse_sources || []).filter((s) => s && s.url);
+  const staleSrcs = (mem.stale_sources || []).filter((s) => s && s.url);
+  const titleList = (mem.section_titles || []).filter(Boolean);
+
+  if (mode === 'links') {
+    // 第一阶段：优先展示可沿用链接；无 fresh 来源时也展示历史来源（标注需复核时效），避免空着
+    const shown = reuseSrcs.length ? reuseSrcs : staleSrcs;
+    if (!shown.length) return '';
+    const isReuse = reuseSrcs.length > 0;
+    const linkRows = shown
+      .map((s) => {
+        const name = esc(s.title || s.url || '');
+        return `<a class="stage-memory-link" href="${esc(s.url || '#')}" target="_blank" rel="noopener noreferrer">${name}</a>`;
+      })
+      .join('');
+    const stat = isReuse
+      ? `${shown.length} 条可沿用来源`
+      : `${shown.length} 条历史来源`;
+    const note = isReuse
+      ? '<span class="stage-memory-note">以上链接直接沿用，其余维度由新检索补充</span>'
+      : '<span class="stage-memory-note">历史来源时效待复核，本次将重新检索确认后再引用</span>';
+    return `<div class="stage-meta-row stage-memory-row"><span class="stage-meta-key">${isReuse ? '沿用检索' : '历史来源'}</span><span class="stage-meta-val stage-memory-val">
+  <div class="stage-memory-head">${badge}<span class="stage-memory-stat">${stat}</span></div>
+  ${topicText}
+  <div class="stage-memory-links">${linkRows}</div>
+  ${note}
+</span></div>`;
+  }
+
+  // 第三阶段：只展示可参考的历史章节名（结合新资料重新整理）
+  if (!titleList.length) return '';
+  const titleRows = titleList
+    .map((t, i) => `<span class="stage-memory-sec"><span class="stage-memory-sec-no">${i + 1}</span>${esc(String(t))}</span>`)
+    .join('');
+  const note = '<span class="stage-memory-note">参考上述章节结构，结合本次新资料重新整理</span>';
+  return `<div class="stage-meta-row stage-memory-row"><span class="stage-meta-key">参考章节</span><span class="stage-meta-val stage-memory-val">
+  <div class="stage-memory-head">${badge}<span class="stage-memory-stat">${titleList.length} 个历史章节</span></div>
+  ${topicText}
+  <div class="stage-memory-secs">${titleRows}</div>
+  ${note}
+</span></div>`;
+}
+
 function outlineHtml(data: StageData): string {
   const sections = data.subtasks || [];
+  const memHtml = memoryMetaRow(data.memory, 'sections');
   const body = `<div class="stage-card-subtitle">章节</div>${stageList(
     sections.map((t) => esc(t.question || t.dim || '')),
   )}`;
-  return stageCard('报告大纲', `${sections.length} 章`, '', body);
+  return stageCard('报告大纲', `${sections.length} 章`, memHtml, body);
 }
 
 function sourcesHtml(data: StageData): string {
@@ -2147,11 +2336,12 @@ function restoreArtifacts(
       dims: detail.plan.dims || [],
       subtasks: (detail.plan.subtasks || []).map((s) => ({ question: s, status: 'pending' })),
       sources: [], claims: [], claims_count: 0,
+      memory: detail.stage_data?.kind === 'plan' ? (detail.stage_data.memory ?? detail.memory ?? null) : (detail.memory ?? null),
     });
     planShown = true;
   }
   if (!planShown && skip !== 'plan' && detail?.stage_data?.kind === 'plan') {
-    renderStageOutput(rt, detail.stage_data);
+    renderStageOutput(rt, { ...detail.stage_data, memory: detail.stage_data.memory ?? detail.memory ?? null });
     planShown = true;
   }
   const sources = detail?.sources || [];
@@ -2170,9 +2360,10 @@ function restoreArtifacts(
         dims: sections,
         subtasks: sections.map((s) => ({ question: s, status: 'pending' })),
         sources: [], claims: [], claims_count: 0,
+        memory: detail?.memory ?? null,
       });
     } else if (detail?.stage_data?.kind === 'outline') {
-      renderStageOutput(rt, detail.stage_data);
+      renderStageOutput(rt, { ...detail.stage_data, memory: detail.stage_data.memory ?? detail.memory ?? null });
     }
   }
   // 恢复阶段二实时任务清单的打勾态（已完成子任务持久化在后端 collect_done）

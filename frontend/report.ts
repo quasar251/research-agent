@@ -549,6 +549,7 @@ function assignCharts(headings: string[], charts: ReportChart[]): ReportChart[][
 interface ReportUnit {
   heading: string;
   html: string;
+  level: number;
   markdown: boolean;
   sectionIdx: number;
   deepHtml: string;
@@ -582,11 +583,11 @@ function buildUnits(sections: Section[]): ReportUnit[] {
       // 报告页头已展示主题，markdown 里重复的一级标题不再渲染
       const usable = blocks[0]?.level === 1 ? blocks.slice(1) : blocks;
       if (!usable.length) {
-        units.push({ heading: section.heading || '', html: '', markdown: true, sectionIdx: idx, deepHtml: '' });
+        units.push({ heading: section.heading || '', html: '', level: 2, markdown: true, sectionIdx: idx, deepHtml: '' });
         return;
       }
       usable.forEach((b) =>
-        units.push({ heading: b.heading, html: b.html, markdown: true, sectionIdx: idx, deepHtml: '' }),
+        units.push({ heading: b.heading, html: b.html, level: b.level, markdown: true, sectionIdx: idx, deepHtml: '' }),
       );
       return;
     }
@@ -594,6 +595,7 @@ function buildUnits(sections: Section[]): ReportUnit[] {
     units.push({
       heading: section.heading,
       html: sectionBody(section),
+      level: 2,
       markdown: false,
       sectionIdx: idx,
       deepHtml: deep
@@ -632,10 +634,23 @@ function chartBlockHtml(charts: ReportChart[]): string {
 }
 
 function renderUnits(units: ReportUnit[], buckets: ReportChart[][]): string {
+  let h2Seq = 0;
   return units
     .map((u, i) => {
       const charts = chartBlockHtml(buckets[i] ?? []);
       if (u.markdown) {
+        if (u.level <= 2 && u.heading) {
+          h2Seq += 1;
+          const body = u.html.replace(/^<h[12][^>]*>[\s\S]*?<\/h[12]>/i, '');
+          return `
+    <div class="section section-md markdown-body">
+      <div class="sec-head">
+        <span class="sec-index">${String(h2Seq).padStart(2, '0')}</span>
+        <span class="sec-title">${esc(u.heading)}</span>
+      </div>
+      ${body}${charts}
+    </div>`;
+        }
         return `<div class="section section-md markdown-body">${u.html}${charts}</div>`;
       }
       return `
@@ -785,4 +800,217 @@ export function fullReportHtml(r: Report, depth: ReportDepth): string {
 
       ${bodyHtml}
     </div>`;
+}
+
+/* ================================================================
+ * 导出：报告 → Markdown
+ * ----------------------------------------------------------------
+ * 与 fullReportHtml 共用同一份数据与同一套 depth 过滤规则，
+ * 保证「页面上看到的」和「导出的」章节集合一致。
+ * ================================================================ */
+
+function mdCell(v: string): string {
+  return v.replace(/\r?\n+/g, ' ').replace(/\|/g, '\\|').trim();
+}
+
+function mdTable(head: string[], rows: string[][]): string {
+  const row = (cells: string[]) => `| ${cells.map(mdCell).join(' | ')} |`;
+  return [row(head), row(head.map(() => '---')), ...rows.map(row)].join('\n');
+}
+
+/* ---------------- HTML → Markdown（正文接口返回的是 HTML 片段） ---------------- */
+
+function inlineMd(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? '').replace(/\s+/g, ' ');
+  if (node.nodeType !== Node.ELEMENT_NODE) return '';
+  const el = node as HTMLElement;
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'br') return '  \n';
+  const inner = Array.from(el.childNodes).map(inlineMd).join('');
+  const trimmed = inner.trim();
+  switch (tag) {
+    case 'strong':
+    case 'b':
+      return trimmed ? `**${trimmed}**` : '';
+    case 'em':
+    case 'i':
+      return trimmed ? `*${trimmed}*` : '';
+    case 'code':
+      return trimmed ? `\`${trimmed}\`` : '';
+    case 'a': {
+      // 引用角标 <a class="cite-ref">[1]</a> 只保留角标文本
+      if (el.classList.contains('cite-ref')) return trimmed;
+      const href = el.getAttribute('href') ?? '';
+      return href ? `[${trimmed}](${href})` : inner;
+    }
+    case 'img': {
+      const src = el.getAttribute('src') ?? '';
+      return src ? `![${el.getAttribute('alt') ?? ''}](${src})` : '';
+    }
+    default:
+      return inner;
+  }
+}
+
+function tableMd(table: HTMLElement): string {
+  const rows = Array.from(table.querySelectorAll('tr')).map((tr) =>
+    Array.from(tr.children).map((cell) => inlineMd(cell).replace(/\s+/g, ' ').trim()),
+  );
+  if (!rows.length) return '';
+  const width = Math.max(...rows.map((r) => r.length));
+  const pad = (cells: string[]) => [...cells, ...Array(width - cells.length).fill('')];
+  return mdTable(pad(rows[0]), rows.slice(1).map(pad));
+}
+
+function htmlToMarkdown(html: string): string {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const out: string[] = [];
+
+  const walk = (node: Node): void => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = (node.textContent ?? '').trim();
+      if (text) out.push(text);
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const el = node as HTMLElement;
+    const tag = el.tagName.toLowerCase();
+    const text = () => inlineMd(el).replace(/[ \t]+/g, ' ').trim();
+
+    if (/^h[1-6]$/.test(tag)) {
+      // 报告页头已有一级标题，正文标题整体下沉一级，最多到 h3
+      const level = Math.min(4, Number(tag[1]) + 1);
+      const heading = text();
+      if (heading) out.push(`${'#'.repeat(level)} ${heading}`);
+      return;
+    }
+
+    switch (tag) {
+      case 'p': {
+        const body = text();
+        if (body) out.push(body);
+        return;
+      }
+      case 'ul':
+      case 'ol': {
+        const items = Array.from(el.children).filter((c) => c.tagName.toLowerCase() === 'li');
+        const lines = items
+          .map((li, i) => {
+            const body = inlineMd(li).replace(/\s+/g, ' ').trim();
+            return body ? `${tag === 'ol' ? `${i + 1}.` : '-'} ${body}` : '';
+          })
+          .filter(Boolean);
+        if (lines.length) out.push(lines.join('\n'));
+        return;
+      }
+      case 'table': {
+        const table = tableMd(el);
+        if (table) out.push(table);
+        return;
+      }
+      case 'pre': {
+        const code = (el.textContent ?? '').trim();
+        if (code) out.push(`\`\`\`\n${code}\n\`\`\``);
+        return;
+      }
+      case 'blockquote': {
+        const body = text();
+        if (body) out.push(body.split('\n').map((line) => `> ${line}`).join('\n'));
+        return;
+      }
+      case 'hr':
+        out.push('---');
+        return;
+      case 'div':
+      case 'section':
+      case 'article':
+      case 'figure':
+      case 'tbody':
+      case 'body':
+        Array.from(el.childNodes).forEach(walk);
+        return;
+      default: {
+        const body = text();
+        if (body) out.push(body);
+      }
+    }
+  };
+
+  Array.from(doc.body.childNodes).forEach(walk);
+  return out.join('\n\n');
+}
+
+function sectionMarkdown(s: Section): string {
+  // markdown 章节的原始正文存在 paragraphs 里；后端给的是 HTML 片段，先转成 Markdown
+  if (s.kind === 'markdown') {
+    const raw = (s.paragraphs ?? []).join('').trim();
+    if (!raw) return s.heading ? `## ${s.heading}` : '';
+    return raw.includes('<') ? htmlToMarkdown(raw) : raw;
+  }
+
+  const parts: string[] = [];
+  if (s.heading) parts.push(`## ${s.heading}`);
+  if (s.paragraphs?.length) parts.push(s.paragraphs.filter((p) => p.trim()).join('\n\n'));
+  if (s.bullets?.length) parts.push(s.bullets.filter((b) => b.trim()).map((b) => `- ${b}`).join('\n'));
+  if (s.series?.length) {
+    const unit = s.unit ? `（${s.unit}）` : '';
+    parts.push(mdTable(['年份', `数值${unit}`], s.series.map((p) => [p.year, String(p.value)])));
+  }
+  if (s.bars?.length) parts.push(mdTable(['名称', '占比'], s.bars.map((b) => [b.name, `${b.pct}%`])));
+  if (s.swot) {
+    const quadrants: [string, string[]][] = [
+      ['优势 Strengths', s.swot.strengths],
+      ['劣势 Weaknesses', s.swot.weaknesses],
+      ['机会 Opportunities', s.swot.opportunities],
+      ['威胁 Threats', s.swot.threats],
+    ];
+    quadrants.forEach(([label, items]) => {
+      if (items?.length) parts.push(`### ${label}\n${items.map((i) => `- ${i}`).join('\n')}`);
+    });
+  }
+  if (s.risks?.length) {
+    parts.push(
+      mdTable(
+        ['风险', '可能性', '影响'],
+        s.risks.map((r) => [r.name, String(r.likelihood), String(r.impact)]),
+      ),
+    );
+  }
+  if (s.deepDive?.length) {
+    parts.push(`### 深挖补充\n${s.deepDive.map((d) => `- ${d}`).join('\n')}`);
+  }
+  return parts.filter(Boolean).join('\n\n');
+}
+
+/** 把报告导出为 Markdown 文本（图表转成表格，SWOT/风险转成小节/表格）。 */
+export function reportMarkdown(r: Report, depth: ReportDepth): string {
+  const sections = depth === 'deep' ? r.sections : r.sections.filter((s) => s.depth !== 'deep');
+  const takeaways = r.takeaways?.length ? r.takeaways : deriveTakeaways(r);
+  const m2 = r.metric2 ?? { label: '三年 CAGR', value: r.cagr };
+
+  const out: string[] = [];
+  out.push(`# ${r.topic}`);
+  out.push(`> ${r.domain} · ${depth === 'deep' ? '深度报告' : '简版报告'} · 更新于 ${r.updatedAt}`);
+  out.push(`**${r.headline.label}**：${r.headline.value}　　**${m2.label}**：${m2.value}`);
+  if (r.summary) out.push(`## 执行摘要\n\n${r.summary}`);
+  if (takeaways.length) {
+    out.push(
+      '## 核心结论\n\n' +
+        takeaways
+          .map((t, i) => {
+            const refs = t.refs?.length ? ` [${t.refs.map((x) => x + 1).join(',')}]` : '';
+            return `${i + 1}. ${t.text}（${STRENGTH_LABEL[t.strength]}${refs}）`;
+          })
+          .join('\n'),
+    );
+  }
+  sections.map(sectionMarkdown).filter(Boolean).forEach((block) => out.push(block));
+  if (r.citations?.length) {
+    out.push(
+      '## 信息来源\n\n' +
+        r.citations.map((c, i) => `${i + 1}. ${c.title} — ${c.source}（${c.date}）`).join('\n'),
+    );
+  }
+  out.push(`---\n\n*由研小报导出 · ${new Date().toLocaleString('zh-CN')}*`);
+  return out.join('\n\n') + '\n';
 }

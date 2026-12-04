@@ -68,9 +68,10 @@ class ResearchConductor:
     async def plan_research(self, query, query_domains=None, *, search_results=None):
         """Plan sub-queries, optionally using results already obtained for this pass."""
         # 注入的子任务（经 HITL 审核的调研规划）优先：跳过自动规划与初始搜索
-        if self.researcher.subtopics:
-            self.logger.info(f"Using injected research outline: {self.researcher.subtopics}")
-            return list(self.researcher.subtopics)
+        injected = getattr(self.researcher, "subtopics", None)
+        if injected:
+            self.logger.info(f"Using injected research outline: {injected}")
+            return list(injected)
 
         if search_results is None:
             search_results = await self._get_initial_search_results(query, query_domains)
@@ -251,10 +252,13 @@ class ResearchConductor:
         """Scrapes and compresses the context from the given urls"""
         self.logger.info(f"Getting context from URLs: {urls}")
         
-        new_search_urls = await self._get_new_urls(urls)
+        new_search_urls, reused_pages = await self._get_new_urls(urls)
         self.logger.info(f"New URLs to process: {new_search_urls}")
 
         scraped_content = await self.researcher.scraper_manager.browse_urls(new_search_urls)
+        # 命中去重但此前已抓过的页面：直接复用正文
+        scraped_content.extend(reused_pages)
+        self._remember_scraped(scraped_content)
         self.logger.info(f"Scraped content from {len(scraped_content)} URLs")
 
         if self.researcher.vector_store:
@@ -398,15 +402,25 @@ class ResearchConductor:
                 initial_context = await self._get_context_from_initial_results(
                     query, query_domains, initial_results
                 )
+            # 与初始检索同一条 query 的子任务直接复用 initial_context：那条
+            # query 的 URL 已经进 visited_urls，再搜一次会被去重逻辑全部丢掉。
+            same_query_subtasks = [q for q in sub_queries if q == query] if initial_context else []
             context = await asyncio.gather(
                 *[
-                    self._process_sub_query(sub_query, scraped_data, query_domains)
+                    self._process_sub_query(
+                        sub_query,
+                        scraped_data,
+                        query_domains,
+                        prefetched_context=initial_context if sub_query in same_query_subtasks else "",
+                    )
                     for sub_query in sub_queries
                 ]
             )
             self.logger.info(f"Gathered context from {len(context)} sub-queries")
-            # Filter out empty results and join the context
-            context = [c for c in [initial_context, *context] if c]
+            # Filter out empty results and join the context。
+            # initial_context 若已被同 query 子任务复用，就不再重复拼接，避免素材翻倍。
+            parts = [] if same_query_subtasks else [initial_context]
+            context = [c for c in [*parts, *context] if c]
             if context:
                 combined_context = " ".join(context)
                 self.logger.info(f"Combined context size: {len(combined_context)}")
@@ -526,8 +540,22 @@ class ResearchConductor:
         return all(isinstance(c, dict) and _is_tavily_mcp(c) for c in configs)
 
 
-    async def _process_sub_query(self, sub_query: str, scraped_data: list = [], query_domains: list = []):
-        """Takes in a sub query and scrapes urls based on it and gathers context."""
+    async def _process_sub_query(
+        self,
+        sub_query: str,
+        scraped_data: list = [],
+        query_domains: list = [],
+        prefetched_context: str = "",
+    ):
+        """Takes in a sub query and scrapes urls based on it and gathers context.
+
+        ``prefetched_context`` lets the caller hand over context it already
+        assembled for this exact query (the planning pass in
+        ``conduct_research`` does), so the same query is not searched twice:
+        the second search returns the same URLs, which are already in
+        ``visited_urls`` and would therefore be dropped, leaving this
+        sub-query wrongly reported as "no content".
+        """
         if self.json_handler:
             self.json_handler.log_event("sub_query", {
                 "query": sub_query,
@@ -551,8 +579,21 @@ class ResearchConductor:
         combined_context = ""
         mcp_context = []
         web_context = ""
+        reused_context = False
 
         try:
+            # 调用方已完成同一条 query 的检索 + 抓取（规划阶段的初始检索）：
+            # 再搜一次只会命中同一批 URL，它们已在 visited_urls 里被去重丢弃，
+            # 结果就是明明抓到了素材却上报「未找到相关内容」。直接复用即可。
+            if prefetched_context:
+                combined_context = prefetched_context
+                web_context = prefetched_context
+                reused_context = True
+                self.logger.info(
+                    f"Reused prefetched context for sub-query '{sub_query}': {len(prefetched_context)} chars"
+                )
+                return combined_context
+
             # Identify MCP retrievers
             mcp_retrievers = [r for r in self.researcher.retrievers if "mcpretriever" in r.__name__.lower()]
             non_mcp_retrievers = [r for r in self.researcher.retrievers if "mcpretriever" not in r.__name__.lower()]
@@ -697,7 +738,9 @@ class ResearchConductor:
                         if u:
                             live_sources.append({"title": t or u, "url": u})
             if combined_context:
-                if preview:
+                if reused_context:
+                    summary = f"已获取素材（约 {len(str(combined_context))} 字）"
+                elif preview:
                     summary = f"搜到 {n_src} 条来源，如《{preview[:36]}》"
                 elif web_context:
                     summary = f"汇总到网页内容（约 {len(str(web_context))} 字）"
@@ -867,12 +910,22 @@ class ResearchConductor:
         return context
 
     async def _get_new_urls(self, url_set_input):
-        """Gets the new urls from the given url set.
+        """Splits a URL set into pages to fetch and pages to reuse.
+
+        A URL already marked visited is not fetched again, but if its content
+        was cached by an earlier search (same query during planning, or a
+        sibling agent in the parallel path) that content is returned so the
+        caller keeps the material instead of losing all of it to dedup.
+
         Args: url_set_input (set[str]): The url set to get the new urls from
-        Returns: list[str]: The new urls from the given url set
+        Returns: tuple[list[str], list[dict]]: URLs to fetch, cached pages to reuse
         """
 
         new_urls = []
+        reused = []
+        cache = getattr(self.researcher, "scraped_cache", None)
+        if not isinstance(cache, dict):
+            cache = {}
         for url in url_set_input:
             if url not in self.researcher.visited_urls:
                 self.researcher.visited_urls.add(url)
@@ -886,8 +939,10 @@ class ResearchConductor:
                         True,
                         url,
                     )
+            elif cache.get(url):
+                reused.append(cache[url])
 
-        return new_urls
+        return new_urls, reused
 
     async def _get_context_from_initial_results(self, query, query_domains, initial_results):
         """Fetch planning sources through normal retrieval; never treat snippets as pages."""
@@ -946,6 +1001,7 @@ class ResearchConductor:
                 for result in search_results:
                     url = result.get("href") or result.get("url")
                     raw_content = result.get("raw_content")
+                    published = result.get("published_date") or result.get("published") or ""
 
                     if not url:
                         continue
@@ -956,14 +1012,17 @@ class ResearchConductor:
                         # what stops a long snippet from being mistaken for
                         # article text and the citation being lost.
                         new_search_urls.append(url)
+                        if published:
+                            self.researcher.add_research_sources([{"url": url, "published_at": published}])
                     elif requires_scraping is False:
                         # Declared: the retriever fetched the content itself.
                         if raw_content:
                             prefetched_content.append({
                                 "url": url,
                                 "raw_content": raw_content,
+                                "published_at": published,
                             })
-                            self.researcher.add_research_sources([{"url": url}])
+                            self.researcher.add_research_sources([{"url": url, "published_at": published}])
                             # #2100: prefetched URLs must join visited_urls like scraped
                             # ones do in _get_new_urls, or repeats re-merge and references vanish.
                             self.researcher.visited_urls.add(url)
@@ -974,8 +1033,9 @@ class ResearchConductor:
                         prefetched_content.append({
                             "url": url,
                             "raw_content": raw_content,
+                            "published_at": published,
                         })
-                        self.researcher.add_research_sources([{"url": url}])
+                        self.researcher.add_research_sources([{"url": url, "published_at": published}])
                         # #2100: same visited_urls bookkeeping as above.
                         self.researcher.visited_urls.add(url)
                     else:
@@ -984,8 +1044,12 @@ class ResearchConductor:
                 self.logger.error(f"Error searching with {retriever_class.__name__}: {e}")
 
         # Get unique URLs
-        new_search_urls = await self._get_new_urls(new_search_urls)
+        new_search_urls, reused_pages = await self._get_new_urls(new_search_urls)
         random.shuffle(new_search_urls)
+
+        # 命中的 URL 早前已抓过（同一 query 的规划检索、或并行兄弟 Agent）：
+        # 正文直接复用，而不是当作「没有内容」丢掉。
+        prefetched_content.extend(reused_pages)
 
         return new_search_urls, prefetched_content
 
@@ -1023,10 +1087,25 @@ class ResearchConductor:
         # Merge pre-fetched content from retrievers that already provide full text
         scraped_content.extend(prefetched_content)
 
+        # 记下正文，供之后命中同一 URL 的子任务/兄弟 Agent 复用，避免重复抓取也避免空手而归
+        self._remember_scraped(scraped_content)
+
         if self.researcher.vector_store:
             self.researcher.vector_store.load(scraped_content)
 
         return scraped_content
+
+    def _remember_scraped(self, pages: list) -> None:
+        """Caches scraped pages by URL so deduplicated hits can still be reused."""
+        cache = getattr(self.researcher, "scraped_cache", None)
+        if not isinstance(cache, dict):
+            return
+        for page in pages or []:
+            if not isinstance(page, dict):
+                continue
+            url = page.get("url")
+            if url and page.get("raw_content"):
+                cache[url] = page
 
     async def _search(self, retriever, query):
         """
@@ -1201,4 +1280,3 @@ class ResearchConductor:
                     "progress": progress
                 }
             )
-
