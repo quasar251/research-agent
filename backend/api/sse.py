@@ -74,23 +74,24 @@ def _merge_stage_seconds(run: dict, new: Optional[dict] = None) -> dict:
 
 
 @router.get("/research/{run_id}/events")
-async def research_events(
-    run_id: str,
-    intent: str = "",
-    depth: str = "deep",
-    model: str = "flash",
-    resume: bool = False,
-):
+async def research_events(run_id: str, resume: bool = False):
     store = get_store()
     if resume:
         return await _resume_stream(run_id, store)
-    return await _phase1_stream(run_id, intent, depth, model, store)
+    return await _phase1_stream(run_id, store)
 
 
-async def _phase1_stream(run_id: str, intent: str, depth: str, model: str, store):
-    """首次订阅：执行阶段 1（LLM 生成调研规划）→ approval("plan")。"""
+async def _phase1_stream(run_id: str, store):
+    """首次订阅：执行阶段 1（LLM 生成调研规划）→ approval("plan")。
+
+    会话必须先由 POST /research 创建（intent/depth/model 在创建时已写入会话）；
+    run 不存在时直接返回错误事件，不再支持「订阅即创建」。
+    """
     if not store.get(run_id):
-        store.create(run_id, intent, depth, model)
+        async def gen_missing():
+            yield error_event("run not found")
+
+        return StreamingResponse(gen_missing(), media_type="text/event-stream", headers=_SSE_HEADERS)
     store.update(run_id, stage="plan", status="running", note="会话启动，开始生成调研规划")
 
     q: asyncio.Queue = asyncio.Queue()

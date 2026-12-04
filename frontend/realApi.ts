@@ -1,8 +1,10 @@
 // 真实后端 API 客户端（http://127.0.0.1:8000 的 /research 系列接口）。
-// 与 demoApi.ts（mock 后端 8011）相互独立：真实模式下走这里。
+// 真实后端（127.0.0.1:8000）专用：与前端 mock 数据容器相互独立。
 import type { ReportChart, ReportStructure } from './mock';
 
 export const REAL_BASE = 'http://127.0.0.1:8000';
+/** API 前缀：v1 版本化路径（后端同时保留无前缀旧路径，兼容期） */
+export const API_BASE = `${REAL_BASE}/api/v1`;
 
 /* ---------------- 请求重试：后端冷启动时前端无需手动刷新 ---------------- */
 
@@ -133,16 +135,36 @@ export type RealEvent =
   | { type: 'done' }
   | { type: 'error'; message?: string };
 
+/**
+ * 创建调研会话：run_id 由后端生成，执行由随后的 SSE 订阅触发。
+ * 与旧的「前端自造 run_id + 首订阅带 intent」等价，但 id 唯一性由服务端保证。
+ */
+export async function createResearch(params: {
+  intent: string;
+  depth?: string;
+  model?: string;
+}): Promise<{ run_id: string; status: string } | null> {
+  try {
+    const resp = await fetchRetry(`${API_BASE}/research`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        intent: params.intent,
+        depth: params.depth ?? 'deep',
+        model: params.model ?? 'flash',
+      }),
+    });
+    if (!resp.ok) return null;
+    return (await resp.json()) as { run_id: string; status: string };
+  } catch {
+    return null;
+  }
+}
+
 /** 打开 SSE 订阅真实调研进度；返回关闭函数。 */
-export function startRealResearch(
-  runId: string,
-  intent: string,
-  depth: string,
-  model: string,
-  onEvent: (e: RealEvent) => void,
-): () => void {
-  const q = new URLSearchParams({ intent, depth, model }).toString();
-  const es = new EventSource(`${REAL_BASE}/research/${runId}/events?${q}`);
+export function startRealResearch(runId: string, onEvent: (e: RealEvent) => void): () => void {
+  // 会话已由 POST /research 创建：订阅只认 run_id，不再带创建参数
+  const es = new EventSource(`${API_BASE}/research/${runId}/events`);
   let settled = false;
   es.onmessage = (ev) => {
     let p: unknown;
@@ -169,7 +191,7 @@ export function resumeRealResearch(
   runId: string,
   onEvent: (e: RealEvent) => void,
 ): () => void {
-  const es = new EventSource(`${REAL_BASE}/research/${runId}/events?resume=true`);
+  const es = new EventSource(`${API_BASE}/research/${runId}/events?resume=true`);
   let settled = false;
   es.onmessage = (ev) => {
     let p: unknown;
@@ -194,7 +216,7 @@ export function resumeRealResearch(
 /** 拉取真实报告（completed 时才返回 report）。 */
 export async function getRealReport(runId: string): Promise<RealReport | null> {
   try {
-    const resp = await fetchRetry(`${REAL_BASE}/research/${runId}`);
+    const resp = await fetchRetry(`${API_BASE}/research/${runId}`);
     if (!resp.ok) return null;
     const data = await resp.json();
     if (data.status === 'completed' && data.report) return data.report as RealReport;
@@ -346,7 +368,7 @@ export interface RealRunState {
 
 /** 从后端加载历史任务列表（失败时抛异常，由调用方决定提示 / 重试）。 */
 export async function fetchRealRuns(limit = 30): Promise<RealRunSummary[]> {
-  const resp = await fetchRetry(`${REAL_BASE}/research?limit=${limit}`);
+  const resp = await fetchRetry(`${API_BASE}/research?limit=${limit}`);
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   const data = await resp.json();
   return Array.isArray(data.items) ? (data.items as RealRunSummary[]) : [];
@@ -364,7 +386,7 @@ export async function listRealRuns(limit = 30): Promise<RealRunSummary[]> {
 /** 加载单个任务详情（含报告）。 */
 export async function getRealRun(runId: string): Promise<RealRunDetail | null> {
   try {
-    const resp = await fetchRetry(`${REAL_BASE}/research/${runId}`);
+    const resp = await fetchRetry(`${API_BASE}/research/${runId}`);
     if (!resp.ok) return null;
     return (await resp.json()) as RealRunDetail;
   } catch {
@@ -375,7 +397,7 @@ export async function getRealRun(runId: string): Promise<RealRunDetail | null> {
 /** 加载会话全局状态（阶段 / 进度 / 历史 / 中间产物注册表）。 */
 export async function getRealState(runId: string): Promise<RealRunState | null> {
   try {
-    const resp = await fetchRetry(`${REAL_BASE}/research/${runId}/state`);
+    const resp = await fetchRetry(`${API_BASE}/research/${runId}/state`);
     if (!resp.ok) return null;
     return (await resp.json()) as RealRunState;
   } catch {
@@ -386,28 +408,35 @@ export async function getRealState(runId: string): Promise<RealRunState | null> 
 /** 删除历史任务记录。 */
 export async function deleteRealRun(runId: string): Promise<boolean> {
   try {
-    const resp = await fetch(`${REAL_BASE}/research/${runId}`, { method: 'DELETE' });
+    const resp = await fetch(`${API_BASE}/research/${runId}`, { method: 'DELETE' });
     return resp.ok;
   } catch {
     return false;
   }
 }
 
-/** HITL 审批动作：confirm / retry（后端同步 resume；retry 可带 feedback）。 */
+/**
+ * HITL 审批动作：confirm / retry（retry 可带 feedback）。
+ *
+ * 注意：后端该端点**只改状态、不执行阶段**，返回的 next_action 指示客户端下一步
+ * （resume = 需订阅 GET /research/{id}/events?resume=true 继续推进）。
+ */
 export async function realAction(
   runId: string,
   action: 'confirm' | 'retry',
   feedback = '',
-): Promise<boolean> {
+): Promise<{ ok: boolean; next_action: string } | null> {
   try {
-    const resp = await fetch(`${REAL_BASE}/research/${runId}/action`, {
+    const resp = await fetch(`${API_BASE}/research/${runId}/action`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action, feedback }),
     });
-    return resp.ok;
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as { next_action?: string };
+    return { ok: true, next_action: data.next_action ?? '' };
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -417,7 +446,7 @@ export async function realFollow(
   question: string,
 ): Promise<{ answer: string; ok: boolean } | null> {
   try {
-    const resp = await fetch(`${REAL_BASE}/research/${runId}/follow`, {
+    const resp = await fetch(`${API_BASE}/research/${runId}/follow`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question }),
@@ -433,7 +462,7 @@ export async function realFollow(
 /** 删除后端已保存的一条追问记录 */
 export async function deleteRealFollowup(runId: string, index: number): Promise<void> {
   try {
-    await fetch(`${REAL_BASE}/research/${runId}/follow/${index}`, { method: 'DELETE' });
+    await fetch(`${API_BASE}/research/${runId}/follow/${index}`, { method: 'DELETE' });
   } catch {
     /* 忽略：删除失败不影响 UI */
   }
@@ -449,7 +478,7 @@ export async function streamRealFollow(
   thread = '',
 ): Promise<string | null> {
   try {
-    const resp = await fetch(`${REAL_BASE}/research/${runId}/follow/stream`, {
+    const resp = await fetch(`${API_BASE}/research/${runId}/follow/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

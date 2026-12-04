@@ -226,7 +226,7 @@ export interface StageDefData {
 export type StageDefLookup = Record<string, StageDefData[]>;
 
 /* ------------------------------------------------------------------
- * 运行时数据容器：由 demoApi.loadDemoData() 原地填充，
+ * 运行时数据容器：由后端注入（当前后端未下发，容器保持为空），
  * 使用 const + Object.assign 以兼容各模块的静态 import 引用。
  * ------------------------------------------------------------------ */
 export const reports: Record<string, Report> = {};

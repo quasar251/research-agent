@@ -142,8 +142,11 @@
 const $ = (id) => document.getElementById(id);
 let es = null;          // EventSource
 let currentId = null;   // run_id
+let curIntent = '';     // 本次调研参数（resume 订阅时复用）
+let curDepth = 'deep';
+let curModel = 'flash';
 
-function base() { return $('base').value.trim().replace(/\/+$/, ''); }
+function base() { return $('base').value.trim().replace(/\/+$/, '') + '/api/v1'; }
 function log(msg, cls) {
   const el = $('log');
   const line = document.createElement('div');
@@ -176,16 +179,30 @@ async function startResearch() {
   resetUI();
   $('log').innerHTML = '';
   $('start').disabled = true;
-  currentId = genRunId();
+  // 创建会话：run_id 由后端生成（POST /api/v1/research）
+  const resp = await fetch(`${base()}/research`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ intent, depth, model }),
+  });
+  if (!resp.ok) {
+    log('创建会话失败 HTTP ' + resp.status, 'err');
+    $('start').disabled = false;
+    return;
+  }
+  const created = await resp.json();
+  currentId = created.run_id;
+  curIntent = intent; curDepth = depth; curModel = model;
   $('runid').textContent = 'run_id: ' + currentId + '  ·  ' + model;
   log('开始调研（model=' + model + '）…', 'stage');
-  subscribeEvents(currentId, intent, depth, model);
+  subscribeEvents(currentId, false);
 }
 
-function subscribeEvents(id, intent, depth, model) {
+function subscribeEvents(id, resume) {
   closeEs();
-  const q = new URLSearchParams({ intent, depth, model }).toString();
-  es = new EventSource(`${base()}/research/${id}/events?${q}`);
+  // 会话已由 POST /research 创建，订阅不再携带 intent（resume 模式带 resume=true）
+  const q = resume ? '?resume=true' : '';
+  es = new EventSource(`${base()}/research/${id}/events${q}`);
   es.onmessage = (ev) => {
     let payload;
     try { payload = JSON.parse(ev.data); } catch { return; }
@@ -235,8 +252,13 @@ async function sendAction(decision) {
     if (!resp.ok) { log('审批失败：HTTP ' + resp.status, 'err'); return; }
     const data = await resp.json();
     log('审批完成，状态：' + data.status, 'ok');
-    // action 端点同步跑完 resume，直接拉取报告
-    await loadReport(currentId);
+    // action 端点只改状态、不执行阶段：按 next_action 续跑（?resume=true）
+    if (data.next_action === 'resume') {
+      log('继续执行（resume）…', 'stage');
+      subscribeEvents(currentId, true);
+    } else {
+      log('未收到 resume 指令，任务不会自动继续', 'err');
+    }
   } catch (e) {
     log('审批网络错误：' + e.message, 'err');
   }

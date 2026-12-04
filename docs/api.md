@@ -8,10 +8,17 @@
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| POST | `/research` | 创建调研任务（异步） |
-| GET | `/research/{run_id}` | 查询任务状态与结果 |
-| GET | `/research/{run_id}/events` | SSE 流式进度（挂在 run_id 下，避免路径冲突） |
-| POST | `/research/{run_id}/action` | HITL 审批（confirm / retry） |
+| POST | `/api/v1/research` | 创建调研任务（异步）：`{intent, depth, model}` → `{run_id, status}`，**run_id 由后端生成** |
+| GET | `/api/v1/research?limit=N` | 会话列表 |
+| GET | `/api/v1/research/{run_id}/state` | 结构化全局状态（阶段 / 进度 / 产物注册表 / `next_action`） |
+| GET | `/api/v1/research/{run_id}/artifacts/{name}` | 下载中间产物（plan / outline / report / sources / context / metrics / review） |
+| POST | `/api/v1/research/{run_id}/follow` | 追问（非流式） |
+| POST | `/api/v1/research/{run_id}/follow/stream` | 追问（SSE 流式，主 UI 使用） |
+| DELETE | `/api/v1/research/{run_id}/follow/{index}` | 删除指定追问 |
+| DELETE | `/api/v1/research/{run_id}` | 删除会话 |
+| GET | `/api/v1/research/{run_id}` | 查询任务状态与结果 |
+| GET | `/api/v1/research/{run_id}/events` | SSE 流式进度（挂在 run_id 下，避免路径冲突） |
+| POST | `/api/v1/research/{run_id}/action` | HITL 审批（confirm / retry）；**只改状态不执行阶段**，响应带 `next_action`（=resume 时前端订阅 `?resume=true`） |
 
 ---
 
@@ -52,7 +59,7 @@ pending → running ⇄ waiting_approval → completed
 
 语义：创建任务后**立即返回 run_id**，调研在后台执行（异步，见 `operations.md`）。
 
-### 3.2 GET /research/{run_id}（查询）
+### 3.2 GET /api/v1/research/{run_id}（查询）
 
 响应：
 ```json
@@ -66,7 +73,7 @@ pending → running ⇄ waiting_approval → completed
 
 `status` 为 waiting_approval 时，额外返回 `approval_hint`（待确认的阶段）。
 
-### 3.3 GET /research/{run_id}/events（SSE 进度）
+### 3.3 GET /api/v1/research/{run_id}/events（SSE 进度）
 
 事件流：
 ```
@@ -76,7 +83,7 @@ data: {"node": "verify"}
 data: [DONE]
 ```
 
-### 3.4 POST /research/{run_id}/action（HITL 审批）
+### 3.4 POST /api/v1/research/{run_id}/action（HITL 审批）
 
 请求：
 ```json

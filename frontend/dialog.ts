@@ -1,9 +1,5 @@
 import { reports, type Report, type ReportDepth, type EvidenceStrength, type SectionKind, type Section } from './mock';
-import {
-  matchReportFromBackend,
-  followFromBackend,
-  sendActionToBackend,
-} from './demoApi';
+import { push, setPath } from './router';
 import {
   esc,
   fmtTime,
@@ -18,6 +14,7 @@ import {
 } from './common';
 import {
   startRealResearch,
+  createResearch,
   resumeRealResearch,
   getRealRun,
   getRealState,
@@ -472,7 +469,6 @@ function handleConfirm(rt: CardRuntime): void {
   }
   if (!rt.hitlResolve) return;
   closePanel(rt);
-  sendActionToBackend('confirm', rt.report.id, rt.index, '');
   const r = rt.hitlResolve;
   rt.hitlResolve = null;
   r('confirmed');
@@ -510,7 +506,6 @@ async function handleRetry(rt: CardRuntime): Promise<void> {
   const feedback = (input?.value ?? '').trim();
   if (input) input.value = '';
   closePanel(rt);
-  sendActionToBackend('retry', rt.report.id, rt.index, feedback);
 
   const stageEl = rt.stageEls[rt.index];
   if (!stageEl) return;
@@ -804,8 +799,56 @@ function finishCard(rt: CardRuntime): void {
 }
 
 /* ---------------- 阅读模式（卡片内切换：调研过程 <-> 完整报告） ---------------- */
+
+/* ---------------- 独立报告页（路由 /report/:id） ---------------- */
+
+/**
+ * 渲染独立报告页：从后端取回报告整页展示，不依赖卡片内存态。
+ * 价值：URL 可分享、刷新直达、浏览器前进后退可用。
+ */
+export async function openReportPage(runId: string): Promise<void> {
+  const chat = document.getElementById('chat')!;
+  chat.innerHTML =
+    '<div class="research-card"><div class="main-card"><div class="document-area" style="padding:24px;color:var(--ink-dim);">正在加载报告…</div></div></div>';
+  const detail = await getRealRun(runId);
+  if (!detail?.report) {
+    chat.innerHTML =
+      '<div class="research-card"><div class="main-card"><div class="document-area" style="padding:24px;color:var(--ink-dim);">报告不存在或尚未生成完成。</div></div></div>';
+    setStatus('报告不可用', 'idle');
+    return;
+  }
+  const depth: ReportDepth = detail.depth === 'simple' ? 'simple' : 'deep';
+  const mapped = mapRealReport(runId, detail.report.topic || '真实调研', depth, detail.report);
+  let body: string;
+  try {
+    body = fullReportHtml(mapped, depth);
+  } catch (err) {
+    console.error('[openReportPage] 报告渲染失败', err);
+    body = `<div class="report-render-error" style="padding:40px;color:#b04a3a;">报告渲染失败：${esc(String((err as Error)?.message ?? err))}</div>`;
+  }
+  chat.innerHTML = `
+    <div class="research-card" data-report-page="${esc(runId)}">
+      <div class="main-card">
+        <div class="report-page-bar">
+          <button class="back-btn" data-act="back-to-research">← 返回调研过程</button>
+          <span class="report-page-title">${esc(mapped.topic || '调研报告')}</span>
+        </div>
+        <div class="document-area">${body}</div>
+      </div>
+    </div>`;
+  chat.querySelector('[data-act="back-to-research"]')?.addEventListener('click', () => {
+    push({ name: 'research', id: runId });
+  });
+  setStatus('报告阅读', 'ok');
+}
+
 function enterReader(rt: CardRuntime): void {
   if (!rt.finished) return;
+  // 真实模式：跳独立报告页（URL 可分享、可刷新直达）
+  if (rt.real && rt.runId) {
+    push({ name: 'report', id: rt.runId });
+    return;
+  }
   rt.card.classList.add('reader-mode');
   closePanel(rt);
   const doc = docArea(rt);
@@ -826,6 +869,11 @@ function enterReader(rt: CardRuntime): void {
 }
 
 function exitReader(rt: CardRuntime): void {
+  // 真实模式：报告是独立路由，返回即回到调研过程路由
+  if (rt.real && rt.runId) {
+    push({ name: 'research', id: rt.runId });
+    return;
+  }
   rt.card.classList.remove('reader-mode');
   const doc = docArea(rt);
   if (doc && rt.reportShown) {
@@ -937,10 +985,8 @@ function appendAfter(rt: CardRuntime, html: string): void {
   if (el instanceof HTMLElement) rt.tail = el;
 }
 
-/** 追问回答由 Python 后端模拟；后端不可用时降级到本地模板 */
+/** 追问本地模板回复（demo 路径；真实模式的追问走后端流式接口 streamRealFollow） */
 async function followReply(r: Report, q0: string, model: string): Promise<{ label: string; bullets: string[] }> {
-  const remote = await followFromBackend(q0, r.id, model);
-  if (remote.bullets.length > 0 && !remote.label.includes('降级')) return remote;
   return {
     label: `追问 · ${r.domain} · ${MODEL_LABEL[model] ?? model}`,
     bullets: [
@@ -1224,8 +1270,8 @@ export async function sendMessage(text: string): Promise<void> {
   document.getElementById('welcome')?.remove();
   /* 用户输入不再单独渲染气泡，直接展示在卡片头部「正在深度调研：」之后 */
 
-  // 报告由后端按意图匹配并下发；后端不可用时降级到已注入的本地容器
-  const report = (await matchReportFromBackend(query)) ?? Object.values(reports)[0] ?? null;
+  // 报告匹配（demo 路径）：从本地已注入的报告容器中取
+  const report = Object.values(reports)[0] ?? null;
   if (!report) {
     setStatus('后端未连接', 'idle');
     return;
@@ -1954,7 +2000,12 @@ function createDecisionFlow(
           // 立刻把用户填的修改意见写在阶段标题下（重做结果追加在其后）
           insertFeedbackNote(rt, idx, round === 'plan' ? '调研规划' : '报告大纲', feedback);
         }
-        await realAction(runId, decision, feedback);
+        const res = await realAction(runId, decision, feedback);
+        // 后端 action 端点只改状态、不执行阶段；按返回的 next_action 决定是否续跑
+        if (!res || res.next_action !== 'resume') {
+          setBanner(rt, '审批未生效，未继续执行');
+          return;
+        }
         // 确认大纲后立即启动撰写工作卡：进度条随报告生成实时走，
         // 不再等后端写完才由 synthesize 事件创建（那样会显示 00:00）
         if (decision === 'confirm' && round === 'outline') startRealStage(rt, 2);
@@ -1982,18 +2033,22 @@ function createDecisionFlow(
   return awaitDecision;
 }
 
-async function sendRealResearch(query: string): Promise<void> {
+async function sendRealResearch(query: string): Promise<string | null> {
   dockComposer();
   document.getElementById('welcome')?.remove();
   hideFollowDock();
   setDepthLocked(true);
 
   const chat = document.getElementById('chat')!;
-  const runId = crypto.randomUUID
-    ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
-    : Math.random().toString(16).slice(2, 10);
   const depth = state.depth;
   const model = state.model === 'pro' ? 'pro' : 'flash';
+  // 会话由后端创建（run_id 由服务端生成，避免前端自造 id 冲突）
+  const created = await createResearch({ intent: query, depth, model });
+  if (!created) {
+    setStatus('创建失败', 'idle');
+    return null;
+  }
+  const runId = created.run_id;
 
   const placeholder = makePlaceholderReport(runId, query);
   chat.insertAdjacentHTML('beforeend', userMsgHtml(query));
@@ -2020,7 +2075,7 @@ async function sendRealResearch(query: string): Promise<void> {
   // 两级 HITL：调研规划审核 → 报告大纲审核
   const awaitDecision = createDecisionFlow(rt, runId);
 
-  const close = startRealResearch(runId, query, depth, model, (ev) => {
+  const close = startRealResearch(runId, (ev) => {
     if (ev.type === 'stage') {
       const idx = REAL_STAGE_INDEX[ev.stage] ?? -1;
       if (idx < 0) return;
@@ -2046,6 +2101,9 @@ async function sendRealResearch(query: string): Promise<void> {
 
   // 启动后延迟刷新一次后端历史（让「进行中」尽快出现在侧栏）
   window.setTimeout(() => void loadRealHistory(), 1000);
+  // 静默同步地址（视图已在渲染中，不触发路由恢复）：刷新后仍能直达该会话
+  setPath({ name: 'research', id: runId });
+  return runId;
 }
 
 /** 内部阶段 → 前端三步阶段下标：plan→0，research→1，outline/report/done→2。 */

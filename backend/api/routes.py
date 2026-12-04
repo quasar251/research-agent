@@ -1,27 +1,74 @@
-"""REST 端点：research 任务的 CRUD + action + follow。
+"""REST 端点：research 任务的 CRUD + 创建 + action + artifact + follow。
 
-契约对齐 frontend/realApi.ts：
-  GET    /research?limit=N      → {items, next_cursor?}
-  GET    /research/{run_id}     → {run_id, status, report?, metrics?, stage_data?, error?}
-  DELETE /research/{run_id}     → {run_id, deleted: true}
-  POST   /research/{run_id}/action  body {action, feedback?} → {run_id, status}
-  POST   /research/{run_id}/follow  body {question}          → {run_id, answer}
+全部挂在 /api/v1 前缀下（见 api/app.py），契约对齐 frontend/realApi.ts：
+  POST   /research                      body {intent, depth?, model?} → {run_id, status, created_at}
+  GET    /research?limit=N              → {items}
+  GET    /research/{run_id}             → {run_id, status, report?, metrics?, stage_data?, error?}
+  GET    /research/{run_id}/state       → 结构化全局状态（含 next_action）
+  GET    /research/{run_id}/artifacts/{name} → 中间产物（dict/list → JSON，文本 → markdown）
+  DELETE /research/{run_id}             → {run_id, deleted: true}
+  POST   /research/{run_id}/action      body {action, feedback?} → {run_id, status, stage, next_action}
+  POST   /research/{run_id}/follow      body {question} → {run_id, answer, ok}
+  POST   /research/{run_id}/follow/stream → SSE 增量
+  DELETE /research/{run_id}/follow/{index} → {run_id, deleted: true}
 
-action 是 HITL 触发信号（阶段 2 由 resume SSE 订阅执行）：
-  confirm → 状态改为 running，前端 resume 订阅 SSE 跑阶段 2（真实进度）
-  retry   → 状态改回 waiting_approval，前端重新走审批
+执行权归 SSE：创建只落记录，阶段推进由 GET /research/{id}/events 触发。
+action 只改状态、不执行阶段，响应回 next_action；客户端收到后订阅 ?resume=true。
 """
 import json
+import uuid
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 
 from ..stages.followup import answer_followup, stream_followup
 from ..storage.runs import get_store
+from ..storage.schema import state_view
 
 router = APIRouter()
+
+
+def _next_action(store, run_id: str) -> str:
+    """该 run 的下一步动作（report / approval / resume / error / none）。
+
+    与 GET /research/{id}/state 同源，避免两处判定漂移。
+    """
+    rec = store.get(run_id)
+    return state_view(rec)["next_action"] if rec else "none"
+
+
+class CreateRequest(BaseModel):
+    """创建调研请求：只建会话记录，不启动执行（执行由 SSE 订阅触发）。"""
+
+    intent: str
+    depth: str = "deep"
+    model: str = "flash"
+
+
+@router.post("/research")
+async def create_research(body: CreateRequest):
+    """显式创建调研会话：run_id 由后端生成，执行仍由首次 SSE 订阅触发。
+
+    与旧的「前端自造 run_id + GET /events?intent=…」等价，但 run_id 由服务端保证唯一。
+    """
+    intent = (body.intent or "").strip()
+    if not intent:
+        raise HTTPException(400, "intent is required")
+    store = get_store()
+    run_id = uuid.uuid4().hex[:8]
+    depth = "simple" if body.depth == "simple" else "deep"
+    model = body.model if body.model in ("flash", "pro") else "flash"
+    rec = store.create(run_id, intent, depth, model)
+    return {
+        "run_id": run_id,
+        "status": rec.get("status", "pending"),
+        "created_at": rec.get("created_at"),
+        "intent": intent,
+        "depth": depth,
+        "model": model,
+    }
 
 
 class ActionRequest(BaseModel):
@@ -116,7 +163,13 @@ async def handle_action(run_id: str, body: ActionRequest):
             run_id, awaiting=None, status="running",
             note=f"用户确认了{stage}审批",
         )
-        return {"run_id": run_id, "status": "running", "stage": run.get("stage")}
+        return {
+            "run_id": run_id,
+            "status": "running",
+            "stage": run.get("stage"),
+            # 本端点只改状态、不执行阶段；客户端据此订阅 ?resume=true 继续推进
+            "next_action": _next_action(store, run_id),
+        }
 
     elif body.action == "retry":
         # 重新生成当前待审核内容：规划重做，大纲重做（复用已有检索素材）
@@ -139,9 +192,43 @@ async def handle_action(run_id: str, body: ActionRequest):
             note=note,
             **{feedback_key: feedback},
         )
-        return {"run_id": run_id, "status": "running", "stage": stage}
+        return {
+            "run_id": run_id,
+            "status": "running",
+            "stage": stage,
+            # 同上：只改状态，客户端需订阅 ?resume=true 继续推进
+            "next_action": _next_action(store, run_id),
+        }
 
     raise HTTPException(400, f"unknown action: {body.action}")
+
+
+@router.get("/research/{run_id}/artifacts/{name}")
+async def get_artifact(run_id: str, name: str):
+    """下载中间产物（plan / outline / report / sources / context / metrics / review）。
+
+    产物索引在 record["artifacts"]，内容本体在 record 顶层同名字段；
+    context 例外（存在 contexts 表）。
+    """
+    store = get_store()
+    run = store.get(run_id)
+    if not run:
+        raise HTTPException(404, "run not found")
+    art = (run.get("artifacts") or {}).get(name)
+    if not art:
+        raise HTTPException(404, "artifact not found")
+    ref = art.get("ref") or name
+    if name == "context":
+        content = store.get_context(run_id)
+    else:
+        content = run.get(ref)
+        if content is None:
+            content = run.get(name)
+    if content is None:
+        raise HTTPException(404, "artifact content not found")
+    if isinstance(content, (dict, list)):
+        return JSONResponse(content)
+    return PlainTextResponse(str(content), media_type="text/markdown; charset=utf-8")
 
 
 @router.post("/research/{run_id}/follow")

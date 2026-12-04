@@ -5037,3 +5037,26 @@ button {
   padding: 4px 8px;
   border-radius: 6px;
 }
+
+/* ---------------- 独立报告页（路由 /report/:id） ---------------- */
+.report-page-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--card-line);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--glass);
+  backdrop-filter: blur(8px);
+}
+
+.report-page-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

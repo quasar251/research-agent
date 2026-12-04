@@ -1,6 +1,5 @@
 import './style.css';
 import { suggestions, isDataReady, type ReportDepth } from './mock';
-import { loadDemoData } from './demoApi';
 import {
   esc,
   state,
@@ -26,7 +25,9 @@ import {
   sendMessage,
   bindChatEvents,
   openRealRun,
+  openReportPage,
 } from './dialog';
+import { startRouter, onRoute, currentRoute, push, type Route } from './router';
 import { realHistory, realHistoryState, loadRealHistory, setHistoryRefresh, deleteRealHistoryItem } from './history';
 import { bindAssistantKeys } from './assistant';
 import { welcomeHtml } from './views';
@@ -310,7 +311,8 @@ function bind(): void {
 
   document.getElementById('newBtn')!.addEventListener('click', () => {
     if (isConsoleOpen()) closeConsole();
-    showWelcome(suggestions);
+    // 走路由：URL 回到首页，applyRoute 负责渲染
+    push({ name: 'home' });
   });
 
   document.getElementById('consoleBtn')!.addEventListener('click', openConsole);
@@ -332,7 +334,8 @@ function bind(): void {
       const r = target.closest<HTMLElement>('[data-realrun]');
       if (r?.dataset.realrun) {
         if (isConsoleOpen()) closeConsole();
-        void openRealRun(r.dataset.realrun);
+        // 走路由：URL 同步为 /research/:id，applyRoute 负责恢复会话
+        push({ name: 'research', id: r.dataset.realrun });
       }
       return;
     }
@@ -380,6 +383,25 @@ setTasksRefresh(renderSidebar);
 setHistoryRefresh(renderSidebar);
 const chat = document.getElementById('chat')!;
 
+/** 路由 → 视图：唯一的路由渲染入口（push / popstate 都走这里） */
+async function applyRoute(r: Route): Promise<void> {
+  switch (r.name) {
+    case 'research':
+      if (r.id) await openRealRun(r.id);
+      return;
+    case 'report':
+      if (r.id) await openReportPage(r.id);
+      return;
+    case 'home':
+      showWelcome(suggestions);
+      return;
+    case 'compare':
+    case 'console':
+      // 对比 / 控制台暂未接入路由，仍使用 overlay
+      return;
+  }
+}
+
 /** 数据由 Python 后端提供：先拉取，再渲染界面（未就绪时给出明确提示） */
 async function boot(): Promise<void> {
   // 真实模式：不依赖 mock 后端，直接进入可交互界面（send 走 /research）
@@ -389,15 +411,17 @@ async function boot(): Promise<void> {
     bind();
     await loadRealHistory(); // 从后端 TaskStore 加载历史
     setStatus('真实模式 · 待命中', 'idle');
+    // 路由：绑定 popstate + 应用初始路由（支持刷新直达 /report/:id）
+    startRouter();
+    onRoute((r) => void applyRoute(r));
+    void applyRoute(currentRoute());
     return;
   }
 
-  chat.innerHTML = '<div class="boot-loading">正在从后端加载演示数据…</div>';
-  await loadDemoData();
-
+  // 演示数据服务（backend_mock）已下线：demo 模式无内置数据，直接给出明确提示
   if (!isDataReady()) {
-    chat.innerHTML = '<div class="boot-error">后端未就绪：请运行 <code>python backend_mock/server.py</code> 后刷新页面，或切换到「真实模式」。</div>';
-    setStatus('后端未连接', 'idle');
+    chat.innerHTML = '<div class="boot-error">演示数据服务已下线，当前仅支持「真实模式」（需先启动后端 <code>python backend/serve.py</code>）。</div>';
+    setStatus('演示数据不可用', 'idle');
     bind();
     return;
   }
