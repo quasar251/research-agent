@@ -864,6 +864,19 @@ def _extract_takeaways(markdown: str) -> list[dict[str, Any]]:
 
 _CHART_TYPES = {"trend", "compare", "share", "timeline", "radar", "funnel", "bubble"}
 
+# 各图表类型的主数据字段：前端按 type 读取该字段，缺失会导致渲染崩溃
+_CHART_PRIMARY_FIELD = {
+    "trend": "points",
+    "bubble": "points",
+    "compare": "items",
+    "share": "items",
+    "timeline": "items",
+    "funnel": "steps",
+    "radar": "axes",
+}
+# LLM 常统一输出 points（元素为 {label, value}）；这些类型的主字段结构与之兼容，可直接复用
+_POINTS_COMPAT_TYPES = {"compare", "share", "funnel"}
+
 # LLM 直出的图表 JSON 围栏：chart-spec / charts 直接剥离；json 围栏仅在
 # 内容确为 {"charts": [...]} 图表结构时剥离
 _CHART_FENCE_RE = re.compile(r"```(?:chart-spec|charts)\s*\n.*?\n```\s*", re.S | re.I)
@@ -926,10 +939,24 @@ def _extract_chart_spec(markdown: str) -> list[dict[str, Any]]:
     for chart in charts:
         if not isinstance(chart, dict) or chart.get("type") not in _CHART_TYPES:
             continue
-        for key in ("items", "points"):
+        ctype = chart.get("type")
+        # name -> label 兼容（LLM 可能用 name 代替 label）
+        for key in ("items", "points", "steps"):
             for item in chart.get(key) or []:
                 if isinstance(item, dict) and "label" not in item and "name" in item:
                     item["label"] = item.pop("name")
+        # LLM 常统一输出 points：对元素结构兼容的类型，缺主字段时用 points 补齐，
+        # 否则前端按 type 读取 items/steps 会拿到 undefined 而渲染崩溃
+        primary = _CHART_PRIMARY_FIELD.get(ctype)
+        if primary and ctype in _POINTS_COMPAT_TYPES and not chart.get(primary):
+            pts = chart.get("points")
+            if isinstance(pts, list) and pts:
+                chart[primary] = pts
+        # 主数据字段缺失或为空 → 丢弃坏图表，绝不透传给前端
+        if primary:
+            val = chart.get(primary)
+            if not isinstance(val, list) or not val:
+                continue
         result.append(chart)
         if len(result) >= 4:
             break

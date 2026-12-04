@@ -1,0 +1,303 @@
+"""报告审查 agent（reviewer）的单元测试。
+
+覆盖：
+- 机械层 / 语义层的 fatal / fixable 分类
+- JSON 解析容错
+- 聚合与 ok / status 判定
+- LLM 不可用时降级（不抛错）
+- 语义层致命触发返工
+- 超轮次达上限
+全程 monkeypatch，不依赖网络。
+"""
+import asyncio
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from backend.app.adapter import reviewer  # noqa: E402
+from backend.app.adapter.reviewer import (  # noqa: E402
+    _build_feedback,
+    _classify,
+    _compact_for_frontend,
+    embed_review,
+    review_report,
+)
+from backend.app.adapter.planner import _parse_json  # noqa: E402
+
+
+# 用假模块替换重依赖 researcher.utils.llm，避免测试触发 langchain/pandas 导入
+class _FakeLLM:
+    def __init__(self):
+        self.calls = []
+        self._responder = None
+
+    def set(self, responder):
+        self._responder = responder
+
+    async def create_chat_completion(self, **kwargs):
+        self.calls.append(kwargs)
+        if self._responder is None:
+            raise RuntimeError("no responder set")
+        return self._responder(**kwargs)
+
+
+@pytest.fixture
+def fake_llm(monkeypatch):
+    import types
+
+    mod = types.ModuleType("researcher.utils.llm")
+    fake = _FakeLLM()
+    mod.create_chat_completion = fake.create_chat_completion
+    monkeypatch.setitem(sys.modules, "researcher.utils.llm", mod)
+    monkeypatch.setattr("backend.app.adapter.researcher.load_context", lambda rid: "context text")
+    return fake
+
+
+CFG = SimpleNamespace(
+    smart_llm_model="",
+    smart_llm_provider="",
+    fast_llm_model="m",
+    fast_llm_provider="p",
+    fast_token_limit=1000,
+    llm_kwargs={},
+)
+
+
+def _clean_structure():
+    return {
+        "ok": True,
+        "missing": [],
+        "suggested": [],
+        "coverage": 1.0,
+        "invariants": [],
+        "quality": {
+            "citation_ok": True,
+            "citation_issues": 0,
+            "claim_ok": True,
+            "claim_issues": 0,
+        },
+    }
+
+
+def _run(structure=None, takeaways=None, body="<p>正文引用 [1] 来源A</p>", review_rounds=0):
+    return {
+        "run_id": "t",
+        "review_rounds": review_rounds,
+        "sources": [{"url": "https://a.com", "title": "来源A", "grade": "P1"}],
+        "report": {
+            "structure": structure or _clean_structure(),
+            "citations": [{"title": "来源A", "source": "https://a.com"}],
+            "sections": [{"paragraphs": [body]}],
+            "takeaways": takeaways or [{"text": "市场规模达 100 亿元"}],
+            "summary": "<p>摘要内容</p>",
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# _parse_json 容错
+# ---------------------------------------------------------------------------
+
+
+class TestParseJson:
+    def test_fence_wrapped(self):
+        assert _parse_json("```json\n{\"a\": 1}\n```") == {"a": 1}
+
+    def test_leading_text_extracted(self):
+        # 文本里夹带的 JSON 也能被提取（planner._parse_json 找首个 { 到末个 }）
+        assert _parse_json("好的，结果如下：{\"b\": 2}") == {"b": 2}
+
+    def test_plain_text_returns_empty(self):
+        assert _parse_json("这段不是 json") == {}
+
+    def test_empty(self):
+        assert _parse_json("") == {}
+
+
+# ---------------------------------------------------------------------------
+# 机械层 / 语义层分类
+# ---------------------------------------------------------------------------
+
+
+class TestClassify:
+    def test_citation_fatal_and_fixable(self):
+        mech = {
+            "citation": {
+                "fatal": [{"n": 1, "issue": "来源不在证据池", "detail": "d", "suggestion": "s"}],
+                "fixable": [{"n": 2, "issue": "未被正文引用", "detail": "", "suggestion": ""}],
+            },
+            "claim": {"claims": []},
+            "structure": {"missing": [], "suggested": []},
+        }
+        fatal, fixable = _classify(mech, {"fatal": [], "fixable": []})
+        assert any(f["dim"] == "citation" and f["ref"] == "[1]" for f in fatal)
+        assert any(f["dim"] == "citation" and f["ref"] == "[2]" for f in fixable)
+
+    def test_structure_missing_is_fatal_suggested_is_fixable(self):
+        mech = {
+            "citation": {"fatal": [], "fixable": []},
+            "claim": {"claims": []},
+            "structure": {"missing": ["执行摘要"], "suggested": ["技术趋势"]},
+        }
+        fatal, fixable = _classify(mech, {"fatal": [], "fixable": []})
+        assert any(f["dim"] == "structure" and "执行摘要" in f["issue"] for f in fatal)
+        assert any(f["dim"] == "structure" and "技术趋势" in f["issue"] for f in fixable)
+
+    def test_claim_mechanical_never_fatal(self):
+        mech = {
+            "citation": {"fatal": [], "fixable": []},
+            "claim": {
+                "claims": [
+                    {"text": "市场 100 亿", "verdict": "insufficient"},
+                    {"text": "增长 20%", "verdict": "partial"},
+                ]
+            },
+            "structure": {"missing": [], "suggested": []},
+        }
+        fatal, fixable = _classify(mech, {"fatal": [], "fixable": []})
+        assert not any(f["dim"] == "claim" for f in fatal)
+        assert len(fixable) == 2 and all(f["dim"] == "claim" for f in fixable)
+
+    def test_semantic_refute_fatal_doubt_fixable(self):
+        mech = {
+            "citation": {"fatal": [], "fixable": []},
+            "claim": {"claims": []},
+            "structure": {"missing": [], "suggested": []},
+        }
+        sem = {
+            "fatal": [
+                {"claim": "x", "verdict": "refute", "load_bearing": True,
+                 "confidence": "high", "evidence": "", "conflict": False, "note": ""}
+            ],
+            "fixable": [
+                {"claim": "y", "verdict": "doubt", "load_bearing": False,
+                 "confidence": "low", "evidence": "", "conflict": False, "note": ""}
+            ],
+        }
+        fatal, fixable = _classify(mech, sem)
+        assert len(fatal) == 1 and fatal[0]["dim"] == "semantic"
+        assert len(fixable) == 1 and fixable[0]["dim"] == "semantic"
+
+
+class TestHelpers:
+    def test_build_feedback_contains_fatal(self):
+        fb = _build_feedback(
+            [{"dim": "citation", "issue": "编造引用", "suggestion": "删除"}], []
+        )
+        assert "编造引用" in fb and "致命" in fb
+
+    def test_compact_shape(self):
+        rev = {
+            "round": 2, "status": "pass", "ok": True,
+            "fatal_count": 0, "fixable_count": 1,
+            "semantic": {"ran": True},
+            "fatal": [], "fixable": [{"dim": "claim", "issue": "x", "detail": "d"}],
+        }
+        c = _compact_for_frontend(rev)
+        assert c["ok"] and c["semantic_ran"] and c["fixable_count"] == 1
+        assert c["fixable"][0]["dim"] == "claim"
+
+    def test_embed_review_into_structure(self):
+        report = {"structure": {"ok": True}}
+        out = embed_review(report, {"round": 1, "status": "pass", "ok": True,
+                                    "fatal_count": 0, "fixable_count": 0,
+                                    "semantic": {"ran": False}, "fatal": [], "fixable": []})
+        assert out["structure"]["review"]["ok"] is True
+        # 不污染原 report
+        assert "review" not in report["structure"]
+
+
+# ---------------------------------------------------------------------------
+# review_report 端到端（LLM 全部 monkeypatch）
+# ---------------------------------------------------------------------------
+
+
+class TestReviewReport:
+    def test_pass_when_clean(self, fake_llm):
+        fake_llm.set(lambda **kw: '{"findings": []}')
+        r = asyncio.run(review_report(_run(), cfg=CFG, max_rounds=2))
+        assert r["ok"] is True
+        assert r["status"] == "pass"
+        assert r["semantic"]["ran"] is True
+        assert r["feedback"] == ""
+
+    def test_rework_on_semantic_refute(self, fake_llm):
+        findings = {
+            "findings": [
+                {
+                    "claim": "市场规模达 100 亿元",
+                    "verdict": "refute",
+                    "load_bearing": True,
+                    "confidence": "high",
+                    "evidence": "来源A显示 50 亿",
+                    "conflict": True,
+                    "note": "数字矛盾",
+                }
+            ]
+        }
+        fake_llm.set(lambda **kw: json.dumps(findings, ensure_ascii=False))
+        r = asyncio.run(review_report(_run(), cfg=CFG, max_rounds=2))
+        assert r["ok"] is False
+        assert r["status"] == "rework"
+        assert r["feedback"]  # 非空，用于返工
+        assert any(f["dim"] == "semantic" for f in r["fatal"])
+
+    def test_load_bearing_insufficient_is_fatal(self, fake_llm):
+        findings = {"findings": [{"claim": "x", "verdict": "insufficient",
+                                  "load_bearing": True, "confidence": "high",
+                                  "evidence": "", "conflict": False, "note": ""}]}
+        fake_llm.set(lambda **kw: json.dumps(findings))
+        r = asyncio.run(review_report(_run(), cfg=CFG, max_rounds=2))
+        assert r["status"] == "rework"
+        assert any(f["verdict"] == "insufficient" for f in r["semantic"]["fatal"])
+
+    def test_doubt_only_is_fixable_not_rework(self, fake_llm):
+        # takeaway 不含数字，避免机械层数值主张计入 fixable，只看语义 doubt
+        findings = {"findings": [{"claim": "x", "verdict": "doubt",
+                                  "load_bearing": False, "confidence": "medium",
+                                  "evidence": "", "conflict": False, "note": ""}]}
+        fake_llm.set(lambda **kw: json.dumps(findings))
+        r = asyncio.run(review_report(_run(takeaways=[{"text": "行业前景良好"}]), cfg=CFG, max_rounds=2))
+        assert r["ok"] is True
+        assert r["status"] == "pass"
+        assert r["fixable_count"] == 1
+        assert r["fixable"][0]["dim"] == "semantic"
+
+    def test_llm_failure_degrades_no_throw(self, fake_llm):
+        def boom(**kw):
+            raise RuntimeError("network down")
+
+        fake_llm.set(boom)
+        # 机械层干净 → 降级后仍 pass，不抛异常
+        r = asyncio.run(review_report(_run(), cfg=CFG, max_rounds=2))
+        assert r["semantic"]["ran"] is False
+        assert "raw_error" in r["semantic"]
+        assert r["status"] == "pass"
+
+    def test_llm_returns_empty_findings(self, fake_llm):
+        fake_llm.set(lambda **kw: "")
+        r = asyncio.run(review_report(_run(), cfg=CFG, max_rounds=2))
+        assert r["semantic"]["ran"] is False
+        assert r["status"] == "pass"
+
+    def test_max_rounds_exceeded_delivers(self, fake_llm):
+        fake_llm.set(lambda **kw: '{"findings": []}')
+        bad_struct = _clean_structure()
+        bad_struct["ok"] = False
+        bad_struct["missing"] = ["执行摘要"]  # 机械层致命
+        run = _run(structure=bad_struct, review_rounds=5)  # round_num=6 > max_rounds=2
+        r = asyncio.run(review_report(run, cfg=CFG, max_rounds=2))
+        assert r["status"] == "max_rounds_exceeded"
+        assert r["feedback"] == ""
+        assert r["ok"] is False
+
+    def test_review_round_increments_from_run(self, fake_llm):
+        fake_llm.set(lambda **kw: '{"findings": []}')
+        run = _run(review_rounds=1)
+        r = asyncio.run(review_report(run, cfg=CFG, max_rounds=2))
+        assert r["round"] == 2

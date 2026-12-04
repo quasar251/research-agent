@@ -1458,6 +1458,41 @@ button {
   background: var(--gold);
 }
 
+.report-structure.is-error {
+  color: #b04a3a;
+  border-color: color-mix(in srgb, #b04a3a 40%, transparent);
+}
+
+.report-structure.is-error .rs-dot {
+  background: #b04a3a;
+}
+
+/* 报告审查 agent 可展开明细 */
+.review-detail {
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+.review-detail summary {
+  cursor: pointer;
+  user-select: none;
+}
+.review-detail ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.review-detail li {
+  margin: 3px 0;
+  line-height: 1.5;
+}
+.review-detail .rv-fatal {
+  color: #b04a3a;
+}
+.review-detail .rv-fixable {
+  color: var(--gold);
+}
+
 /* 报告数据洞察图表（插入到所属章节末尾，横向铺满） */
 .section-charts {
   display: flex;

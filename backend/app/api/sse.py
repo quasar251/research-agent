@@ -4,7 +4,8 @@
   plan     → LLM 生成调研规划          → approval("plan")    → 下一步 research
   research → 按审核子任务检索 + 生成大纲 → approval("outline") → 下一步 report
   outline  → 仅重新生成大纲（retry）     → approval("outline") → 下一步 report
-  report   → 按审核大纲撰写完整报告      → done
+  report   → 按审核大纲撰写完整报告      → 下一步 review
+  review   → 独立审查报告（致命自动返工 report，最多 MAX_REVIEW_ROUNDS 轮）→ done
 
 SSE 订阅：
   GET /research/{run_id}/events?intent=&depth=&model=   首次：执行 plan
@@ -25,7 +26,6 @@ from starlette.responses import StreamingResponse
 
 from ..store.runs import get_store
 from ..adapter.researcher import (
-    CONTEXT_DIR,
     load_context,
     run_stage_outline,
     run_stage_plan,
@@ -55,8 +55,12 @@ _STAGE_TO_DISPLAY = {
     "research": "collect",
     "outline": "synthesize",
     "report": "synthesize",
+    "review": "synthesize",
     "done": "synthesize",
 }
+
+# 报告审查最大返工轮次：超过则交付当前版本（防死循环）
+MAX_REVIEW_ROUNDS = 2
 
 # 正在运行的 worker：run_id -> 事件队列
 _runners: dict[str, asyncio.Queue] = {}
@@ -199,7 +203,9 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
             model = run.get("model", "flash")
 
             if stage == "plan":
-                plan = await run_stage_plan(query, model, run.get("plan_feedback") or "")
+                plan = await run_stage_plan(
+                    query, model, run.get("plan_feedback") or "", depth=depth
+                )
                 plan_data = build_plan_stage_data(plan)
                 plan_seconds = round(time.monotonic() - started, 1)
                 stage_seconds = dict(run.get("stage_seconds") or {})
@@ -265,7 +271,8 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                 )
                 store.register_artifact(
                     run_id, "context", "context", "research",
-                    f"{CONTEXT_DIR}/{run_id}.md",
+                    # 研究上下文存 SQLite 的 contexts 表
+                    f"contexts:{run_id}",
                     chars=len(result.get("context") or ""),
                 )
                 store.register_artifact(
@@ -319,6 +326,7 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                     sources=run.get("sources"),
                     costs=run.get("costs", 0.0),
                     stage_seconds=run.get("stage_seconds"),
+                    review_feedback=run.get("review_feedback") or "",
                 )
                 metrics = dict(report_result["metrics"])
                 metrics["stage_seconds"] = _merge_stage_seconds(
@@ -327,13 +335,13 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                 metrics["elapsed_seconds"] = round(
                     (run.get("elapsed_seconds") or 0) + (time.monotonic() - started), 1
                 )
+                # 报告写完不直接 done：进入 review 阶段独立审查（致命则自动返工）
                 store.update(
                     run_id,
-                    stage="done",
-                    status="completed",
+                    stage="review",
                     report=report_result["report"],
                     metrics=metrics,
-                    note="报告撰写完成",
+                    note="报告撰写完成，进入审查",
                 )
                 report_payload = report_result["report"] or {}
                 store.register_artifact(
@@ -345,8 +353,78 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                     run_id, "metrics", "metrics", "report", "metrics",
                     cost=metrics.get("cost", 0.0),
                 )
-                await q.put(done_event())
-                return
+                # 不 push done、不 return：循环回到顶部读 stage="review"
+                continue
+
+            if stage == "review":
+                from ..adapter.reviewer import embed_review, review_report
+
+                # 复用 synthesize 卡片显示审查进行中（前端不新增阶段卡片）
+                await on_progress("synthesize")
+                await emit_progress({"kind": "review", "detail": "开始审查报告…"})
+                run = store.get(run_id) or {}
+                rounds = int(run.get("review_rounds") or 0) + 1
+                exceeded = rounds > MAX_REVIEW_ROUNDS
+
+                review = await review_report(run, max_rounds=MAX_REVIEW_ROUNDS)
+                # 超轮次仍出最终结论，但标记为达上限并交付（不再返工）
+                if exceeded and not review.get("ok"):
+                    review["status"] = "max_rounds_exceeded"
+                    review["feedback"] = ""
+
+                report_with_review = embed_review(run.get("report") or {}, review)
+                store.update(
+                    run_id,
+                    review=review,
+                    review_rounds=rounds,
+                    report=report_with_review,
+                )
+                store.register_artifact(
+                    run_id, "review", "review", "review", "review",
+                    fatal=int(review.get("fatal_count") or 0),
+                    fixable=int(review.get("fixable_count") or 0),
+                )
+
+                if review.get("ok") or exceeded:
+                    store.update(
+                        run_id,
+                        stage="done",
+                        status="completed",
+                        note=(
+                            "报告审查通过"
+                            if review.get("ok")
+                            else "审查达最大返工次数，交付当前版本"
+                        ),
+                    )
+                    await emit_progress({
+                        "kind": "review",
+                        "detail": (
+                            "审查通过"
+                            if review.get("ok")
+                            else f"审查未通过（{review.get('fatal_count', 0)} 致命），达返工上限，交付当前版本"
+                        ),
+                    })
+                    await q.put(done_event())
+                    return
+
+                # fatal → 自动返工：写反馈，回到 report 阶段重写（无 HITL）
+                store.update(
+                    run_id,
+                    review_feedback=review.get("feedback") or "",
+                    stage="report",
+                    note=(
+                        f"审查发现 {review.get('fatal_count', 0)} 条致命问题，"
+                        f"自动返工（第 {rounds} 轮）"
+                    ),
+                )
+                await emit_progress({
+                    "kind": "review",
+                    "detail": (
+                        f"发现 {review.get('fatal_count', 0)} 条致命问题，自动返工重写（第 {rounds} 轮）"
+                    ),
+                })
+                # 不 return：循环重入 report 分支
+                continue
 
             # 未知阶段：直接结束
             store.update(run_id, stage="done", status="completed", note="未知阶段，直接结束")

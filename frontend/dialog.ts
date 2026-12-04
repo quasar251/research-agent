@@ -812,7 +812,12 @@ function enterReader(rt: CardRuntime): void {
   if (doc) {
     if (!rt.reportShown) {
       rt.savedDocHtml = doc.innerHTML;
-      doc.innerHTML = fullReportHtml(rt.report, rt.depth);
+      try {
+        doc.innerHTML = fullReportHtml(rt.report, rt.depth);
+      } catch (err) {
+        console.error('[enterReader] 报告渲染失败', err);
+        doc.innerHTML = `<div class="report-render-error" style="padding:40px;color:#b04a3a;">报告渲染失败：${esc(String((err as Error)?.message ?? err))}</div>`;
+      }
       rt.reportShown = true;
     }
     window.setTimeout(() => doc.scrollTo({ top: 0 }), 260);
@@ -1677,6 +1682,13 @@ function ensureCollectTasks(rt: CardRuntime): void {
 /** 阶段二：处理后端 progress 事件，实时更新任务清单（开始→进行中，完成→打勾 + 计数）。 */
 function handleCollectProgress(rt: CardRuntime, data: RealProgressData): void {
   if (!alive(rt) || !data || !data.kind) return;
+  // 报告审查阶段：复用 synthesize 卡片展示审查进度（不操作 collect 清单）
+  if (data.kind === 'review') {
+    const synth = realState(rt).work[2];
+    if (synth) synth.log(data.detail || '报告审查中…');
+    scrollDoc(rt);
+    return;
+  }
   // 懒构建：极端时序下 collect 阶段已启动但清单尚未建好时，先补建
   if (!realState(rt).collect?.built) ensureCollectTasks(rt);
   const S = realState(rt).collect;

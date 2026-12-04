@@ -36,6 +36,11 @@ htmlcov/
 *.sqlite-wal
 *.audit.jsonl
 
+# 会话存储（SQLite 单文件）
+data/research.db
+data/research.db-shm
+data/research.db-wal
+
 # 运行时生成的研究数据与临时文件
 data/contexts/
 outputs/

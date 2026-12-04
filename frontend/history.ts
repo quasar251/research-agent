@@ -1,4 +1,4 @@
-// 真实模式历史：记录由后端 RunStore（data/reports.json，原子写落盘）持久化，前端只负责加载与刷新侧栏。
+// 真实模式历史：记录由后端 RunStore（SQLite: data/research.db）持久化，前端只负责加载与刷新侧栏。
 // 与 demo 的 localStorage 会话（store.ts）相互独立。
 import { fetchRealRuns, deleteRealRun, type RealRunSummary } from './realApi';
 

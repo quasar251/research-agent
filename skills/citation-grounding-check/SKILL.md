@@ -37,4 +37,4 @@ description: 机械校验报告引用的存在性与内容一致性，守住可�
 - 管线位置：report_mapper.markdown_to_real_report 报告组装后执行，结果并入 structure.quality；
 - 前端展示：报告头部体检条（引用 ✓ 或 ⚠N，悬停显示问题详情）；
 - 编号与参考文献一一对应：`report_mapper._build_reference_section` / `_linkify_inline_citations`（格式层，已有）；
-- **语义层校验（引文是否真出现在来源原文中）尚未实现**——需要证据池保留原文片段与字符偏移，是下一步。
+- **语义层校验（引文/主张是否真被来源支撑）已由 report-review 实现**：`backend/app/adapter/reviewer.py` 的语义层 pass 以独立立场核验承重主张与证据池的关系，输出 supported / doubt / refute / insufficient，refute 与无支撑承重主张触发返工。

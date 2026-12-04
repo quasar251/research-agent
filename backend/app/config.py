@@ -61,8 +61,13 @@ MODEL_MAP = {
     "pro": os.getenv("SMART_LLM", "deepseek:deepseek-chat"),
 }
 
-# 报告存储路径（JSON 文件）
-REPORT_STORE_PATH = os.getenv("REPORT_STORE_PATH", "data/reports.json")
+# 会话存储路径（SQLite 单文件）
+REPORT_STORE_PATH = os.getenv("REPORT_STORE_PATH", "data/research.db")
+
+# 旧版 JSON 存储：仅作为一次性迁移源（导入后不再使用，文件保留作备份）
+LEGACY_REPORT_PATHS = [
+    p for p in (os.getenv("LEGACY_REPORT_JSON"), "data/reports.json") if p
+]
 
 # 输出目录（researcher 写日志/产物）
 OUTPUTS_DIR = os.getenv("OUTPUTS_DIR", "outputs")

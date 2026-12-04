@@ -1,24 +1,26 @@
 """会话全局状态 schema（单会话 = run_id）。
 
-状态落在既有 data/reports.json 的单个 run 记录里，分三层：
+状态落在 SQLite（data/research.db）的会话记录里，分三层：
   兼容层  status / intent / stage / plan / report / metrics ...（前端契约不变）
   progress 当前阶段、进度百分比、追加式阶段历史（回答「到哪个阶段了」）
   artifacts 中间产物注册表（回答「中间产物是什么、在哪」）
 
 artifacts[name].ref 约定：
   - 普通字符串（如 "plan"）→ 同记录里的扁平字段名
-  - 以 "data/" 开头 → 磁盘文件路径
+  - "contexts:{run_id}" → SQLite contexts 表里的研究上下文
+  - 以 "data/" 开头 → 磁盘文件路径（历史遗留）
 """
 import time
 from typing import Any
 
 # 内部阶段（与 sse.py 状态机一致）；与前端展示阶段 align/collect/synthesize 解耦
-STAGE_ORDER = ["plan", "research", "outline", "report", "done"]
+STAGE_ORDER = ["plan", "research", "outline", "report", "review", "done"]
 STAGE_LABELS = {
     "plan": "任务规划",
     "research": "数据检索与深度分析",
     "outline": "大纲设计",
     "report": "报告生成",
+    "review": "报告审查",
     "done": "已完成",
 }
 
@@ -28,6 +30,7 @@ STAGE_PROGRESS = {
     "research": 0.45,
     "outline": 0.75,
     "report": 0.90,
+    "review": 0.96,
     "done": 1.0,
 }
 
@@ -86,6 +89,10 @@ def new_run(run_id: str, intent: str, depth: str, model: str) -> dict[str, Any]:
         # HITL 反馈与错误
         "plan_feedback": "",
         "outline_feedback": "",
+        # 报告审查：结果 / 返工反馈 / 返工轮次（防死循环）
+        "review": None,
+        "review_feedback": "",
+        "review_rounds": 0,
         # HITL 审批事件流（阶段 / 动作 / 用户输入），追加式
         "hitl_events": [],
         # 追问对话历史（问题 / 回答 / 时间 / 模型），追加式
@@ -205,6 +212,7 @@ def state_view(run: dict[str, Any]) -> dict[str, Any]:
         "feedback": {
             "plan": run.get("plan_feedback") or "",
             "outline": run.get("outline_feedback") or "",
+            "review": run.get("review_feedback") or "",
         },
         # HITL 审批事件（阶段 / 动作 / 用户输入），同一阶段可有多条
         "hitl_events": [dict(e) for e in (run.get("hitl_events") or []) if isinstance(e, dict)],

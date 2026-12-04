@@ -113,6 +113,28 @@ export type ReportChart =
   | FunnelChart
   | BubbleChart;
 
+/** 报告审查 agent 发现的单条问题 */
+export interface ReviewFinding {
+  dim: string;
+  code?: string;
+  issue: string;
+  detail?: string;
+  suggestion?: string;
+  ref?: string;
+}
+
+/** 报告审查摘要（来自后端 run.review 的 compact 子集，嵌入 structure.review） */
+export interface ReviewSummary {
+  round: number;
+  status: 'pass' | 'rework' | 'max_rounds_exceeded' | 'error';
+  ok: boolean;
+  fatal_count: number;
+  fixable_count: number;
+  semantic_ran: boolean;
+  fatal?: ReviewFinding[];
+  fixable?: ReviewFinding[];
+}
+
 /** 报告体检结果：必需要素是否齐备 + 推荐主题覆盖度 */
 export interface ReportStructure {
   ok: boolean;
@@ -134,6 +156,8 @@ export interface ReportStructure {
     claim_supported?: number;
     claim_total?: number;
   };
+  /** 报告审查 agent 摘要（机械层 + LLM 语义层，致命已自动返工） */
+  review?: ReviewSummary;
   depth?: ReportDepth;
 }
 

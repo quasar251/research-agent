@@ -110,7 +110,7 @@ export interface StageData {
 
 /** 检索中实时里程碑（阶段二子任务开始/完成），前端据此实时更新任务清单。 */
 export interface RealProgressData {
-  /** 'subquery_start' | 'subquery_done' */
+  /** 'subquery_start' | 'subquery_done' | 'review' */
   kind?: string;
   /** 子任务文本（与规划阶段的 subtask / 原始 query 一致，用于匹配打勾） */
   query?: string;
@@ -122,6 +122,8 @@ export interface RealProgressData {
   source_count?: number;
   /** 仅 subquery_done 有：本任务检索到的来源（标题+链接），前端实时追加到文献卡片 */
   sources?: { title?: string; url?: string }[];
+  /** 仅 review 有：审查阶段的进度文案（如「发现 N 致命问题，自动返工」） */
+  detail?: string;
 }
 
 export type RealEvent =

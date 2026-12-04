@@ -6,15 +6,15 @@ CORS allow_origins=["*"]，前端 Vite 5173 可直接跨域调用。
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .config import REPORT_STORE_PATH
+from .config import LEGACY_REPORT_PATHS, REPORT_STORE_PATH
 from .store.runs import init_store
 from .api.routes import router as rest_router
 from .api.sse import router as sse_router
 
 
 def create_app() -> FastAPI:
-    # 初始化 run 存储
-    init_store(REPORT_STORE_PATH)
+    # 初始化 run 存储（SQLite；首次启动会自动导入旧版 JSON 记录）
+    init_store(REPORT_STORE_PATH, legacy_paths=LEGACY_REPORT_PATHS)
 
     app = FastAPI(title="research-agent adapter", version="0.1.0")
 

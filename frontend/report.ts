@@ -181,7 +181,7 @@ function chartCard(kind: string, chart: ChartMeta, body: string): string {
 
 /* 趋势面积图（横向铺满：viewBox 880×180，接近 1:1 渲染，字号不被放大） */
 function trendChart(chart: TrendChart, idx: number): string {
-  const pts = chart.points.filter((p) => Number.isFinite(p.value));
+  const pts = (chart.points ?? []).filter((p) => Number.isFinite(p.value));
   if (!pts.length) return '';
   const W = 880;
   const H = 180;
@@ -246,7 +246,7 @@ function trendChart(chart: TrendChart, idx: number): string {
 
 /* 对比条形图：支持负值中心的双向对比 */
 function compareChart(chart: CompareChart): string {
-  const items = chart.items.filter((i) => Number.isFinite(i.value));
+  const items = (chart.items ?? (chart as any).points ?? []).filter((i) => Number.isFinite(i.value));
   if (!items.length) return '';
   const maxAbs = Math.max(...items.map((i) => Math.abs(i.value))) || 1;
   const diverging = items.some((i) => i.value < 0);
@@ -278,7 +278,7 @@ function compareChart(chart: CompareChart): string {
 
 /* 占比环图（紧凑：120×120 viewBox，环宽 14） */
 function shareChart(chart: ShareChart, idx: number): string {
-  const items = chart.items.filter((i) => Number.isFinite(i.value) && i.value >= 0);
+  const items = (chart.items ?? (chart as any).points ?? []).filter((i) => Number.isFinite(i.value) && i.value >= 0);
   const total = items.reduce((sum, i) => sum + i.value, 0);
   if (!items.length || !total) return '';
 
@@ -321,8 +321,9 @@ function shareChart(chart: ShareChart, idx: number): string {
 
 /* 产业阶段路线图 */
 function timelineChart(chart: TimelineChart): string {
-  if (!chart.items.length) return '';
-  const nodes = chart.items
+  const items = chart.items ?? (chart as any).points ?? [];
+  if (!items.length) return '';
+  const nodes = items
     .map(
       (item, i) => `
       <div class="timeline-node">
@@ -338,7 +339,7 @@ function timelineChart(chart: TimelineChart): string {
 
 /* 能力雷达图：5-8 维度综合对比（源自 industry-chart-builder 模板 05） */
 function radarChart(chart: RadarChart): string {
-  const axes = chart.axes.filter(Boolean).slice(0, 8);
+  const axes = (chart.axes ?? []).filter(Boolean).slice(0, 8);
   const series = (chart.series || []).filter((s) => s.values?.length === axes.length);
   if (axes.length < 3 || !series.length) return '';
   const W = 880;
@@ -398,7 +399,7 @@ function radarChart(chart: RadarChart): string {
 
 /* 转化漏斗：层级逐级流失（源自 industry-chart-builder 模板 06，纯 CSS） */
 function funnelChart(chart: FunnelChart): string {
-  const steps = chart.steps.filter((s) => Number.isFinite(s.value) && s.value >= 0);
+  const steps = (chart.steps ?? (chart as any).points ?? []).filter((s) => Number.isFinite(s.value) && s.value >= 0);
   const top = steps[0]?.value;
   if (steps.length < 2 || !top) return '';
   const rows = steps
@@ -424,7 +425,7 @@ function funnelChart(chart: FunnelChart): string {
 
 /* 竞争格局气泡图：x 份额、y 增速、r 体量（源自 industry-chart-builder 模板 03） */
 function bubbleChart(chart: BubbleChart): string {
-  const pts = chart.points.filter((p) => p.x >= 0 && Number.isFinite(p.r) && p.r >= 0);
+  const pts = (chart.points ?? []).filter((p) => p.x >= 0 && Number.isFinite(p.r) && p.r >= 0);
   if (pts.length < 2) return '';
   const W = 880;
   const H = 240;
@@ -666,14 +667,17 @@ function deriveTakeaways(r: Report): Takeaway[] {
   return sentences.slice(0, 4).map((text) => ({ text, strength: 'inferred' as const, refs: [] }));
 }
 
-/* 格式体检提示：只提示「必需要素」缺失；推荐主题覆盖度放在 tooltip 里 */
+/* 格式体检提示：只提示「必需要素」缺失；推荐主题覆盖度放在 tooltip 里。
+   扩展：展示报告审查 agent 的结论（致命已自动返工），可展开明细。 */
 function structureHtml(s: ReportStructure | undefined): string {
   if (!s) return '';
   const missing = s.missing ?? [];
   const suggested = s.suggested ?? [];
   const pct = Math.round((s.coverage ?? 0) * 100);
   const q = s.quality;
-  const ok = s.ok && (!q || (q.citation_ok && q.claim_ok));
+  const rv = s.review;
+  const reviewOk = !rv || rv.ok;
+  const ok = s.ok && (!q || (q.citation_ok && q.claim_ok)) && reviewOk;
   const parts = [s.ok ? '格式体检 · 通过' : `格式体检 · 缺少 ${missing.join('、')}`];
   if (q) {
     parts.push(q.citation_ok ? '引用✓' : `引用⚠${q.citation_issues}`);
@@ -681,17 +685,57 @@ function structureHtml(s: ReportStructure | undefined): string {
       parts.push(q.claim_ok ? `数值主张✓${q.claim_supported}/${q.claim_total}` : `数值主张⚠${q.claim_issues}`);
     }
   }
+  if (rv) {
+    if (rv.ok) {
+      parts.push('审查✓');
+    } else if (rv.status === 'max_rounds_exceeded') {
+      parts.push(`审查⚠达上限(${rv.fatal_count}致命)`);
+    } else if (rv.status === 'error') {
+      parts.push('审查⚠异常');
+    } else {
+      parts.push(`审查⚠${rv.fatal_count}致命`);
+    }
+    if (rv.fixable_count) parts.push(`可修${rv.fixable_count}`);
+  }
   const label = parts.join(' · ');
   const tip = [
     `要素：${(s.invariants ?? []).map((i) => `${i.label}${i.ok ? '✓' : '✗'}`).join(' ')}`,
     `主题覆盖 ${pct}%`,
     q && !q.citation_ok ? '存在引用校验问题（编造/越界/未引用），详见后端 citation_check' : '',
     q && !q.claim_ok ? '部分数值主张在证据池中找不到同形数字（可能是口径换算），已标注存疑' : '',
+    rv && !rv.semantic_ran ? '语义审查未执行（LLM 不可用），仅完成机械层校验' : '',
     suggested.length ? `可考虑补充：${suggested.join('、')}` : '',
   ]
     .filter(Boolean)
     .join(' · ');
-  return `<div class="report-structure${ok ? ' is-ok' : ' is-warn'}" title="${esc(tip)}"><span class="rs-dot"></span>${esc(label)}</div>`;
+
+  // 可展开的审查明细
+  let detailHtml = '';
+  if (rv && (rv.fatal_count || rv.fixable_count)) {
+    const items: string[] = [];
+    (rv.fatal ?? []).forEach((f) => {
+      items.push(
+        `<li class="rv-fatal"><b>[致命·${esc(f.dim)}]</b> ${esc(f.issue)}${
+          f.suggestion ? ` — ${esc(f.suggestion)}` : ''
+        }${f.ref ? ` ${esc(f.ref)}` : ''}</li>`,
+      );
+    });
+    (rv.fixable ?? []).forEach((f) => {
+      items.push(
+        `<li class="rv-fixable"><b>[可修·${esc(f.dim)}]</b> ${esc(f.issue)}${
+          f.suggestion ? ` — ${esc(f.suggestion)}` : ''
+        }${f.ref ? ` ${esc(f.ref)}` : ''}</li>`,
+      );
+    });
+    detailHtml = `<details class="review-detail"><summary>审查详情（${rv.fatal_count}致命 / ${rv.fixable_count}可修）</summary><ul>${items.join(
+      '',
+    )}</ul></details>`;
+  }
+
+  const cls = ok ? ' is-ok' : rv && !rv.ok ? ' is-error' : ' is-warn';
+  return `<div class="report-structure${cls}" title="${esc(tip)}"><span class="rs-dot"></span>${esc(
+    label,
+  )}</div>${detailHtml}`;
 }
 
 /* ---------------- 完整报告 ---------------- */

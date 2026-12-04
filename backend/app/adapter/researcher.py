@@ -20,6 +20,7 @@ import time
 from typing import Any, Awaitable, Callable, Optional
 
 from ..config import USD_TO_CNY
+from ..store.runs import get_store_optional
 from .planner import generate_outline, generate_plan
 from .report_mapper import markdown_to_real_report
 from .stage_splitter import DEFAULT_DIMS
@@ -41,7 +42,8 @@ def _get_encoding() -> Any:
     return _encoding
 
 
-# 研究上下文持久化目录（断点续跑 + 大纲生成复用）
+# 研究上下文（检索素材）：存 SQLite 的 contexts 表
+# 旧的 data/contexts/{run_id}.md 仅作迁移前的兜底读取
 CONTEXT_DIR = "data/contexts"
 
 
@@ -50,9 +52,14 @@ def _context_path(run_id: str) -> str:
 
 
 def save_context(run_id: str, context: str) -> None:
-    """保存研究上下文，供断点续跑 / 大纲生成复用。"""
+    """保存研究上下文，供断点续跑 / 大纲生成复用（写入 SQLite contexts 表）。"""
     if not context or not run_id:
         return
+    store = get_store_optional()
+    if store is not None:
+        store.set_context(run_id, context)
+        return
+    # 未初始化存储（离线脚本 / 单测）：回退到旧文件
     try:
         os.makedirs(CONTEXT_DIR, exist_ok=True)
         with open(_context_path(run_id), "w", encoding="utf-8") as f:
@@ -65,6 +72,12 @@ def load_context(run_id: str) -> str:
     """读取已保存的研究上下文（不存在返回空串）。"""
     if not run_id:
         return ""
+    store = get_store_optional()
+    if store is not None:
+        content = store.get_context(run_id)
+        if content:
+            return content
+    # 回退：迁移前遗留的 md 文件
     path = _context_path(run_id)
     if not os.path.exists(path):
         return ""
@@ -172,25 +185,31 @@ _FALLBACK_SUBTASKS = [
     "当前面临的主要风险与机会是什么？",
 ]
 
+# 简版固定 3 个子任务（与三段式轻量管线对齐）
+_SIMPLE_FALLBACK_SUBTASKS = _FALLBACK_SUBTASKS[:3]
+
 
 async def run_stage_plan(
-    query: str, model: str = "", feedback: str = ""
+    query: str, model: str = "", feedback: str = "", depth: str = "deep"
 ) -> dict[str, Any]:
     """阶段 1：LLM 生成调研规划（供用户审核）。
 
     feedback 为用户打回时填写的修改意见，重试时据此重新生成。
+    depth=simple（简版）固定 3 个子任务；depth=deep（深度）3-6 个。
     Returns:
         {"dims": [...], "subtasks": [...], "deliverables": [...]}
     """
     try:
-        plan = await generate_plan(query, get_cfg(), feedback=feedback)
+        plan = await generate_plan(query, get_cfg(), feedback=feedback, depth=depth)
     except Exception:
         plan = {}
 
     if not plan.get("subtasks"):
         plan = {
             "dims": list(DEFAULT_DIMS),
-            "subtasks": list(_FALLBACK_SUBTASKS),
+            "subtasks": list(
+                _SIMPLE_FALLBACK_SUBTASKS if depth == "simple" else _FALLBACK_SUBTASKS
+            ),
             "deliverables": ["行业概述与关键数据", "竞争对手对比", "发展趋势研判"],
         }
     return plan
@@ -272,19 +291,28 @@ async def run_stage_outline(
     return outline
 
 
-def _outline_prompt(outline: list[str], depth: str = "deep") -> str:
+def _outline_prompt(outline: list[str], depth: str = "deep", review_feedback: str = "") -> str:
     """把审核通过的大纲转成写作提示（write_report 会自动附加 Context）。
 
     格式规范来自单一真源 researcher/report_spec.py，与校验端共用同一份定义。
+    review_feedback 为审查 agent 发现的致命问题清单，返工重写时注入，要求必须修复。
     """
     from researcher.report_spec import spec_prompt_block
 
     lines = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(outline))
-    return (
+    prompt = (
         "请严格按照以下章节大纲撰写报告，保持章节顺序与标题，"
         "每个章节都要有实质内容与引用来源：\n" + lines
         + "\n\n" + spec_prompt_block(depth=depth, language="chinese")
     )
+    if review_feedback and review_feedback.strip():
+        prompt += (
+            "\n\n【审查返工意见（必须修复，否则报告不合格）】\n"
+            f"{review_feedback.strip()}\n"
+            "请在重写时逐条修正上述致命问题，引用只用证据池真实存在的来源，"
+            "不要保留任何被判定为编造或无证据支撑的主张。"
+        )
+    return prompt
 
 
 async def run_stage_report(
@@ -297,6 +325,7 @@ async def run_stage_report(
     costs: float = 0.0,
     markdown: str = "",
     stage_seconds: Optional[dict[str, float]] = None,
+    review_feedback: str = "",
 ) -> dict[str, Any]:
     """阶段 4：按审核后的大纲撰写完整报告。
 
@@ -326,7 +355,7 @@ async def run_stage_report(
             verbose=False,
             context=context or None,
         )
-        prompt = _outline_prompt(outline or [], depth)
+        prompt = _outline_prompt(outline or [], depth, review_feedback=review_feedback)
         if prompt:
             report_md = await researcher.write_report(custom_prompt=prompt)
         else:

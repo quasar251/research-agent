@@ -33,7 +33,7 @@ PLAN_PROMPT = """为以下调研主题制定一份研究规划。
 
 要求：
 - dims：3-5 个研究维度（如"市场规模与增长""竞争格局""技术趋势""风险与机会"）
-- subtasks：按主题复杂度生成 3-6 个子任务，每个必须是可以直接拿去检索的具体问题。主题聚焦单一时取 3-4 个，主题宽泛跨界时取 5-6 个，不要为凑数量拆分出重复或无检索价值的问题
+- subtasks：{subtasks_rule}
 - deliverables：2-4 项本次调研能交付的内容
 - 全部使用中文"""
 
@@ -112,15 +112,43 @@ def _feedback_block(feedback: str) -> str:
     )
 
 
-async def generate_plan(query: str, cfg: Any, feedback: str = "") -> dict[str, Any]:
+# 简版（simple）固定 3 个子任务；深度（deep）按主题复杂度 3-6 个
+SIMPLE_SUBTASK_COUNT = 3
+
+
+def _subtasks_rule(depth: str) -> str:
+    """按调研深度给出子任务数量的规则（写进 prompt）。"""
+    if depth == "simple":
+        return (
+            f"正好 {SIMPLE_SUBTASK_COUNT} 个子任务（不要多也不要少），"
+            "分别覆盖：① 市场规模与增长现状 ② 竞争格局与主要玩家 ③ 核心结论、风险与机会；"
+            "每个都必须是可以直接拿去检索的具体问题"
+        )
+    return (
+        "按主题复杂度生成 3-6 个子任务，每个必须是可以直接拿去检索的具体问题。"
+        "主题聚焦单一时取 3-4 个，主题宽泛跨界时取 5-6 个，"
+        "不要为凑数量拆分出重复或无检索价值的问题"
+    )
+
+
+async def generate_plan(
+    query: str, cfg: Any, feedback: str = "", depth: str = "deep"
+) -> dict[str, Any]:
     """生成调研规划。
+
+    depth=simple（简版）：固定 3 个子任务，与三段式轻量管线对齐；
+    depth=deep（深度）：按主题复杂度 3-6 个子任务。
 
     Returns:
         {"dims": [...], "subtasks": [...], "deliverables": [...]}
         LLM 失败时返回空 dict（调用方回退到默认维度）。
     """
     content = await _ask(
-        PLAN_PROMPT.format(query=query, feedback_block=_feedback_block(feedback)),
+        PLAN_PROMPT.format(
+            query=query,
+            feedback_block=_feedback_block(feedback),
+            subtasks_rule=_subtasks_rule(depth),
+        ),
         PLAN_SYSTEM_PROMPT,
         cfg,
     )
@@ -129,6 +157,10 @@ async def generate_plan(query: str, cfg: Any, feedback: str = "") -> dict[str, A
     dims = [str(d).strip() for d in (data.get("dims") or []) if str(d).strip()]
     subtasks = [str(s).strip() for s in (data.get("subtasks") or []) if str(s).strip()]
     deliverables = [str(d).strip() for d in (data.get("deliverables") or []) if str(d).strip()]
+
+    # 简版：只保留 3 个子任务（LLM 偶尔给多也裁掉），保证轻量管线步骤固定
+    if depth == "simple" and len(subtasks) > SIMPLE_SUBTASK_COUNT:
+        subtasks = subtasks[:SIMPLE_SUBTASK_COUNT]
 
     return {"dims": dims, "subtasks": subtasks, "deliverables": deliverables}
 
