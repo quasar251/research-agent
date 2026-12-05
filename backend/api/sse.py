@@ -77,12 +77,90 @@ GAP_TRIGGER_MIN = 1
 # 正在运行的 worker：run_id -> 事件队列
 _runners: dict[str, asyncio.Queue] = {}
 
+# 单阶段累计耗时的字段名：写入 progress.stage_seconds[stage]，
+# 供在线实时计时（前端直接显示）与断点续跑恢复共用同一口径。
+_STAGE_TIMING_FIELD = {"align": "align", "collect": "collect", "synthesize": "synthesize"}
+
 
 def _merge_stage_seconds(run: dict, new: Optional[dict] = None) -> dict:
-    """合并阶段耗时：保留已有的 align（规划），叠加新阶段。"""
+    """合并阶段耗时：align（规划）与 synthesize（撰写）取最新值，
+    collect（检索）为跨多轮的累计耗时（主检索 + 定向补检索），必须累加，
+    否则补检索那轮的耗时会被新值覆盖掉，阶段二计时再次错乱。"""
     merged = dict(run.get("stage_seconds") or {})
-    merged.update(new or {})
+    for key, value in (new or {}).items():
+        seconds = round(float(value or 0.0), 1)
+        if key == "collect":
+            merged[key] = round(float(merged.get(key) or 0.0) + seconds, 1)
+        else:
+            merged[key] = seconds
     return merged
+
+
+def _store_stage_seconds(store, run_id: str, stage: str, seconds: float) -> None:
+    """把单阶段累计耗时写进 progress.stage_seconds[stage]（实时落盘，刷新后可恢复）。"""
+    field = _STAGE_TIMING_FIELD.get(stage)
+    if not field or seconds <= 0:
+        return
+    store.update_stage_seconds(run_id, field, round(float(seconds), 1))
+
+
+def _store_progress(store, run_id: str, detail: dict) -> None:
+    """把检索 / 审查里程碑落到 progress（history + 当前阶段 detail）。
+
+    两种 sink 共用：SSE 在线时由 emit_progress 推流，不在线时只落盘，
+    保证「重新访问调研页面」能恢复阶段二的逐项打勾与阶段三的审查过程。
+    """
+    kind = str(detail.get("kind") or "")
+    if kind == "subquery_done":
+        store.record_collect_done(
+            run_id, detail.get("query") or "", detail.get("summary") or ""
+        )
+        srcs = detail.get("sources") or []
+        if srcs:
+            store.record_sources(run_id, srcs)
+    elif kind == "review":
+        text = str(detail.get("detail") or "").strip()
+        if text:
+            store.record_stage_detail(run_id, "review", text)
+    elif kind == "collect_timing":
+        # 单阶段在途时的实时累计耗时：直接落盘，重新访问也能看到已消耗的真实时间
+        _store_stage_seconds(store, run_id, "collect", detail.get("seconds") or 0.0)
+
+def _accumulated_feedback(run: dict, stage: str) -> str:
+    """汇总某阶段历次打回（retry）的用户反馈，按轮次编号累积返回。
+
+    单条 plan_feedback / outline_feedback 是「覆盖写」，多轮反馈会丢失前几轮意见；
+    这里以 hitl_events（append 式、完整保留）为权威源，把该阶段所有 retry 反馈
+    按时间顺序拼接，保证多轮修改意见都被 LLM 看到，避免「上下文没保持」。
+    """
+    events = run.get("hitl_events") or []
+    rounds: list[str] = []
+    for ev in events:
+        if not isinstance(ev, dict):
+            continue
+        if str(ev.get("stage") or "") != stage:
+            continue
+        if str(ev.get("action") or "") != "retry":
+            continue
+        fb = str(ev.get("feedback") or "").strip()
+        if fb:
+            rounds.append(fb)
+    # 兜底：hitl_events 缺失时退回单条字段（兼容历史数据）
+    if not rounds:
+        key = "plan_feedback" if stage == "plan" else "outline_feedback"
+        single = str(run.get(key) or "").strip()
+        if single:
+            rounds.append(single)
+    if len(rounds) == 1:
+        return rounds[0]
+    if not rounds:
+        return ""
+    # 多轮：按轮次编号，标注「优先级最高的最新意见在最后」
+    numbered = "\n".join(f"第{i}轮意见：{fb}" for i, fb in enumerate(rounds, start=1))
+    return (
+        f"用户已提出多轮修改意见（需全部满足，越靠后越优先）：\n{numbered}\n"
+    )
+
 
 
 @router.get("/research/{run_id}/events")
@@ -91,6 +169,24 @@ async def research_events(run_id: str, resume: bool = False):
     if resume:
         return await _resume_stream(run_id, store)
     return await _phase1_stream(run_id, store)
+
+
+def kick_background(run_id: str) -> bool:
+    """无订阅者时后台接续执行 run.stage 指向的阶段（断网 / 关页面 / 进程重启后）。
+
+    只要 run 处于 running/pending，就拉起一个不推流的 worker：
+    SSE 断开不再等于研究停摆，前端重新订阅会走 gen_watch 观察进度，
+    最终拿到 approval / done 事件（满足「重新访问即恢复」）。
+    """
+    store = get_store()
+    run = store.get(run_id)
+    if not run or run_id in _runners:
+        return False
+    if run.get("status") not in ("running", "pending"):
+        return False
+    store.update(run_id, status="running", note="后台接续：从持久化状态断点续跑")
+    asyncio.create_task(_run_worker(run_id, store, None))
+    return True
 
 
 async def _phase1_stream(run_id: str, store):
@@ -186,26 +282,28 @@ async def _live_gen(q: asyncio.Queue):
         yield item
 
 
-async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
-    """后台 worker：按 run.stage 执行阶段，遇审核点暂停等待用户确认。"""
+async def _run_worker(run_id: str, store, q: Optional[asyncio.Queue] = None) -> None:
+    """后台 worker：按 run.stage 执行阶段，遇审核点暂停等待用户确认。
+
+    q 为 None 表示「无 SSE 订阅者」的续跑（如后端重启后自动接续），
+    此时里程碑只落盘不推流，避免无人消费的队列无限堆积。
+    """
     started = time.monotonic()
+
+    async def put(event: str) -> None:
+        if q is not None:
+            await q.put(event)
 
     async def on_progress(stage: str) -> None:
         # 每次阶段回调都实时落盘，SSE 断开也能从状态恢复进度
         store.record_progress(run_id, stage, f"运行中进入：{stage}")
-        await q.put(stage_event(stage))
+        await put(stage_event(stage))
 
     async def emit_progress(detail: dict) -> None:
         # 检索中实时里程碑（子任务开始/完成）：直接推 SSE；
         # 子任务完成态同时落盘到 run.collect_done，刷新/重开会话时恢复任务清单打勾
-        await q.put(progress_event(detail))
-        if detail.get("kind") == "subquery_done":
-            store.record_collect_done(
-                run_id, detail.get("query") or "", detail.get("summary") or ""
-            )
-            srcs = detail.get("sources") or []
-            if srcs:
-                store.record_sources(run_id, srcs)
+        await put(progress_event(detail))
+        _store_progress(store, run_id, detail)
 
     try:
         while True:
@@ -267,9 +365,11 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                 plan = await run_stage_plan(
                     query,
                     model,
-                    run.get("plan_feedback") or "",
+                    _accumulated_feedback(run, "plan"),
                     depth=depth,
                     memory_block=memory_prompt_block(mem_view),
+                    # 首轮规划没有上一版可参照；仅打回重做时回传上一版做增量修订
+                    prev_plan=run.get("plan") if _accumulated_feedback(run, "plan") else None,
                 )
                 plan_data = build_plan_stage_data(plan, memory=memory_summary)
                 plan_seconds = round(time.monotonic() - started, 1)
@@ -298,8 +398,8 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                     dims=len(plan_data.get("dims") or []),
                     subtasks=len(plan_data.get("subtasks") or []),
                 )
-                await q.put(stage_event("align"))
-                await q.put(approval_event("plan", plan_data, stage_seconds))
+                await put(stage_event("align"))
+                await put(approval_event("plan", plan_data, stage_seconds))
                 return
 
             if stage == "research_gap":
@@ -409,7 +509,7 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                     query,
                     result.get("context", ""),
                     model,
-                    run.get("outline_feedback") or "",
+                    _accumulated_feedback(run, "outline"),
                     depth,
                 )
                 outline_data = build_outline_stage_data(outline, memory=run.get("memory"))
@@ -443,14 +543,14 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                     run_id, "outline", "outline", "outline", "outline",
                     sections=len(outline or []),
                 )
-                await q.put(approval_event("outline", outline_data, stage_seconds))
+                await put(approval_event("outline", outline_data, stage_seconds))
                 return
 
             if stage == "outline":
                 # retry：仅重新生成大纲（复用已有 context，不重复检索）
                 context = load_context(run_id)
                 outline = await run_stage_outline(
-                    query, context, model, run.get("outline_feedback") or "", depth
+                    query, context, model, _accumulated_feedback(run, "outline"), depth
                 )
                 outline_data = build_outline_stage_data(outline, memory=run.get("memory"))
                 store.update(
@@ -469,7 +569,7 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                     run_id, "outline", "outline", "outline", "outline",
                     sections=len(outline or []),
                 )
-                await q.put(approval_event("outline", outline_data, run.get("stage_seconds")))
+                await put(approval_event("outline", outline_data, run.get("stage_seconds")))
                 return
 
             if stage == "report":
@@ -489,9 +589,9 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                     review_feedback=run.get("review_feedback") or "",
                 )
                 metrics = dict(report_result["metrics"])
-                metrics["stage_seconds"] = _merge_stage_seconds(
-                    run, metrics.get("stage_seconds")
-                )
+                # run_stage_report 已以 run.stage_seconds 为基座累计出完整 stage_seconds
+                # （collect/align 原样保留、synthesize 跨轮累加），此处直接采用；
+                # 再调 _merge_stage_seconds 会把 collect 二次累加（基座与增量同源）。
                 metrics["elapsed_seconds"] = round(
                     (run.get("elapsed_seconds") or 0) + (time.monotonic() - started), 1
                 )
@@ -513,26 +613,103 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                     run_id, "metrics", "metrics", "report", "metrics",
                     cost=metrics.get("cost", 0.0),
                 )
+                # 报告正文先行交付：用户不必干等审查结果就能读到报告，
+                # 审查进度随后以 review 事件实时推送（阶段三卡片内可见）。
+                await emit_progress({
+                    "kind": "review",
+                    "detail": "报告撰写完成，正文已可预览。",
+                })
                 # 不 push done、不 return：循环回到顶部读 stage="review"
                 continue
 
             if stage == "review":
-                from ..stages.reviewer import embed_review, review_report
+                from ..skills.report_reviewer import ReportReviewerSkill
+
+                reviewer_skill = ReportReviewerSkill()
 
                 # 复用 synthesize 卡片显示审查进行中（前端不新增阶段卡片）
+                # 审查/返工也发生在阶段三卡片内，耗时应累加进 synthesize，
+                # 否则阶段三最终只显示「撰写报告」的 20 余秒，而日志已走到 2 分钟。
                 await on_progress("synthesize")
-                await emit_progress({"kind": "review", "detail": "开始审查报告…"})
                 run = store.get(run_id) or {}
                 rounds = int(run.get("review_rounds") or 0) + 1
                 exceeded = rounds > MAX_REVIEW_ROUNDS
+                await emit_progress({
+                    "kind": "review",
+                    "detail": (
+                        f"开始审查报告…（第 {rounds} 轮）"
+                        if rounds > 1
+                        else "开始审查报告…"
+                    ),
+                })
+                await emit_progress({
+                    "kind": "review",
+                    "detail": "报告已生成，可先阅读；正在做机械层校验（引用可溯源 / 承重结论覆盖 / 结构完整）…",
+                })
+                review_started = time.monotonic()
 
-                review = await review_report(run, max_rounds=MAX_REVIEW_ROUNDS)
+                # 审查期间的后台心跳：前端按里程碑把长耗时「可视化」，
+                # 每进一个语义阶段都落盘并推流，重新访问也能看到之前的审查过程
+                review_hb = {"task": None, "index": 0, "total": 0}
+                _hb_labels = {
+                    "mechanical": "开始机械层体检（引用 / 数值 / 结构 / 图表）…",
+                    "checking_citations": "正在校验引用编号与来源格式…",
+                    "checking_reference_format": "正在校验参考资料条目格式（[x] 机构/作者 (年份). 标题. 原文）…",
+                    "checking_claims": "正在核对数值主张与检索证据…",
+                    "checking_structure": "正在检查报告结构完整性…",
+                    "checking_charts": "正在校验图表渲染与数据有效性…",
+                    "semantic": "开始语义层核验（核对结论是否被证据支撑）…",
+                    "searching": "证据不足，正在定向补充检索…",
+                    "reading": "正在读取新抓取页面…",
+                    "analyzing": "正在分析新证据是否支撑结论…",
+                }
+
+                def _label_for(code: str) -> str:
+                    return _hb_labels.get(code) or "正在做语义层校验（核对结论是否被证据支撑）…"
+
+                def _on_review_sink(detail: dict) -> None:
+                    # 里程碑到达即推流（不依赖 2s 采样），保证机械层快速跑完的多条检查也逐项可见
+                    review_hb["task"] = detail
+                    review_hb["index"] = int(detail.get("index") or 0)
+                    review_hb["total"] = int(detail.get("total") or 0)
+                    text = _label_for(str(detail.get("task") or ""))
+                    if text != review_hb.get("last"):
+                        review_hb["last"] = text
+                        asyncio.create_task(emit_progress({"kind": "review", "detail": text}))
+
+                async def _review_pump() -> None:
+                    # 心跳：里程碑长时间不变时周期性补发，避免前端以为卡死
+                    last = ""
+                    while True:
+                        await asyncio.sleep(4.0)
+                        task = review_hb["task"] or {}
+                        label = _label_for(str(task.get("task") or ""))
+                        total = review_hb["total"]
+                        prefix = (
+                            f"[{review_hb['index']}/{total}] " if total else ""
+                        )
+                        text = prefix + label
+                        if text == last:
+                            continue
+                        last = text
+                        await emit_progress({
+                            "kind": "review",
+                            "detail": label,
+                        })
+
+                pump_task = asyncio.create_task(_review_pump())
+                try:
+                    review = await reviewer_skill.review(
+                        run, max_rounds=MAX_REVIEW_ROUNDS, on_progress=_on_review_sink
+                    )
+                finally:
+                    pump_task.cancel()
                 # 超轮次仍出最终结论，但标记为达上限并交付（不再返工）
                 if exceeded and not review.get("ok"):
                     review["status"] = "max_rounds_exceeded"
                     review["feedback"] = ""
 
-                report_with_review = embed_review(run.get("report") or {}, review)
+                report_with_review = reviewer_skill.embed(run.get("report") or {}, review)
                 store.update(
                     run_id,
                     review=review,
@@ -545,11 +722,28 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                     fixable=int(review.get("fixable_count") or 0),
                 )
 
+                # 审查耗时并入 synthesize：阶段三卡片展示的运行时长 = 撰写 + 审查（+返工），
+                # 与前端日志时间戳保持一致，不再出现「日志 1:57、阶段 00:24」的错位。
+                review_seconds = round(time.monotonic() - review_started, 1)
+                metrics = dict(store.get(run_id).get("metrics") or {})
+                secs = dict(metrics.get("stage_seconds") or {})
+                secs["synthesize"] = round(
+                    float(secs.get("synthesize") or 0.0) + review_seconds, 1
+                )
+                metrics["stage_seconds"] = secs
+                metrics["elapsed_seconds"] = round(
+                    float(store.get(run_id).get("elapsed_seconds") or 0.0) + review_seconds,
+                    1,
+                )
+
                 if review.get("ok") or exceeded:
                     store.update(
                         run_id,
                         stage="done",
                         status="completed",
+                        metrics=metrics,
+                        stage_seconds=secs,
+                        elapsed_seconds=metrics["elapsed_seconds"],
                         note=(
                             "报告审查通过"
                             if review.get("ok")
@@ -582,7 +776,7 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                             else f"审查未通过（{review.get('fatal_count', 0)} 致命），达返工上限，交付当前版本"
                         ),
                     })
-                    await q.put(done_event())
+                    await put(done_event())
                     return
 
                 # 回流式重检索判定：致命问题里是否「只有证据不足、没有证伪/其他」，
@@ -591,9 +785,8 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                 refetchable = False
                 if not exceeded:
                     context = load_context(run_id)
-                    from ..stages.reviewer import extract_evidence_gaps
 
-                    gaps = extract_evidence_gaps(review, context)
+                    gaps = reviewer_skill.evidence_gaps(review, context)
                     fatal_items = review.get("fatal") or []
                     codes = {str(f.get("code") or "") for f in fatal_items}
                     # 全部致命都落在证据缺口（semantic_insufficient）才走补检索；
@@ -611,6 +804,9 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                         stage="research_gap",
                         gap_targets=gaps,
                         review_feedback=review.get("feedback") or "",
+                        metrics=metrics,
+                        stage_seconds=secs,
+                        elapsed_seconds=metrics["elapsed_seconds"],
                         note=(
                             f"审查发现 {len(gaps)} 个子任务证据不足，"
                             f"回流定向补检索（第 {int(run.get('gap_rounds') or 0) + 1} 轮）"
@@ -629,6 +825,9 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
                     run_id,
                     review_feedback=review.get("feedback") or "",
                     stage="report",
+                    metrics=metrics,
+                    stage_seconds=secs,
+                    elapsed_seconds=metrics["elapsed_seconds"],
                     note=(
                         f"审查发现 {review.get('fatal_count', 0)} 条致命问题，"
                         f"自动返工（第 {rounds} 轮）"
@@ -645,7 +844,7 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
 
             # 未知阶段：直接结束
             store.update(run_id, stage="done", status="completed", note="未知阶段，直接结束")
-            await q.put(done_event())
+            await put(done_event())
             return
 
     except asyncio.CancelledError:
@@ -654,13 +853,13 @@ async def _run_worker(run_id: str, store, q: asyncio.Queue) -> None:
     except Exception as e:
         store.update(run_id, status="failed", error=str(e), note=f"研究失败：{e}")
         try:
-            await q.put(error_event(str(e)))
+            await put(error_event(str(e)))
         except Exception:
             pass
     finally:
         # 阶段结束（到达审核点或完成），释放注册表以便下次 resume 启动新 worker
         _runners.pop(run_id, None)
         try:
-            await q.put(None)  # 结束信号
+            await put(None)  # 结束信号
         except Exception:
             pass

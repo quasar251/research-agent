@@ -60,6 +60,7 @@ def markdown_to_real_report(
     body = _strip_chart_blocks(body)
 
     html = md.markdown(body, extensions=["tables", "fenced_code"])
+    # ref_items 已由 _build_reference_section 合并进末尾清单，这里只做编号基准，不重复渲染
     html, refs = _linkify_inline_citations(html, context, sources, ref_items=ref_items)
 
     # refs 仍为空时用检索 sources 兜底，保证报告末尾有参考资料清单
@@ -81,6 +82,7 @@ def markdown_to_real_report(
                 "source": r["url"],
                 "date": r.get("date", ""),
                 "strength": "inferred",
+                "grade": _grade_of(r["url"], sources),
             }
             for r in refs
         ]
@@ -89,8 +91,9 @@ def markdown_to_real_report(
     )
     summary = _extract_summary(markdown_text)
     if summary:
-        # 摘要里的引用也换成编号，保持与正文一致
+        # 摘要里的引用也换成编号，保持与正文一致（摘要为纯文本，[n] 由前端链接化）
         summary = _numericize_plain_text(summary, refs)
+        summary = _normalize_plain_citations(summary)
     charts = _extract_charts(markdown_text)
     if not charts:
         # 兜底：从正文真实数值生成至少一张图表，保证报告含图表
@@ -320,7 +323,7 @@ def _linkify_inline_citations(
         if 1 <= n <= base_n:
             label = cands[n - 1]["label"]
             return (
-                f'<a class="cite-ref" href="#ref-{n}" '
+                f'<a class="cite-ref" href="#ref-{n}" data-ai-ref="ref-{n}" '
                 f'title="{html_escape(label)}">[{n}]</a>'
             )
         return m.group(0)
@@ -434,7 +437,10 @@ def _linkify_inline_citations(
         idx = int(m.group(1))
         n = number[idx]
         label = cands[idx]["label"]
-        return f'<a class="cite-ref" href="#ref-{n}" title="{html_escape(label)}">[{n}]</a>'
+        return (
+            f'<a class="cite-ref" href="#ref-{n}" data-ai-ref="ref-{n}" '
+            f'title="{html_escape(label)}">[{n}]</a>'
+        )
 
     html = re.sub(r"\x00C(\d+)\x00", token_repl, html)
     html = re.sub(r"（\s*((?:<a class=\"cite-ref\"[^>]*>\[\d+\]</a>)+)\s*）", r"\1", html)
@@ -476,6 +482,23 @@ def _numericize_plain_text(text: str, refs: list[dict[str, str]]) -> str:
         return "".join(out)
 
     return re.sub(r"（([^（）]{2,80})）", repl, text)
+
+
+def _normalize_plain_citations(text: str) -> str:
+    """统一纯文本引用角标格式：［1］→[1]、[1,2]/[1、2]/[1-3] → [1][2] / [1][2][3]。
+
+    前端按 [n] 逐个链接化（report.ts linkifySummary / assistant.ts linkifyRefs），
+    这里先归一，保证同一报告里角标样式一致且都能点击。
+    """
+    if not text:
+        return text
+    text = text.replace("［", "[").replace("］", "]")
+
+    def repl(m: re.Match[str]) -> str:
+        nums = [int(n) for n in re.findall(r"\d+", m.group(1))]
+        return "".join(f"[{n}]" for n in nums)
+
+    return re.sub(r"\[\s*(\d+(?:\s*[,，、\-–—]\s*\d+)*)\s*\]", repl, text)
 
 
 def _extract_headings(html: str) -> list[str]:
@@ -894,9 +917,20 @@ def _build_citations(sources: Optional[list[dict[str, Any]]]) -> list[dict[str, 
                 "source": s.get("url", s.get("raw_url", "")),
                 "date": s.get("published_at", "") or "",
                 "strength": "inferred",
+                "grade": str(s.get("grade") or ""),
             }
         )
     return result
+
+
+def _grade_of(url: str, sources: Optional[list[dict[str, Any]]]) -> str:
+    """按 URL 回查来源等级（P1-P5），供前端展示权威/辅助来源占比。"""
+    if not url or not sources:
+        return ""
+    for s in sources:
+        if (s.get("url") or s.get("raw_url") or "") == url:
+            return str(s.get("grade") or "")
+    return ""
 
 
 def _extract_takeaways(markdown: str) -> list[dict[str, Any]]:
@@ -961,8 +995,11 @@ _POINTS_COMPAT_TYPES = {"compare", "share", "funnel"}
 
 # LLM 直出的图表 JSON 围栏：chart-spec / charts 直接剥离；json 围栏仅在
 # 内容确为 {"charts": [...]} 图表结构时剥离
-_CHART_FENCE_RE = re.compile(r"```(?:chart-spec|charts)\s*\n.*?\n```\s*", re.S | re.I)
-_JSON_FENCE_RE = re.compile(r"```json\s*\n(.*?)\n```\s*", re.S | re.I)
+# 注意：模型常在语言标记后直接跟 JSON（```chart-spec {"charts":[...]），
+# 语言标记与 JSON 之间可能是同行空格也可能换行，因此用 [ \t\r\n]* 而非强制 \n
+_JSON_FENCE_RE = re.compile(r"```json[ \t\r\n]*(.*?)[ \t\r\n]*```\s*", re.S | re.I)
+# chart 围栏主体：从语言标记后到下一个 ``` 为止（避免非贪婪花括号匹配截断嵌套 JSON）
+_CHART_FENCE_BODY_RE = re.compile(r"```(?:chart-spec|charts)[ \t\r\n]*((?:(?!```).)*)```\s*", re.S | re.I)
 
 
 def _strip_chart_blocks(markdown: str) -> str:
@@ -977,7 +1014,7 @@ def _strip_chart_blocks(markdown: str) -> str:
             return ""
         return m.group(0)
 
-    out = _CHART_FENCE_RE.sub("", markdown)
+    out = _CHART_FENCE_BODY_RE.sub("", markdown)
     out = _JSON_FENCE_RE.sub(json_repl, out)
     return out
 
@@ -1006,15 +1043,20 @@ def _extract_charts(markdown: str) -> list[dict[str, Any]]:
 
 
 def _extract_chart_spec(markdown: str) -> list[dict[str, Any]]:
-    match = re.search(r"```(?:chart-spec|charts)\s*\n(.*?)\n```", markdown, re.S | re.I)
-    if not match:
+    # 兼容「语言标记后同行跟 JSON」的写法；收集全部 chart-spec 围栏（模型可能分多段输出）
+    fences = [raw for raw in _CHART_FENCE_BODY_RE.findall(markdown) if raw.strip()]
+    if not fences:
         return []
-    try:
-        data = json.loads(match.group(1))
-    except (json.JSONDecodeError, TypeError):
-        return []
-    charts = data.get("charts") if isinstance(data, dict) else data
-    if not isinstance(charts, list):
+    charts: list[Any] = []
+    for raw in fences:
+        try:
+            data = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        part = data.get("charts") if isinstance(data, dict) else data
+        if isinstance(part, list):
+            charts.extend(part)
+    if not charts:
         return []
 
     result: list[dict[str, Any]] = []
@@ -1034,15 +1076,41 @@ def _extract_chart_spec(markdown: str) -> list[dict[str, Any]]:
             pts = chart.get("points")
             if isinstance(pts, list) and pts:
                 chart[primary] = pts
+        # radar 归一化：前端需要 axes 为字符串数组 + series[{label,values}]。
+        # LLM 有时把 axes 写成 [{label,value}]，或只给 axes 不给 series，需在此修复，否则前端渲染为空
+        if ctype == "radar":
+            _normalize_radar(chart)
         # 主数据字段缺失或为空 → 丢弃坏图表，绝不透传给前端
         if primary:
             val = chart.get(primary)
             if not isinstance(val, list) or not val:
                 continue
         result.append(chart)
-        if len(result) >= 4:
-            break
     return result
+
+
+def _normalize_radar(chart: dict[str, Any]) -> None:
+    axes = chart.get("axes")
+    if not isinstance(axes, list):
+        return
+    # axes 元素为对象 {label/name, value} 时，拆成字符串轴标签 + 一条默认系列
+    obj_axes = [a for a in axes if isinstance(a, dict)]
+    if obj_axes and len(obj_axes) == len(axes):
+        labels = [(a.get("label") or a.get("name") or "").strip() for a in obj_axes]
+        values = [a.get("value") for a in obj_axes]
+        chart["axes"] = labels
+        if not chart.get("series") and all(isinstance(v, (int, float)) for v in values):
+            chart["series"] = [{"label": chart.get("title", "评分"), "values": values}]
+        return
+    # axes 已是字符串：仅在缺 series 时，从 points 兜底造一条系列
+    if not chart.get("series"):
+        pts = chart.get("points")
+        if isinstance(pts, list) and pts and all(
+            isinstance(p, dict) and isinstance(p.get("value"), (int, float)) for p in pts
+        ):
+            chart["series"] = [{"label": chart.get("title", "评分"), "values": [p["value"] for p in pts]}]
+            if [p.get("label") for p in pts] == chart["axes"]:
+                chart.pop("points", None)
 
 
 def _table_to_chart(markdown: str) -> Optional[dict[str, Any]]:

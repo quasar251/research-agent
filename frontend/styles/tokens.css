@@ -1,0 +1,124 @@
+:root {
+  --bg: #14110e;
+  --bg-elev: #1b1713;
+  --bg-elev2: #221d17;
+  --line: rgba(236, 230, 217, 0.1);
+  --line-strong: rgba(236, 230, 217, 0.16);
+  --ink: #ece6d9;
+  --ink-dim: #b6ac9a;
+  --ink-faint: #80776a;
+  --accent: #ea5b34;
+  --accent-soft: rgba(234, 91, 52, 0.14);
+  --gold: #c9a227;
+  --green: #8ba36f;
+  --serif: 'Noto Serif SC', 'Songti SC', serif;
+  --mono: 'IBM Plex Mono', 'SFMono-Regular', monospace;
+  /* AI 助手抽屉宽度：面板与主区域让位共用 */
+  --ai-panel-w: 430px;
+  /* 新建页卡片与控件 */
+  --card: #1f1a15;
+  --card-line: rgba(236, 230, 217, 0.12);
+  --card-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.25);
+  --segment-bg: #15110d;
+  --field-bg: #262019;
+  --field-line: rgba(236, 230, 217, 0.16);
+  --send-ink: #191410;
+  --tip-color: #8a8172;
+  /* 对话主卡片（玻璃拟态） */
+  --glass: rgba(31, 26, 21, 0.86);
+  --glass-line: rgba(236, 230, 217, 0.1);
+  --glass-shadow: 0 24px 64px rgba(0, 0, 0, 0.34), 0 4px 12px rgba(0, 0, 0, 0.2);
+  --side-bg: rgba(20, 17, 14, 0.4);
+  --doc-bg: #1b1713;
+  --step-line: rgba(236, 230, 217, 0.14);
+  --progress-track: rgba(236, 230, 217, 0.12);
+  --success: #7fa062;
+  --danger: #d9534a;
+  --danger-soft: rgba(217, 83, 74, 0.12);
+}
+
+[data-theme='light'] {
+  --bg: #f4efe6;
+  --bg-elev: #fbf8f1;
+  --bg-elev2: #ece5d7;
+  --line: rgba(42, 34, 24, 0.1);
+  --line-strong: rgba(42, 34, 24, 0.16);
+  --ink: #2b231b;
+  --ink-dim: #5e5548;
+  --ink-faint: #998d7d;
+  --accent: #e0552d;
+  --accent-soft: rgba(224, 85, 45, 0.12);
+  --gold: #a8861c;
+  --green: #6f8a57;
+  /* 纯白浮起卡片 */
+  --card: #ffffff;
+  --card-line: rgba(42, 34, 24, 0.06);
+  --card-shadow: 0 8px 24px rgba(0, 0, 0, 0.04), 0 2px 8px rgba(0, 0, 0, 0.02);
+  --segment-bg: #f7f4eb;
+  --field-bg: #fcfcfa;
+  --field-line: #e5e0d5;
+  --send-ink: #ffffff;
+  --tip-color: #a9a5a0;
+  /* 对话主卡片（玻璃拟态） */
+  --glass: rgba(255, 255, 255, 0.85);
+  --glass-line: rgba(255, 255, 255, 0.8);
+  --glass-shadow: 0 24px 64px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.02);
+  --side-bg: rgba(247, 244, 235, 0.4);
+  --doc-bg: #ffffff;
+  --step-line: #e8e4d9;
+  --progress-track: #e8e4d9;
+  --success: #4a8b63;
+  --danger: #c4433a;
+  --danger-soft: rgba(196, 67, 58, 0.1);
+}
+
+[data-theme='light'] body::before {
+  opacity: 0.025;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--serif);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+
+/* 颗粒噪点背景 */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: inherit;
+}
+
+.app {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 288px 1fr;
+  height: 100vh;
+}

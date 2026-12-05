@@ -74,7 +74,13 @@ class ResearchConductorRetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(urls, [])
         self.assertEqual(
             prefetched,
-            [{"url": "https://example.com/full", "raw_content": "C" * 500}],
+            [
+                {
+                    "url": "https://example.com/full",
+                    "raw_content": "C" * 500,
+                    "published_at": "",
+                }
+            ],
         )
 
 

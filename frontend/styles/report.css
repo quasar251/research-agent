@@ -1,0 +1,944 @@
+/* Chart */
+.chart-wrap {
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px 20px 12px;
+}
+
+.chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.chart-svg .grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.chart-svg .axis {
+  fill: var(--ink-faint);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.chart-svg .tick {
+  font-size: 11px;
+}
+
+.chart-svg .area {
+  fill: rgba(234, 91, 52, 0.12);
+}
+
+.chart-svg .line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chart-svg .dot {
+  fill: var(--bg);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.chart-svg .vlabel {
+  fill: var(--ink);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.chart-caption {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-faint);
+  margin-top: 8px;
+}
+
+/* Bars */
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 210px 1fr 42px;
+  align-items: center;
+  gap: 14px;
+}
+
+.bar-name {
+  font-size: 13px;
+  color: var(--ink-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bar-track {
+  height: 10px;
+  background: var(--bg-elev);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--gold));
+  border-radius: 6px;
+  transform-origin: left;
+  animation: grow 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.bar-val {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-dim);
+  text-align: right;
+}
+
+/* SWOT */
+.swot-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.swot-cell {
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.swot-cell-title {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+
+.swot-w .swot-cell-title, .task-del:hover, .research-card .swot-w .swot-title {
+  color: var(--accent);
+}
+
+.swot-t .swot-cell-title {
+  color: #c98a7d;
+}
+
+.swot-cell ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.swot-cell li {
+  position: relative;
+  padding-left: 14px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+
+.swot-cell li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.6em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+/* Risk matrix */
+.risk-matrix {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.risk-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+
+.risk-name {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.risk-tag {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+/* 报告结构校验提示 */
+.report-structure {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 16px;
+  padding: 5px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  background: var(--bg-elev);
+}
+
+.report-structure .rs-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  flex-shrink: 0;
+}
+
+.report-structure.is-warn {
+  color: var(--gold);
+  border-color: color-mix(in srgb, var(--gold) 40%, transparent);
+}
+
+.report-structure.is-warn .rs-dot {
+  background: var(--gold);
+}
+
+.report-structure.is-error {
+  color: #b04a3a;
+  border-color: color-mix(in srgb, #b04a3a 40%, transparent);
+}
+
+.report-structure.is-error .rs-dot {
+  background: #b04a3a;
+}
+
+/* 报告数据洞察图表（插入到所属章节末尾，横向铺满） */
+.section-charts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 14px 0 4px;
+}
+
+.section-md {
+  margin-top: 16px;
+}
+
+.section-md > .sec-head {
+  margin-bottom: 10px;
+}
+
+.section-md > .sec-head .sec-title {
+  font-family: 'Noto Serif SC', serif;
+}
+
+.insight-card {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  background: linear-gradient(155deg, var(--bg-elev2), var(--bg-elev));
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px 10px;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.insight-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--accent), var(--gold), transparent);
+  opacity: 0.75;
+}
+
+.insight-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--line-strong);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
+}
+
+.insight-card.timeline {
+  width: 100%;
+}
+
+.insight-head h4 {
+  margin: 3px 0 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.insight-kicker {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: var(--accent);
+}
+
+.insight-sub {
+  margin: 3px 0 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ink-faint);
+}
+
+.insight-body {
+  margin-top: 10px;
+}
+
+.insight-note {
+  margin-top: 9px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--line);
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--ink-faint);
+}
+
+.insight-caption {
+  margin-top: 3px;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--ink-faint);
+}
+
+.insight-chart-wrap {
+  background: color-mix(in srgb, var(--bg) 45%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 6px 0;
+}
+
+.insight-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.insight-svg .grid {
+  stroke: var(--line);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+.insight-svg .axis {
+  fill: var(--ink-faint);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.insight-svg .line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.insight-svg .dot {
+  fill: var(--bg-elev);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.insight-svg .vlabel {
+  fill: var(--ink);
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.compare-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cmp-row {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) 64px;
+  align-items: center;
+  gap: 10px;
+}
+
+.cmp-name {
+  font-size: 11px;
+  color: var(--ink-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmp-track {
+  position: relative;
+  height: 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.cmp-zero {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line-strong);
+}
+
+.cmp-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 6px;
+  background: var(--cmp-color, var(--accent));
+  transform-origin: left;
+  animation: grow 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cmp-value {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cmp-value.is-down {
+  color: #c98a7d;
+}
+
+.share-layout {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.share-svg {
+  flex: 0 0 120px;
+  width: 120px;
+  height: 120px;
+}
+
+.share-track,
+.share-seg {
+  fill: none;
+  stroke-width: 14;
+  transform: rotate(-90deg);
+  transform-origin: 60px 60px;
+}
+
+.share-track {
+  stroke: var(--bg-elev2);
+}
+
+.share-seg {
+  stroke-linecap: round;
+}
+
+.share-value {
+  fill: var(--ink);
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.share-unit {
+  fill: var(--ink-faint);
+  font-family: var(--mono);
+  font-size: 9px;
+}
+
+.share-legend {
+  flex: 1;
+  max-width: 420px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.share-legend li {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+.share-legend i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.share-legend b {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink);
+}
+
+/* 来源准入分级标签（P1-P5，来自 quality_guards） */
+.src-grade {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: #fff;
+  background: var(--ink-faint);
+}
+
+.src-grade:empty { display: none; }
+
+/* 能力雷达图 */
+.radar-layout {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.radar-svg { flex: 1 1 auto; }
+
+.radar-svg .radar-web {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.radar-svg .radar-spoke {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.radar-svg .radar-poly {
+  fill-opacity: 0.14;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.radar-svg .radar-dot { stroke: none; }
+
+.radar-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.radar-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.radar-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex: 0 0 auto;
+}
+
+/* 转化漏斗（纯 CSS，宽度按 √占比缩放） */
+.funnel-chart {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0 2px;
+}
+
+.funnel-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.funnel-bar {
+  height: 34px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 3px 10px -5px rgba(0, 0, 0, 0.45);
+}
+
+.funnel-drop {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  flex: 0 0 auto;
+}
+
+/* 竞争格局气泡图 */
+.bubble-svg .axis-line {
+  stroke: var(--ink-faint);
+  stroke-width: 1;
+}
+
+.bubble-svg .bubble-dot {
+  fill-opacity: 0.72;
+  stroke: var(--bg-elev);
+  stroke-width: 1.6;
+}
+
+.bubble-svg .vlabel {
+  fill: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: var(--mono);
+}
+
+.bubble-svg .tick {
+  stroke: var(--ink-faint);
+  stroke-width: 1;
+}
+
+/* 轴名（单位/维度）比刻度值更轻，避免与刻度数字抢视觉 */
+.bubble-svg .axis-name {
+  fill: var(--ink-dim);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+.timeline-chart {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+  padding-top: 6px;
+}
+
+.timeline-chart::before {
+  content: '';
+  position: absolute;
+  left: 5%;
+  right: 5%;
+  top: 14px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--accent), var(--gold), transparent);
+  opacity: 0.5;
+}
+
+.timeline-node {
+  position: relative;
+  padding-top: 24px;
+}
+
+.timeline-node::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.timeline-step {
+  position: absolute;
+  left: 15px;
+  top: 0;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  color: var(--ink-faint);
+}
+
+.timeline-label {
+  display: block;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--gold);
+}
+
+.timeline-title {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.timeline-node p {
+  margin: 4px 0 0;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--ink-dim);
+}
+
+@media (max-width: 920px) {
+  .timeline-chart {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .timeline-chart::before {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .cmp-row {
+    grid-template-columns: 72px minmax(0, 1fr) 62px;
+    gap: 6px;
+  }
+
+  .share-layout {
+    flex-direction: column;
+  }
+
+  .share-svg {
+    flex-basis: 96px;
+    width: 96px;
+    height: 96px;
+  }
+
+  .timeline-chart {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 头部元信息区：上(调研维度) + 下(时间 | 引用来源) */
+.report .meta-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 28px;
+}
+
+.report .meta-card-full,
+.report .meta-card-half {
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.report .meta-card-full {
+  padding: 20px 24px;
+}
+
+.report .meta-card-half {
+  padding: 18px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 96px;
+}
+
+.report .meta-row {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 14px;
+}
+
+.report .card-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--ink-dim);
+  margin-bottom: 14px;
+}
+
+.report .card-label > span {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-faint);
+}
+
+.report .dim-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.report .dim-tag {
+  font-size: 12.5px;
+  padding: 5px 13px;
+  border-radius: 8px;
+  background: var(--bg-elev2);
+  border: 1px solid transparent;
+  color: var(--ink-dim);
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.report .dim-tag:hover {
+  background: var(--bg-elev);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+/* 统计数值 */
+.report .stat-value {
+  font-family: 'Noto Serif SC', serif;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin-top: 4px;
+}
+
+/* 证据来源堆叠条 */
+.report .evidence-bar-wrap {
+  margin-top: 2px;
+}
+
+.report .evidence-bar {
+  display: flex;
+  gap: 2px;
+  height: 9px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--line);
+  margin-bottom: 11px;
+}
+
+.report .evidence-seg {
+  height: 100%;
+  border-radius: 5px;
+}
+
+.report .evidence-seg.tier1 {
+  background: var(--ink);
+}
+
+.report .evidence-seg.tier2 {
+  background: var(--line-strong);
+}
+
+.report .evidence-legend {
+  display: flex;
+  gap: 16px;
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.report .legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.report .legend-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.report .legend-dot.tier1 {
+  background: var(--ink);
+}
+
+.report .legend-dot.tier2 {
+  background: var(--line-strong);
+}
+
+@media (max-width: 560px) {
+  .report .meta-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 深挖补充 */
+.report-deep {
+  margin-top: 14px;
+  background: var(--bg-elev);
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.report-deep-title {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  color: var(--gold);
+  margin-bottom: 10px;
+}
+
+/* 引用列表 */
+
+@media (max-width: 840px) {
+  .swot-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Citations */
+.citations {
+  margin-top: 30px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+
+.citations ol {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.citations li {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+
+.citations .src {
+  font-family: var(--mono);
+  color: var(--accent);
+  margin-right: 6px;
+}
+
+.search-input::placeholder, .follow-input::placeholder, .interaction-input::placeholder, .research-card .swot-t .swot-title {
+  color: var(--ink-faint);
+}

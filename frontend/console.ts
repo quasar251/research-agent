@@ -1,7 +1,8 @@
 import { esc } from './common';
 import { realHistory, loadRealHistory } from './history';
 import { isResearchRunning, restoreFollowDock, dockComposer } from './dialog';
-import { push, back } from './router';
+import { setAssistantHost } from './assistant';
+import { push } from './router';
 
 /* ================================================================
  * 用户控制台 · 调研台账（独立页面视图，复用 .main 布局与顶栏）
@@ -243,6 +244,26 @@ function consoleHtml(stats: RunStat[]): string {
 
 /* ---------------- 路由页面 ---------------- */
 
+/** 控制台骨架：台账数据到位前的最简占位，随后被 paint() 原位替换 */
+function consoleSkeletonHtml(): string {
+  return `
+    <div class="console-skeleton" aria-busy="true">
+      <div class="console-head-skeleton">
+        <div class="sk-bar sk-lg"></div>
+        <div class="sk-bar" style="width:28%"></div>
+      </div>
+      <div class="sk-card">
+        <div class="sk-bar" style="width:38%"></div>
+        <div class="sk-bar" style="width:74%"></div>
+        <div class="sk-bar" style="width:64%"></div>
+      </div>
+      <div class="sk-card">
+        <div class="sk-bar" style="width:46%"></div>
+        <div class="sk-bar" style="width:88%"></div>
+      </div>
+    </div>`;
+}
+
 function bindEsc(): void {
   unbindEsc();
   escHandler = (e: KeyboardEvent) => {
@@ -257,11 +278,9 @@ function unbindEsc(): void {
   escHandler = null;
 }
 
-/** 离开控制台：有来路就按浏览器历史回退，直接打开 /console 时回首页 */
+/** 离开控制台：统一回主页（不按历史回退，避免退回来路的不一致） */
 function goBackFromConsole(): void {
-  const from = (window.history.state as { from?: string } | null)?.from;
-  if (from) back();
-  else push({ name: 'home' });
+  push({ name: 'home' });
 }
 
 /** 把台账渲染进主区（#chat），并绑定页内交互 */
@@ -293,19 +312,26 @@ function paint(): void {
 /**
  * 渲染控制台页（路由 /console 的视图入口）。
  * 控制台是全页视图：隐藏输入区与追问栏，把台账放进 #chat，进出由路由统一驱动。
+ * 首次（页面不在控制台时）先铺骨架再异步加载，避免「空白 → 整块出现」的跳变；
+ * 控制台内的重绘（loadRealHistory 完成后的刷新）保持返回 Promise，供路由等待。
  */
-export async function renderConsolePage(): Promise<void> {
+export function renderConsolePage(): Promise<void> {
   const chat = document.getElementById('chat');
   const composer = document.getElementById('composer');
   const main = document.querySelector<HTMLElement>('.main');
-  if (!chat) return;
+  if (!chat) return Promise.resolve();
+
+  const entering = !chat.querySelector('#consoleView');
+  if (entering) {
+    if (composer && chat.contains(composer)) dockComposer();
+    chat.classList.remove('welcome-mode');
+    chat.innerHTML = `<section class="console-view" id="consoleView">${consoleSkeletonHtml()}</section>`;
+  }
 
   consoleActive = true;
-  // 首页态下 #composer 是 #chat 的子节点，而下面会用 innerHTML 整块替换 #chat，
-  // 先把它归位到 .main，否则输入框会被销毁、返回首页时整页渲染中断。
-  if (composer && chat.contains(composer)) dockComposer();
-  else if (composer) composer.style.display = 'none';
+  if (composer && !chat.contains(composer)) composer.style.display = 'none';
   document.getElementById('followDock')?.classList.add('hidden');
+  setAssistantHost(null);   // 助手只与调研/报告绑定，控制台不显示入口
   main?.classList.remove('scroll-locked');
 
   document.getElementById('consoleBtn')?.classList.add('active');
@@ -322,9 +348,9 @@ export async function renderConsolePage(): Promise<void> {
   if (main) main.scrollTop = 0;
 
   // 台账以最新落盘数据为准（成本 / 耗时 / 状态）；重绘时保留用户当前滚动位置
-  await loadRealHistory();
-  if (!consoleActive) return;
-  paint();
+  return loadRealHistory().then(() => {
+    if (consoleActive) paint();
+  });
 }
 
 /** 离开控制台页（路由切换到其它视图前调用）：恢复对话页被改动的状态 */

@@ -206,6 +206,13 @@ def state_view(run: dict[str, Any]) -> dict[str, Any]:
             "status": progress.get("status") or run.get("status"),
             "percent": progress.get("percent", 0.0),
             "history": list(progress.get("history") or []),
+            "stage_details": dict(progress.get("stage_details") or {}),
+            "stage_seconds": dict(progress.get("stage_seconds") or {}),
+            "details": {
+                name: list(lines)
+                for name, lines in (progress.get("details") or {}).items()
+                if isinstance(lines, list)
+            },
             "updated_at": progress.get("updated_at"),
         },
         "artifacts": {

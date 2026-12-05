@@ -21,6 +21,8 @@ export interface Citation {
   source: string;
   date: string;
   strength: EvidenceStrength;
+  /** 来源等级 P1-P5（P1/P2 权威，P3/P4 辅助）；demo 数据可为空 */
+  grade?: string;
 }
 
 export interface Takeaway {
@@ -194,10 +196,15 @@ export interface Report {
   domain: string;
   updatedAt: string;
   tags: string[];
+  /** 调研维度名称（来自调研规划 plan.dims / 报告大纲），用于头部维度卡片 */
+  dims?: string[];
   headline: { label: string; value: string };
-  /** 头部第二个指标：demo 为「三年 CAGR」；真实报告按实际可得数据给（CAGR / 引用来源…） */
-  metric2?: { label: string; value: string };
-  cagr: string;
+  /** 头部第二个指标：调研维度（如「5 个维度」） */
+  metric2: { label: string; value: string };
+  /** 头部第三个指标：时间范围（如「2020-2026」） */
+  metric3?: { label: string; value: string };
+  /** @deprecated 覆盖度 / CAGR 已不再展示，保留字段仅为兼容旧数据 */
+  cagr?: string;
   summary: string;
   takeaways: Takeaway[];
   followUpHints: string[];

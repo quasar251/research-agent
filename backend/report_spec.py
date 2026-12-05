@@ -132,7 +132,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
         form_brief="双栏要点：关键风险 2-3 条 + 潜在机会 2-3 条",
         charts=("risk",),
         keywords=("风险", "挑战", "机会"),
-        simple=False,  # 简报不单列风险章：风险与机会并入「结论与建议」
+        simple=True,  # 简报保留风险章（独立成「风险与机会」），简版共 7 章
     ),
     ChapterSpec(
         key="swot",
@@ -156,8 +156,8 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
         key="references",
         title="信息来源",
         scope="common",
-        form="编号参考文献清单（含证据强度 + 来源等级）",
-        form_brief="精简编号清单（5-10 条），标注证据强度",
+        form="编号参考文献清单（[n] 机构/作者 (年份). 标题. 原文）",
+        form_brief="精简 [n] 编号清单（5-10 条，含标题与原文链接）",
         keywords=("参考文献", "信息来源", "参考资料"),
     ),
 )
@@ -172,9 +172,10 @@ CITATION_RULES = (
     "- 正文行内一律使用 [n] 编号引用（如 [1][2]），编号按正文首次出现顺序递增，"
     "同一来源全文复用同一编号；\n"
     "- 绝对不要在正文括号里写「机构名，日期」「(Publisher, Year)」这类作者—年份标注（会打断阅读）；\n"
-    "- 报告末尾给出「参考文献」章节，用 1. 2. 3. 数字编号列出全部来源"
-    "（机构/作者，年份 + 标题 + 原文链接），条目顺序与正文 [n] 编号一一对应；"
-    "不得用 - 或 • 无序列表。"
+    "- 报告末尾给出「参考文献」章节，每条严格按「[n] 机构/作者 (年份). 标题. [原文](url)」书写，"
+    "方括号编号即正文角标编号，条目顺序与正文 [n] 一一对应；\n"
+    "- 参考资料必须是按编号逐条书写的行，禁止用 -、• 无序符号，禁止只有「1.」这种无序号的自动列表；"
+    "每条都要带原文链接，查不到年份写 (n.d.)，不要编造。"
 )
 
 CHART_RULES = (
@@ -247,7 +248,7 @@ CHART_SPEC_EXAMPLE = (
 def chapters_for_depth(depth: str = "deep") -> list[ChapterSpec]:
     """按报告深度返回章节骨架。
 
-    简报（simple）取 common 且 simple=True 的章节（压缩章节数，risk 等并入他章）；
+    简报（simple）取 common 且 simple=True 的章节（共 7 章）；
     深报（deep）取全部章节。
     """
     deep = (depth or "deep").lower() == "deep"
@@ -289,7 +290,7 @@ def spec_prompt_block(
     if (language or "").lower().startswith("ch"):
         return (
             "【报告格式规范（必须遵守，违反即不合格）】\n"
-            "★ 硬性要求：正文引用必须是 [n] 数字编号；参考文献必须是 1. 2. 3. 数字编号列表；报告至少含 1 张图表。\n"
+            "★ 硬性要求：正文引用必须是 [n] 数字编号；参考文献必须是「[n] 机构/作者 (年份). 标题. [原文](url)」编号清单；报告至少含 1 张图表。\n"
             f"{skeleton_block}"
             f"{CITATION_RULES}\n"
             f"{CHART_RULES}\n"

@@ -21,6 +21,7 @@ __all__ = [
     "grade_sources",
     "validate_citations",
     "verify_numeric_claims",
+    "validate_reference_format",
 ]
 
 # ---------------------------------------------------------------------------
@@ -210,6 +211,89 @@ def validate_citations(
         "ok": not fatal,
         "total_refs": len(refs or []),
         "total_cited": len(cited),
+        "fatal": fatal,
+        "fixable": fixable,
+        "fatal_count": len(fatal),
+        "fixable_count": len(fixable),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 参考资料条目格式校验（阶段三审查用）
+# ---------------------------------------------------------------------------
+
+# 目标格式：[n] 机构/作者 (年份). 标题. [原文](url)
+_REF_FORMAT_OK_RE = re.compile(r"^\[(\d{1,2})\]\s+\S+")
+_REF_BULLET_RE = re.compile(r"^(?:[-*+•·]|（|\(|【|\[原文\])")
+_REF_NUM_PREFIX_RE = re.compile(r"^(?:\d{1,2}\s*[.)、．]\s*|\[\d{1,2}\]\s*)")
+
+
+def validate_reference_format(refs: list[dict[str, Any]]) -> dict[str, Any]:
+    """校验参考资料条目是否为目标格式：[x] 机构/作者 (年份). 标题. 原文。
+
+    refs 输入为 report_mapper 解析出的清单（label / url / date）。
+
+    判定口径：
+    - 缺 URL：fatal（无可溯源原文链接，等于无法核验）；
+    - 条目不是「[n] 开头」：fatal（编号被浏览器列表序号覆盖、或被改写成 1. 形式，
+      正文角标将无法与清单对齐）；
+    - 缺标题（只剩机构/网址）：fixable；
+    - 缺年份：fixable（日期可由 sources 回填，缺失不阻断）；
+    - 出现无序列表符号、全角括号等非法前缀：fixable。
+
+    Returns:
+        {"ok", "total", "issue_count", "fatal": [...], "fixable": [...]}
+    """
+    fatal: list[dict[str, Any]] = []
+    fixable: list[dict[str, Any]] = []
+    for idx, r in enumerate(refs or [], start=1):
+        label = str(r.get("label") or "").strip()
+        url = str(r.get("url") or "").strip()
+        n = f"[{idx}]"
+        if not url:
+            fatal.append({
+                "n": idx,
+                "issue": "缺原文链接",
+                "detail": f"参考资料{n}「{label[:60]}」没有原文 URL，无法溯源",
+                "suggestion": f"返工：为{n}补上证据池中的真实来源链接",
+            })
+            continue
+        if not _REF_FORMAT_OK_RE.match(label):
+            fatal.append({
+                "n": idx,
+                "issue": "编号前缀缺失",
+                "detail": f"参考资料{n}条目未以「{n}」开头（疑似被列表自动序号覆盖或写成 1. 形式）",
+                "suggestion": f"返工：条目改为「{n} 机构/作者 (年份). 标题. 原文」格式",
+            })
+            continue
+        if _REF_BULLET_RE.match(label):
+            fixable.append({
+                "n": idx,
+                "issue": "非法前缀",
+                "detail": f"参考资料{n}条目以无序列表符号或括号开头",
+                "suggestion": "去掉 - * • （ ( 【 等前缀，统一用 [n] 编号开头",
+            })
+        body = _REF_NUM_PREFIX_RE.sub("", label)
+        # 「机构/作者 (年份). 标题.」：按句点切段，至少要有机构与标题两段
+        segments = [s for s in re.split(r"[.。]\s*", body) if s.strip()]
+        if len(segments) < 2:
+            fixable.append({
+                "n": idx,
+                "issue": "标题缺失",
+                "detail": f"参考资料{n}只有「{body[:40]}」，缺少「机构 (年份). 标题.」",
+                "suggestion": "补上机构/作者、年份与标题，格式：[x] 机构/作者 (年份). 标题. 原文",
+            })
+        elif not re.search(r"(\d{4}|n\.d\.|佚名|不详)", body):
+            fixable.append({
+                "n": idx,
+                "issue": "缺年份",
+                "detail": f"参考资料{n}未标注发布年份",
+                "suggestion": "补上 (年份)，查不到写 (n.d.)，不要编造年份",
+            })
+    return {
+        "ok": not fatal,
+        "total": len(refs or []),
+        "issue_count": len(fatal) + len(fixable),
         "fatal": fatal,
         "fixable": fixable,
         "fatal_count": len(fatal),

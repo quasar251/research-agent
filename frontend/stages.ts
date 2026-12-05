@@ -64,6 +64,8 @@ function swotGrid(swot: SwotItem): string {
 
 export interface StageCard {
   title: string;
+  /** 阶段完成后的标题文案（缺省则沿用 title） */
+  doneTitle?: string;
   logs: string[];
   ms: number;
 }
@@ -321,6 +323,7 @@ export function buildRealStages(depth: ReportDepth): StageDef[] {
     cards: [
       {
         title: '研究 Agent 正在规划调研…',
+        doneTitle: '研究 Agent 已完成调研规划',
         logs: ['解析调研主题…', '拆解子任务与调研维度…', '匹配执行 Agent…'],
         ms: 3500,
       },
@@ -333,6 +336,7 @@ export function buildRealStages(depth: ReportDepth): StageDef[] {
     cards: [
       {
         title: '研究 Agent 正在检索数据…',
+        doneTitle: '研究 Agent 已完成数据检索',
         logs: ['连接搜索引擎检索真实网页…', '抓取并汇总来源内容…', '去重与可信度过滤…'],
         ms: 4500,
       },
@@ -345,6 +349,7 @@ export function buildRealStages(depth: ReportDepth): StageDef[] {
     cards: [
       {
         title: '研究 Agent 正在撰写报告…',
+        doneTitle: '研究 Agent 已完成报告撰写',
         logs: ['整合检索内容…', '按大纲排版…', '生成引用索引…'],
         ms: 3500,
       },

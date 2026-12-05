@@ -29,11 +29,11 @@ description: 按 Chart.js 4 行业调研图表模板库绘制数据图表，产�
 
 ## 样式约定（不得偏离）
 
-- 配色 `C = ['#2563eb','#0ea5e9','#14b8a6','#f59e0b','#ef4444','#8b5cf6','#64748b']`；"其他/次要" 类目用 `#cbd5e1`。
-- 字体 `PingFang SC / Microsoft YaHei`，基准字号 12，轴文字 `#64748b`，网格线 `#eef2f7`，页面底 `#f4f7fb`。
+- 配色 `C = ['#C44B3C','#2563EB','#D7A45C','#7C7C7C','#5B8DEF','#9B7FE8']`（砖红主色 + 蓝/金/灰辅助）；"其他/次要" 类目用 `#7C7C7C`。
+- 字体 `Georgia / Noto Serif SC / Songti SC`（标题衬线）+ `PingFang SC / Microsoft YaHei`（正文），基准字号 12，轴文字 `#888`，网格线 `#E8E8E8`（虚线 `borderDash:[3,3]`），页面底 `#FAFAFA`，卡片底 `#F4F4F0`。
 - `responsive:true, maintainAspectRatio:false`；`.chart-wrap` 固定高 300px；图例 `position:'bottom'`、usePointStyle。
-- tooltip：深色圆角（`rgba(15,23,42,.92)`，cornerRadius 8），单位写在 label 回调里（如 ` 规模 ${c.raw} 亿元`）。
-- 柱状图 `borderRadius:5`；折线 `tension:0.35`；预测线 `borderDash:[6,4]`。
+- tooltip：深色圆角（`rgba(26,26,26,.92)`，cornerRadius 8），单位写在 label 回调里（如 ` 规模 ${c.raw} 亿元`）。
+- 柱状图 `borderRadius:5`；折线 `tension:0.35`；预测线 `borderDash:[6,4]`；增速/趋势辅助线用深灰 `#374151`。
 
 ## 与本项目报告管线的关系
 

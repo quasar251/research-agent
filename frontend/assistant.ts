@@ -11,7 +11,7 @@
  * - 流式输出：逐块渲染，生成中可「停止」
  * - 建议问题、引用来源标注
  * ================================================================ */
-import { esc } from './common';
+import { esc, setStatus } from './common';
 import { getRealRun, type RealFollowup } from './realApi';
 
 /* ---------------- 类型 ---------------- */
@@ -82,7 +82,6 @@ function ensurePanel(): PanelUi | null {
   fab.className = 'ai-fab';
   fab.type = 'button';
   fab.innerHTML = '<span class="ai-spark">✦</span>AI 助手';
-  document.body.appendChild(fab);
 
   const panel = document.createElement('aside');
   panel.id = 'aiPanel';
@@ -100,9 +99,9 @@ function ensurePanel(): PanelUi | null {
     <div class="ai-composer">
       <textarea id="aiInput" rows="1" placeholder="就这份报告提问，Enter 发送 / Shift+Enter 换行"></textarea>
       <button class="ai-send" id="aiSend" type="button">发送</button>
-    </div>
-    <div class="ai-foot">AI 生成内容仅供参考，请以报告原文为准</div>`;
-  document.body.appendChild(panel);
+    </div>`;
+
+  // 后续交互绑定（面板尚未挂载到 DOM，事件委托依然有效）
 
   const list = panel.querySelector<HTMLElement>('#aiMessages')!;
   const input = panel.querySelector<HTMLTextAreaElement>('#aiInput')!;
@@ -127,11 +126,12 @@ function ensurePanel(): PanelUi | null {
       void ask(chip.dataset.aiQ ?? '');
       return;
     }
-    // 引用来源跳转
+    // 引用来源跳转：正文角标与尾部来源列表共用同一处理
     const ref = (e.target as HTMLElement).closest<HTMLElement>('[data-ai-ref]');
     if (ref) {
-      const target = document.querySelector<HTMLElement>(`#${ref.dataset.aiRef}`);
-      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      e.preventDefault();                            // 阻止改 hash，避免干扰 SPA 路由
+      jumpToRef(ref.dataset.aiRef ?? '');
+      return;
     }
   });
 
@@ -147,9 +147,9 @@ function ensurePanel(): PanelUi | null {
   document.addEventListener('click', (e) => {
     const p = document.getElementById('aiPanel');
     if (!p?.classList.contains('open')) return;
-    const t = e.target as HTMLElement;
-    if (p.contains(t)) return;                       // 面板内点击不关
-    if (t.closest('#aiFab')) return;                 // 悬浮入口不关
+    const t = e.target as HTMLElement | null;
+    if (e.composedPath().includes(p)) return;        // 面板内点击不关（target 可能已被重绘）
+    if (t?.closest?.('#aiFab')) return;              // 悬浮入口不关
     closeAssistant();
   });
 
@@ -178,6 +178,21 @@ function scrollBottom(): void {
   if (list) list.scrollTop = list.scrollHeight;
 }
 
+/** 跳转到报告中的参考条目：滚动定位并高亮，让用户看清落点 */
+export function jumpToRef(id: string): void {
+  if (!id) return;
+  const target = document.getElementById(id) as HTMLElement | null;
+  if (!target) {
+    setStatus('该参考条目不在当前报告中', 'idle');
+    return;
+  }
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  target.classList.remove('ref-flash');
+  void target.offsetWidth;                            // 重置动画，可连续重复点击
+  target.classList.add('ref-flash');
+  window.setTimeout(() => target.classList.remove('ref-flash'), 1600);
+}
+
 function setBusy(v: boolean): void {
   busy = v;
   const send = document.getElementById('aiSend') as HTMLButtonElement | null;
@@ -187,7 +202,16 @@ function setBusy(v: boolean): void {
   }
 }
 
-/** 极简 Markdown：**粗体** + 段落 */
+/** 正文引用角标 [n] → 可点击链接，跳转到报告中对应参考条目（#ref-n） */
+function linkifyRefs(html: string): string {
+  return html.replace(/\[(\d{1,2})\]/g, (raw, num: string) => {
+    const n = Number(num);
+    if (n <= 0 || n >= 50) return raw;
+    return `<a class="ai-inline-ref" data-ai-ref="ref-${n}" href="#ref-${n}" title="查看参考来源 [${n}]">[${n}]</a>`;
+  });
+}
+
+/** 极简 Markdown：**粗体** + 段落 + 引用角标可点击 */
 function renderText(text: string): string {
   return text
     .split('\n')
@@ -197,7 +221,7 @@ function renderText(text: string): string {
       const html = esc(s)
         .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
         .replace(/__(.+?)__/g, '<strong>$1</strong>');
-      return `<p>${html}</p>`;
+      return `<p>${linkifyRefs(html)}</p>`;
     })
     .filter(Boolean)
     .join('');
@@ -222,7 +246,11 @@ function addUserBubble(text: string): void {
   const bubble = document.createElement('div');
   bubble.className = 'ai-bubble';
   bubble.textContent = text;
+  const avatar = document.createElement('div');
+  avatar.className = 'ai-avatar user-avatar';
+  avatar.textContent = '我';
   el.appendChild(bubble);
+  el.appendChild(avatar);
   list.appendChild(el);
   scrollBottom();
 }
@@ -393,12 +421,49 @@ async function ask(question: string): Promise<void> {
 
 /* ---------------- 对外接口 ---------------- */
 
-/** 打开面板并加载当前 run 的历史对话 */
+/**
+ * 把悬浮入口与面板挂载到独立的助手层（#aiLayer）。
+ * 助手层与报告卡片同级，不参与卡片布局，页面状态栏也完全不受影响。
+ */
+export function mountAssistantInto(layer: HTMLElement): void {
+  const ui = ensurePanel();
+  if (!ui) return;
+  if (ui.panel.parentElement !== layer) layer.appendChild(ui.panel);
+  if (ui.fab.parentElement !== layer) layer.appendChild(ui.fab);
+  syncPanelHeight();
+}
+
+/**
+ * 面板高度固定：顶边贴着顶栏下沿，底边收在视口底部，始终是一屏高度。
+ * 只依赖顶栏与视口，不随报告内容或页面滚动而变化。
+ */
+export function syncPanelHeight(): void {
+  const panel = document.getElementById('aiPanel');
+  if (!panel) return;
+  const topbar = document.querySelector<HTMLElement>('.topbar');
+  const top = topbar ? Math.max(topbar.getBoundingClientRect().bottom, 0) : 0;
+  panel.style.top = `${Math.round(top + 16)}px`;
+  panel.style.bottom = '16px';
+}
+
+/** 面板高度只在窗口尺寸变化时重算；页面滚动不影响 */
+function watchPanelAlign(): void {
+  if (watchBound) return;
+  watchBound = true;
+  window.addEventListener('resize', syncPanelHeight);
+}
+
+let watchBound = false;
+
+/** 打开面板 */
 export async function openAssistant(): Promise<void> {
   const ui = ensurePanel();
   if (!ui) return;
+  watchPanelAlign();
   ui.panel.classList.add('open');
+  syncPanelHeight();
   ui.fab.classList.add('hide');
+  document.getElementById('chat')?.classList.add('ai-open');
   ui.title.textContent = host?.topic ? `研小报 · ${host.topic}` : '研小报助手';
 
   if (host?.runId) {
@@ -428,9 +493,10 @@ export async function openAssistant(): Promise<void> {
 /** 关闭面板 */
 export function closeAssistant(): void {
   const panel = document.getElementById('aiPanel');
-  const fab = document.getElementById('aiFab');
   panel?.classList.remove('open');
-  fab?.classList.remove('hide');
+  document.getElementById('chat')?.classList.remove('ai-open');
+  // 仅在有绑定上下文时恢复悬浮入口（调研过程页不显示）
+  if (host) document.getElementById('aiFab')?.classList.remove('hide');
 }
 
 /** 切换面板开合 */

@@ -21,6 +21,7 @@ import {
 import {
   replayConversation,
   floatComposer,
+  dockComposer,
   showWelcome,
   sendMessage,
   bindChatEvents,
@@ -36,8 +37,8 @@ import {
   deleteRealHistoryItem,
   deleteRealHistoryItems,
 } from './history';
-import { bindAssistantKeys } from './assistant';
-import { welcomeHtml } from './views';
+import { bindAssistantKeys, closeAssistant } from './assistant';
+import { welcomeHtml, viewSkeletonHtml } from './views';
 import { renderConsolePage, isConsoleOpen, leaveConsole } from './console';
 import {
   tasks,
@@ -549,29 +550,146 @@ setTasksRefresh(renderSidebar);
 setHistoryRefresh(renderSidebar);
 const chat = document.getElementById('chat')!;
 
+/* ---------------- 视图切换过渡 ----------------
+ * 三个「挂牌」函数只负责标记新视图元素，过渡编排统一交给 applyRoute：
+ *   1) 旧视图播 0.16s 淡出（pointer-events 关闭，避免误点）
+ *   2) 新视图挂 view-enter-init（首帧透明）
+ *   3) 渲染完成后由 applyRoute 换上 view-enter 播入场动画
+ * 视图元素为 null 时视为「本次不渲染视图」（如异步回来时已被更新的路由覆盖），
+ * 此时不切换、也不收尾，交由最新一次切换负责。
+ */
+type StagedView = HTMLElement | null;
+
+let currentView: HTMLElement | null = null;
+let switchSeq = 0;
+
+/** 视图根元素：只认语义容器，背景层（文字墙等）不参与过渡，避免其自带透明度被动画覆盖 */
+function viewRootOf(chat: HTMLElement): HTMLElement | null {
+  return (
+    chat.querySelector<HTMLElement>(':scope > .research-card') ??
+    chat.querySelector<HTMLElement>(':scope > .console-view') ??
+    chat.querySelector<HTMLElement>(':scope > .welcome') ??
+    null
+  );
+}
+
+function stageView(el: HTMLElement | null = viewRootOf(document.getElementById('chat')!)): StagedView {
+  if (!el) return null;
+  if (el.classList.contains('word-wall')) return null;
+  el.classList.add('view-enter-init');
+  return el;
+}
+
+function stageCard(inner?: string, kind: 'research' | 'report' = 'research'): StagedView {
+  if (isConsoleOpen()) return null;
+  const chat = document.getElementById('chat');
+  if (!chat) return null;
+  dockComposer();
+  chat.innerHTML =
+    inner ??
+    `<div class="research-card" data-view="${kind}">${viewSkeletonHtml(kind)}</div>`;
+  return stageView(viewRootOf(chat));
+}
+
+function stageWelcome(): StagedView {
+  const chat = document.getElementById('chat');
+  if (!chat) return null;
+  return stageView(viewRootOf(chat));
+}
+
+function stageConsole(): StagedView {
+  const chat = document.getElementById('chat');
+  if (!chat) return null;
+  return stageView(viewRootOf(chat));
+}
+
+/** 旧视图淡出，返回一个「择机切换」的函数（视图未变时不动） */
+function beginLeave(): () => void {
+  const prev = currentView;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (!prev || prev === currentView || !prev.isConnected) return;
+    prev.classList.remove('view-enter-init', 'view-enter');
+    prev.classList.add('view-leave');
+    const done = () => prev.classList.remove('view-leave');
+    prev.addEventListener('animationend', done, { once: true });
+    window.setTimeout(done, 260);
+  };
+}
+
+/** 收尾：换上入场动画，并清理旧视图残留状态 */
+function finishEnter(view: StagedView): void {
+  if (!view || !view.isConnected) return;
+  view.classList.remove('view-enter-init');
+  void view.getBoundingClientRect();
+  view.classList.add('view-enter');
+  const done = () => {
+    view.classList.remove('view-enter');
+    view.style.removeProperty('will-change');
+  };
+  view.addEventListener('animationend', done, { once: true });
+  window.setTimeout(done, 520);
+  currentView = view;
+}
+
 /** 路由 → 视图：唯一的路由渲染入口（push / popstate 都走这里） */
 async function applyRoute(r: Route): Promise<void> {
+  const seq = ++switchSeq;
+  const stale = (): boolean => seq !== switchSeq;
+  // 切换视图前关闭助手：清掉 #chat 上的 ai-open，避免报告页的右侧留白残留到调研页
+  closeAssistant();
   // 离开控制台页时先还原它改动的全局状态（输入区 / 滚动锁 / 标题），再由目标视图渲染
   if (r.name !== 'console') leaveConsole();
 
+  const leave = beginLeave();
+  let view: StagedView = null;
+  let render: (() => Promise<void>) | null = null;
+
   switch (r.name) {
-    case 'research':
-      if (r.id) await openRealRun(r.id);
-      return;
-    case 'report':
-      if (r.id) await openReportPage(r.id);
-      return;
-    case 'console':
-      await renderConsolePage();
-      return;
-    case 'home':
+    case 'research': {
+      if (!r.id) return;
+      view = stageCard();
+      leave();
+      render = () => openRealRun(r.id!);
+      break;
+    }
+    case 'report': {
+      if (!r.id) return;
+      view = stageCard(undefined, 'report');
+      leave();
+      render = () => openReportPage(r.id!);
+      break;
+    }
+    case 'console': {
+      const nodes = renderConsolePage();
+      view = stageConsole();
+      leave();
+      render = () => nodes;
+      break;
+    }
+    case 'home': {
       showWelcome(suggestions);
-      return;
+      view = stageWelcome();
+      leave();
+      break;
+    }
     case 'compare':
       // 对比仍使用 overlay，尚未接入路由
       return;
   }
+
+  if (render) await render();
+  if (stale()) return;
+  if (!view) {
+    // 目标视图已在渲染中自行呈现（例如同步的首页 / 控制台）：直接对现成元素收尾
+    view = stageView(document.getElementById('chat')?.firstElementChild as HTMLElement | null);
+  }
+  finishEnter(view);
 }
+
+/* ---------------- 启动 ---------------- */
 
 /** 数据由 Python 后端提供：先拉取，再渲染界面（未就绪时给出明确提示） */
 async function boot(): Promise<void> {

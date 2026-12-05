@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from ..stages.followup import answer_followup, stream_followup
 from ..storage.runs import get_store
 from ..storage.schema import state_view
+from .sse import kick_background
 
 router = APIRouter()
 
@@ -97,6 +98,10 @@ class FollowRequest(BaseModel):
 async def list_runs(limit: int = 30):
     store = get_store()
     items = store.list(limit)
+    # 无订阅者的进行中会话由后台接续执行：重新打开列表即自动恢复，不依赖前端再订阅
+    for r in items:
+        if r.get("status") in ("running", "pending"):
+            kick_background(r["run_id"])
     summaries = []
     for r in items:
         metrics = r.get("metrics") or {}
@@ -143,6 +148,9 @@ async def get_run(run_id: str):
     run = store.get(run_id)
     if not run:
         raise HTTPException(404, "run not found")
+    # 断网 / 关页面导致 SSE 断开后，研究不应停摆：重新打开会话时自动续跑
+    if run.get("status") in ("running", "pending"):
+        kick_background(run_id)
     return run
 
 

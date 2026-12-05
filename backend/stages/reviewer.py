@@ -12,11 +12,17 @@
 """
 from __future__ import annotations
 
+import asyncio
+import os
+import re
 import time
-from typing import Any
+from typing import Any, Callable, Optional
 
 from .followup import _strip_html
 from .planner import _parse_json
+
+# 语义审查的墙钟预算（秒）：超时降级为机械层结论，避免「报告已可见」还让用户干等审查。
+SEMANTIC_REVIEW_TIMEOUT = int(os.environ.get("REVIEW_SEMANTIC_TIMEOUT", "45"))
 
 # 承重主张的语义结论 → fatal / fixable 映射
 _SEMANTIC_FATAL = {"refute"}  # 被证据证伪
@@ -66,7 +72,15 @@ REVIEW_PROMPT = """请审查下面这份调研报告，逐条核验承重主张�
 - refute：证据池内容直接与主张矛盾；
 - insufficient：主张在证据池中找不到任何支撑（注意：不要因为证据池没有就判 refute，那是 insufficient）；
 - doubt：有部分支撑但口径/年份/单位可能不可比，或单一来源支撑；
-- load_bearing：该主张是否为报告核心结论或摘要里的承重判断（是则 true）。"""
+- load_bearing：该主张是否为报告核心结论或摘要里的承重判断（是则 true）。
+
+重要说明：
+- 下方的「原始素材」是按与承重主张相关度挑选的节选，不一定包含每条主张的原文措辞；
+  请按**语义等价**判断：只要素材中出现同一指标/同一主体/同一口径的数据（哪怕表述不同、单位换算后一致），
+  即视为该主张有支撑，不得判 insufficient。
+- 只有在**通篇节选中确实找不到任何相关数据或论述**时，才判 insufficient。
+- 把「证据节选中没看到」与「证据池本来就没有」区分开：若某主张明显指向素材里的同一份数据表/榜单，
+  应判 supported 或 doubt，而非 insufficient。"""
 
 
 def _now() -> str:
@@ -106,22 +120,124 @@ def _load_bearing_claims(report: dict[str, Any]) -> list[str]:
     return claims
 
 
-def _mechanical_review(report: dict[str, Any], sources: list[dict[str, Any]], context: str) -> dict[str, Any]:
-    """机械层：重调 validate_citations / verify_numeric_claims 拿明细，结构直接读 report.structure。"""
-    from .quality_guards import validate_citations, verify_numeric_claims
+# 证据片段挑选：把原始素材按行切成小块，按与承重主张的关键词重叠打分，选出最相关的若干块。
+# 目的：避免简单取 context 前缀，导致市占率/企业排名/采购数据等主张的证据被截在 4000 字之外，
+# 语义审查因「看不到证据」而误判为 insufficient（进而误报致命、触发无谓返工）。
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+_NUM_RE = re.compile(r"\d+(?:\.\d+)?")
 
+
+def _tokens(text: str) -> set[str]:
+    """粗粒度分词：中文取 2-gram，英文/数字取整词，用于相关性打分。"""
+    out: set[str] = set()
+    for num in _NUM_RE.findall(text or ""):
+        out.add(num)
+    cjk = "".join(ch for ch in (text or "") if _CJK_RE.match(ch))
+    for i in range(len(cjk) - 1):
+        out.add(cjk[i : i + 2])
+    for word in re.findall(r"[A-Za-z]{2,}", text or ""):
+        out.add(word.lower())
+    return out
+
+
+def _select_relevant_context(context: str, claims: list[str], budget: int = 14000) -> str:
+    """从素材中挑选与承重主张最相关的片段，按预算拼接（含每条命中的数量标注）。
+
+    片段以「## 子任务 N：」分段为粗单元；若单段过长，再按空行/句子切成块。
+    打分 = 与任一承重主张共享的 token 数（数字命中加权），只为把含关键数据的段落排到前面。
+    """
+    if not context:
+        return ""
+    # 目标 token 集合：全部承重主张的并集 + 每个主张单独集合
+    claim_tokens = [(_tokens(c), _tokens(c)) for c in claims]
+    all_tokens: set[str] = set()
+    for ct, _ in claim_tokens:
+        all_tokens |= ct
+
+    # 切块：先按分段标题保持语义，再按空行细分，块过大时按句号再切
+    raw_blocks: list[str] = []
+    for seg in re.split(r"(?=^##\s*子任务\s*\d+\s*：)", context, flags=re.M):
+        seg = seg.strip()
+        if not seg:
+            continue
+        for blk in re.split(r"\n{2,}", seg):
+            blk = blk.strip()
+            if not blk:
+                continue
+            if len(blk) > 1600:
+                raw_blocks.extend(s.strip() for s in re.split(r"(?<=[。！？\n])", blk) if s.strip())
+            else:
+                raw_blocks.append(blk)
+
+    scored: list[tuple[float, int, str]] = []
+    for idx, blk in enumerate(raw_blocks):
+        bt = _tokens(blk)
+        overlap = len(bt & all_tokens)
+        hit_claims = sum(1 for ct, _ in claim_tokens if ct and len(bt & ct) >= 2)
+        num_bonus = sum(1 for n in _NUM_RE.findall(blk) if n in all_tokens)
+        score = overlap + 2 * hit_claims + 1.5 * num_bonus
+        scored.append((score, idx, blk))
+
+    # 先按相关度排序挑块，再按原文顺序回排（保持素材阅读顺序，避免语义错乱）
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    picked: list[tuple[int, str]] = []
+    used = 0
+    for score, idx, blk in scored:
+        if used + len(blk) > budget and picked:
+            continue
+        picked.append((idx, blk))
+        used += len(blk)
+        if used >= budget:
+            break
+    picked.sort(key=lambda x: x[0])
+    return "\n\n".join(blk for _, blk in picked)
+
+
+def _mechanical_review(
+    report: dict[str, Any],
+    sources: list[dict[str, Any]],
+    context: str,
+    on_progress: Optional[Callable[..., None]] = None,
+) -> dict[str, Any]:
+    """机械层：重调 validate_citations / verify_numeric_claims 拿明细，结构直接读 report.structure。
+
+    on_progress 按检查项细分上报（citation / claims / structure / charts），
+    前端据此逐项点亮「报告审查」进度条。
+    """
+    from .quality_guards import validate_citations, validate_reference_format, verify_numeric_claims
+
+    def step(task: str) -> None:
+        if on_progress is None:
+            return
+        try:
+            on_progress(task)
+        except Exception:
+            pass
+
+    step("checking_citations")
     body_html = _body_html(report)
     refs = _refs_from_report(report)
     citation = validate_citations(body_html, refs, sources)
 
+    step("checking_reference_format")
+    ref_format = validate_reference_format(refs)
+
+    step("checking_claims")
     claim_texts = _load_bearing_claims(report)
     evidence_pool = [context or ""] + [str(s.get("title") or "") for s in sources or []]
     claim = verify_numeric_claims(claim_texts, evidence_pool)
 
+    step("checking_structure")
     structure = report.get("structure") or {}
+
+    step("checking_charts")
+    charts = _check_charts(report)
+
     return {
         "citation": citation,
+        "reference_format": ref_format,
         "claim": claim,
+        "charts": charts,
         "structure": {
             "ok": bool(structure.get("ok")),
             "missing": list(structure.get("missing") or []),
@@ -132,6 +248,44 @@ def _mechanical_review(report: dict[str, Any], sources: list[dict[str, Any]], co
     }
 
 
+def _check_charts(report: dict[str, Any]) -> dict[str, Any]:
+    """图表有效性检查：每张图至少有一个可渲染的数据系列，否则前端会渲染为空卡片。"""
+    charts = report.get("charts") or []
+    if not isinstance(charts, list):
+        charts = []
+    total = len(charts)
+    invalid: list[str] = []
+    for chart in charts:
+        if not isinstance(chart, dict):
+            invalid.append("（未知图表）")
+            continue
+        ctype = str(chart.get("type") or "")
+        title = str(chart.get("title") or ctype or "图表")
+        ok = True
+        if ctype in ("trend", "bubble"):
+            ok = isinstance(chart.get("points"), list) and bool(chart.get("points"))
+        elif ctype in ("compare", "share", "timeline", "funnel"):
+            for key in ("items", "steps", "points"):
+                v = chart.get(key)
+                if isinstance(v, list) and v:
+                    ok = True
+                    break
+            else:
+                ok = False
+        elif ctype == "radar":
+            axes = chart.get("axes")
+            series = chart.get("series")
+            ok = (
+                isinstance(axes, list)
+                and len(axes) >= 3
+                and isinstance(series, list)
+                and any(isinstance(s, dict) and s.get("values") for s in series)
+            )
+        if not ok:
+            invalid.append(title)
+    return {"total": total, "invalid": invalid, "ok": not invalid}
+
+
 def _pick_model(cfg: Any) -> tuple[str, str]:
     model = getattr(cfg, "smart_llm_model", None) or ""
     provider = getattr(cfg, "smart_llm_provider", None) or ""
@@ -140,11 +294,22 @@ def _pick_model(cfg: Any) -> tuple[str, str]:
     return cfg.fast_llm_model, cfg.fast_llm_provider
 
 
-async def _semantic_review(report: dict[str, Any], sources: list[dict[str, Any]], context: str, cfg: Any) -> dict[str, Any]:
-    """语义层：独立 LLM pass。任何异常降级为 ran=False，不抛错。"""
+async def _semantic_review(
+    report: dict[str, Any],
+    sources: list[dict[str, Any]],
+    context: str,
+    cfg: Any,
+    on_task: Optional[Callable[..., None]] = None,
+) -> dict[str, Any]:
+    """语义层：独立 LLM pass。任何异常降级为 ran=False，不抛错。
+
+    语义审查是「交付前的异步复核」，用户此时已能看到报告，因此设置墙钟预算：
+    超时即降级为纯机械层结论（ran=False），不让审查把阶段三拖成分钟级。
+    """
     result: dict[str, Any] = {"ran": False, "model": "", "findings": [], "fatal": [], "fixable": []}
-    body = _strip_html(_body_html(report))[:5000]
-    claims = "\n".join(f"- {c}" for c in _load_bearing_claims(report)) or "（无）"
+    body = _strip_html(_body_html(report))[:3500]
+    claim_list = _load_bearing_claims(report)
+    claims = "\n".join(f"- {c}" for c in claim_list) or "（无）"
     src_lines = []
     for i, s in enumerate(sources or [], start=1):
         if not isinstance(s, dict):
@@ -153,17 +318,26 @@ async def _semantic_review(report: dict[str, Any], sources: list[dict[str, Any]]
         url = str(s.get("url") or "")
         grade = str(s.get("grade") or "")
         src_lines.append(f"[{i}] {title} {url} {grade}".strip())
-    src_block = "\n".join(src_lines[:15]) or "（无来源）"
-    ctx_block = (context or "")[:6000] or "（无原始素材）"
+    src_block = "\n".join(src_lines[:24]) or "（无来源）"
+    # 证据池按承重主张相关度挑选片段，而非简单取前缀：
+    # 报告数据主张（市占率 / 企业排名 / 采购金额）往往埋在中后段素材里，
+    # 取前缀会让审查员「看不到证据」而误判 insufficient。
+    ctx_block = _select_relevant_context(context or "", claim_list, budget=14000) or "（无原始素材）"
 
     prompt = REVIEW_PROMPT.format(claims=claims, body=body or "（无正文）", sources=src_block, context=ctx_block)
     model, provider = _pick_model(cfg)
     result["model"] = model
 
+    if on_task is not None:
+        try:
+            on_task("checking_claims")
+        except Exception:
+            pass
+
     try:
         from backend.utils.llm import create_chat_completion
 
-        content = await create_chat_completion(
+        coro = create_chat_completion(
             model=model,
             messages=[
                 {"role": "system", "content": REVIEW_SYSTEM_PROMPT},
@@ -173,9 +347,14 @@ async def _semantic_review(report: dict[str, Any], sources: list[dict[str, Any]]
             llm_provider=provider,
             stream=False,
             websocket=None,
-            max_tokens=getattr(cfg, "fast_token_limit", 2000) or 2000,
+            max_tokens=getattr(cfg, "fast_token_limit", 1400) or 1400,
             llm_kwargs=getattr(cfg, "llm_kwargs", {}) or {},
         )
+        try:
+            content = await asyncio.wait_for(coro, timeout=SEMANTIC_REVIEW_TIMEOUT)
+        except asyncio.TimeoutError:
+            result["raw_error"] = f"审查超时（>{SEMANTIC_REVIEW_TIMEOUT}s），交付机械层结论"
+            return result
     except Exception as exc:  # 语义层不可用：降级
         result["raw_error"] = str(exc)
         return result
@@ -208,7 +387,17 @@ async def _semantic_review(report: dict[str, Any], sources: list[dict[str, Any]]
             "note": str(f.get("note") or "")[:200],
         }
         result["findings"].append(item)
-        if verdict in _SEMANTIC_FATAL or (load_bearing and verdict in _SEMANTIC_LOAD_BEARING_FATAL):
+        # 致命门槛：
+        # - refute（被证据直接证伪）永远致命，必须返工；
+        # - 承重主张 insufficient（素材节选中没找到支撑）仅在审查员给出 high 置信度时才致命，
+        #   否则降级为 fixable 提醒。证据节选是按相关度挑选的抽样，无法覆盖全部主张，
+        #   若无差别地把 insufficient 全判致命，会把整篇报告判死（返工也补不出证据，卡在达上限）。
+        insufficient_fatal = (
+            load_bearing
+            and verdict in _SEMANTIC_LOAD_BEARING_FATAL
+            and item["confidence"] == "high"
+        )
+        if verdict in _SEMANTIC_FATAL or insufficient_fatal:
             result["fatal"].append(item)
         elif verdict in ("doubt", "insufficient") or item["confidence"] == "low":
             result["fixable"].append(item)
@@ -242,6 +431,21 @@ def _classify(mechanical: dict[str, Any], semantic: dict[str, Any]) -> tuple[lis
         fixable.append(_finding(
             "citation", f.get("issue") or "citation_fixable",
             f"引用[{f.get('n')}] {f.get('issue')}",
+            f.get("detail") or "", f.get("suggestion") or "", ref=f"[{f.get('n')}]"
+        ))
+
+    # reference_format：参考资料条目格式（[x] 机构/作者 (年份). 标题. 原文）
+    refmt = mechanical.get("reference_format") or {}
+    for f in refmt.get("fatal") or []:
+        fatal.append(_finding(
+            "reference_format", str(f.get("issue") or "reference_format"),
+            f"参考资料[{f.get('n')}] {f.get('issue')}",
+            f.get("detail") or "", f.get("suggestion") or "", ref=f"[{f.get('n')}]"
+        ))
+    for f in refmt.get("fixable") or []:
+        fixable.append(_finding(
+            "reference_format", str(f.get("issue") or "reference_format"),
+            f"参考资料[{f.get('n')}] {f.get('issue')}",
             f.get("detail") or "", f.get("suggestion") or "", ref=f"[{f.get('n')}]"
         ))
 
@@ -353,22 +557,37 @@ def _base_result(round_num: int) -> dict[str, Any]:
         "fixable_count": 0,
         "fatal": [],
         "fixable": [],
-        "mechanical": {"citation": {}, "claim": {}, "structure": {}},
+        "mechanical": {"citation": {}, "reference_format": {}, "claim": {}, "structure": {}},
         "semantic": {"ran": False, "model": "", "findings": [], "fatal": [], "fixable": []},
         "feedback": "",
         "created_at": _now(),
     }
 
 
-async def review_report(run: dict[str, Any], *, cfg: Any = None, max_rounds: int = 2) -> dict[str, Any]:
+async def review_report(
+    run: dict[str, Any],
+    *,
+    cfg: Any = None,
+    max_rounds: int = 2,
+    on_progress: Optional[Callable[[dict[str, Any]], None]] = None,
+) -> dict[str, Any]:
     """审查一份已完成的报告。返回统一审查结果 dict（任何异常都降级，不抛错）。
 
     Args:
         run: 会话记录，需含 report / sources；context 通过 load_context(run_id) 读取。
         cfg: researcher Config；为 None 时自动 get_cfg()。
         max_rounds: 最大返工轮次；round_num > max_rounds 时 status=max_rounds_exceeded。
+        on_progress: 审查里程碑回调（同步），用于在长耗时期间向前端反馈「正在审查什么」。
     """
     from .runner import get_cfg, load_context
+
+    def notify(task: str, index: int = 0, total: int = 0) -> None:
+        if on_progress is None:
+            return
+        try:
+            on_progress({"task": task, "index": index, "total": total})
+        except Exception:
+            pass
 
     report = run.get("report") or {}
     if not isinstance(report, dict):
@@ -387,12 +606,16 @@ async def review_report(run: dict[str, Any], *, cfg: Any = None, max_rounds: int
         if cfg is None:
             cfg = get_cfg()
         context = load_context(run_id)
-        mechanical = _mechanical_review(report, sources, context)
+        notify("mechanical", 1, 2)
+        mechanical = _mechanical_review(report, sources, context, on_progress=notify)
         base["mechanical"] = mechanical
         if is_simple:
             semantic = {"ran": False, "model": "", "findings": [], "fatal": [], "fixable": [], "skipped": "simple"}
         else:
-            semantic = await _semantic_review(report, sources, context, cfg)
+            notify("semantic", 2, 2)
+            semantic = await _semantic_review(
+                report, sources, context, cfg, on_task=notify
+            )
         base["semantic"] = semantic
         fatal, fixable = _classify(mechanical, semantic)
     except Exception as exc:  # 审查本身异常：不阻断交付，标记 error
@@ -470,10 +693,21 @@ def extract_evidence_gaps(review: dict[str, Any], context: str) -> list[dict[str
         }]
 
     grouped: dict[int, dict[str, Any]] = {}
+    # 分段边界用「带冒号的分段标题」定位：直接 find "## 子任务 1" 会先命中 "## 子任务 10"，
+    # 导致分段被截断、缺口主张归错子任务（补检索就跑偏）。
+    # 与 _context_subtask_map 的解析口径保持一致（逐行 strip 后匹配）。
+    offset = 0
+    head_starts: list[int] = []
+    for line in (context or "").splitlines(keepends=True):
+        if re.match(r"^## 子任务\s*\d+\s*：", line.strip()):
+            head_starts.append(offset + (len(line) - len(line.lstrip())))
+        offset += len(line)
     for seg_idx, (num, task) in enumerate(segments):
-        start = (context or "").find(f"## 子任务 {num}")
-        end = (context or "").find(f"## 子任务 {segments[seg_idx + 1][0]}") if seg_idx + 1 < len(segments) else len(context or "")
-        body = (context or "")[start:end] if start >= 0 else ""
+        if seg_idx >= len(head_starts):
+            continue
+        start = head_starts[seg_idx]
+        end = head_starts[seg_idx + 1] if seg_idx + 1 < len(head_starts) else len(context or "")
+        body = (context or "")[start:end]
         for g in gaps:
             claim = str(g.get("claim_full") or g.get("claim") or "")
             if claim and claim in body:

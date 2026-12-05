@@ -1,0 +1,962 @@
+/* ---------------- 卡片头部 ---------------- */
+.research-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 0 6px;
+  /* 滚动定位时给 sticky 顶栏留出高度，避免主题被遮挡 */
+  scroll-margin-top: 72px;
+}
+
+.header-left {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.header-tag {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.header-tag.success, .ca-status.done {
+  color: var(--success);
+}
+
+.header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.header-title span {
+  color: var(--ink-dim);
+  font-weight: 500;
+}
+
+.header-title .header-done {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--success);
+}
+
+.back-btn {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 7px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--ink-dim);
+  transition: all 0.2s;
+}
+
+.research-card.reader-mode .back-btn,
+.research-card[data-report-page] .back-btn {
+  display: inline-flex;
+}
+
+/* ---------------- 玻璃拟态主卡片 ---------------- */
+.main-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--glass);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid var(--glass-line);
+  border-radius: 22px;
+  box-shadow: var(--glass-shadow);
+  overflow: hidden;
+}
+
+.main-card .card-body {
+  height: min(600px, calc(100vh - 330px));
+  min-height: 360px;
+  transition: height 0.6s ease;
+}
+
+.research-card.reader-mode .main-card .card-body {
+  height: auto;
+  min-height: 600px;
+}
+
+/* 思考过程侧栏 */
+
+/* 步骤 · 等待用户确认 */
+
+/* ---------------- 文档区 ---------------- */
+.main-card .document-area {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 30px 34px 38px;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
+.research-card.reader-mode .main-card .document-area {
+  padding: 52px 66px 56px;
+}
+
+.main-card .document-area::-webkit-scrollbar {
+  width: 6px;
+}
+
+.main-card .document-area::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 99px;
+}
+
+.doc-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  opacity: 0;
+  animation: fadeInDoc 0.6s ease forwards;
+}
+
+@keyframes fadeInDoc {
+  to {
+    opacity: 1;
+  }
+}
+
+.doc-h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--card-line);
+  font-size: 23px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.doc-h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 16.5px;
+  font-weight: 700;
+}
+
+.doc-h2::before {
+  content: '';
+  width: 4px;
+  height: 15px;
+  border-radius: 2px;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.doc-content .report-summary, .doc-content .takeaways,
+.doc-content .citations, .main-card .card-footer .msg-foot, .ledger-cols .ledger-panel {
+  margin-top: 0;
+}
+
+.research-card .work-elapsed {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.research-card .loading-bar.short {
+  width: 60%;
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* 图表容器（文档区内的图表 + 占比条） */
+
+/* ---------------- 交互确认面板 ---------------- */
+.interaction-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 26px 18px;
+  background: var(--glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-top: 1px solid var(--card-line);
+  box-shadow: 0 -12px 30px rgba(0, 0, 0, 0.12);
+  transform: translateY(110%);
+  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.interaction-panel.show {
+  transform: translateY(0);
+}
+
+.interaction-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.interaction-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.interaction-title::before {
+  content: '✦';
+}
+
+.interaction-input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  background: var(--field-bg);
+  border: 1px solid var(--field-line);
+  border-radius: 9px;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 13px;
+  outline: none;
+  transition: all 0.2s;
+}
+
+.interaction-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.btn-confirm,
+.btn-retry {
+  flex-shrink: 0;
+  padding: 10px 18px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: all 0.2s;
+}
+
+.btn-confirm {
+  background: var(--accent);
+  color: var(--send-ink);
+}
+
+.btn-retry {
+  border: 1px solid var(--line-strong);
+  color: var(--ink-dim);
+}
+
+/* ---------------- 阅读模式工具栏 ---------------- */
+
+/* ---------------- 卡片底部（时间 / 成本 + 按钮） ---------------- */
+.main-card .card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+/* ---------------- 页面底部常驻追问栏 ---------------- */
+.follow-dock {
+  position: sticky;
+  bottom: 17px;
+  flex-shrink: 0;
+  z-index: 15;
+  /* 宽度与追问卡片内容列对齐，收起时的细线不再横跨全页 */
+  width: min(1100px, 100%);
+  margin: 0 auto;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: none;
+  /* 默认收起：只留底部一条细线，鼠标移到最下方自动弹出 */
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.35s ease, padding 0.35s ease, box-shadow 0.3s ease;
+}
+
+/* 底部感应区（真实 DOM）：鼠标移到页面最下方即展开追问栏 */
+.follow-hover-zone {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 30px;
+  z-index: 14;
+}
+
+.follow-dock:has(.follow-hover-zone:hover),
+.follow-dock:hover,
+.follow-dock:focus-within {
+  max-height: 320px;
+  padding: 0;
+  box-shadow: 0 -10px 26px rgba(0, 0, 0, 0.07);
+}
+
+.follow-dock .follow-up {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 8px 14px;
+  background: var(--bg-elev);
+}
+
+.follow-dock .follow-title {
+  margin-bottom: 8px;
+  font-size: 10px;
+}
+
+.follow-dock .follow-title span {
+  color: var(--ink-dim);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.follow-dock .follow-row {
+  align-items: center;
+}
+
+/* 模型选择放在输入行最左侧，与输入框等高 */
+.follow-model {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+.follow-dock .model-select {
+  height: 32px;
+  width: 120px;
+  font-size: 11.5px;
+  padding: 0 24px 0 10px;
+}
+
+.follow-dock .model-select-icon {
+  right: 8px;
+  width: 11px;
+  height: 11px;
+}
+
+.follow-dock .follow-chips {
+  margin-bottom: 8px;
+  gap: 6px;
+}
+
+.follow-dock .follow-input {
+  background: var(--card);
+  padding: 7px 12px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+
+.follow-dock .follow-send {
+  padding: 7px 14px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 26px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  transition: all 0.25s;
+}
+
+.btn-disabled {
+  background: var(--bg-elev2);
+  color: var(--ink-faint);
+  cursor: not-allowed;
+}
+
+.btn-ready {
+  background: var(--accent);
+  color: var(--send-ink);
+  box-shadow: 0 4px 14px var(--accent-soft);
+}
+
+.btn-ready:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+/* 次级按钮（审批历史等） */
+
+/* 卡片底部右侧按钮组 */
+.main-card .card-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ---------------- 顶部横向流程节点 ---------------- */
+.research-card .stepper-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 16px 32px 14px;
+  border-bottom: 1px solid var(--card-line);
+  background: var(--side-bg);
+}
+
+.research-card .stepper-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+  min-width: 96px;
+}
+
+.research-card .stepper-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--bg-elev);
+  border: 1.5px solid var(--line-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-faint);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: all 0.4s ease;
+}
+
+.research-card .stepper-label {
+  font-size: 12.5px;
+  color: var(--ink-faint);
+  font-weight: 500;
+  transition: all 0.4s ease;
+  white-space: nowrap;
+}
+
+.research-card .stepper-status {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-faint);
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.research-card .stepper-line {
+  flex: 0 1 140px;
+  height: 2px;
+  background-color: var(--line-strong);
+  margin: 0 14px;
+  position: relative;
+  top: -20px;
+  z-index: 1;
+  transition: all 0.4s ease;
+}
+
+.research-card .stepper-item.active .stepper-dot {
+  border-color: var(--dag-primary);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.research-card .stepper-item.active .stepper-dot::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  background: var(--dag-primary);
+  border-radius: 50%;
+  animation: dag-pulse 1.5s infinite;
+}
+.research-card .stepper-item.active .stepper-label, .research-card .wf-node.active .wf-status {
+  color: var(--dag-primary);
+  font-weight: 600;
+}
+
+.research-card .stepper-item.completed .stepper-label {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.research-card .stepper-item.completed .stepper-status {
+  color: var(--dag-success);
+}
+
+.research-card .stepper-item.active .stepper-status {
+  color: var(--dag-primary);
+}
+
+.research-card .stepper-item.waiting .stepper-status {
+  color: var(--dag-warning);
+}
+
+.research-card .stepper-item.waiting .stepper-dot {
+  border-color: var(--dag-warning);
+  background: rgba(201, 162, 39, 0.12);
+  animation: dag-border-flash 1s infinite alternate;
+}
+.research-card .stepper-item.waiting .stepper-label, .research-card .wf-node.waiting .wf-status {
+  color: var(--dag-warning);
+  font-weight: 600;
+}
+
+.research-card .stepper-item.completed .stepper-dot {
+  border-color: var(--dag-success);
+  background: var(--dag-success);
+  color: #fff;
+}
+
+.research-card .stepper-line.completed {
+  background-color: var(--dag-success);
+}
+.research-card .stepper-line.active-line {
+  background: linear-gradient(90deg, var(--dag-primary) 50%, var(--line-strong) 50%);
+  background-size: 200% 100%;
+  animation: dag-line-flow 2s linear infinite;
+}
+
+@keyframes dag-pulse {
+  0% { opacity: 0.5; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.2); }
+  100% { opacity: 0.5; transform: scale(0.8); }
+}
+@keyframes dag-border-flash {
+  from { border-color: var(--dag-warning); }
+  to { border-color: var(--dag-warning); box-shadow: 0 0 0 4px rgba(201, 162, 39, 0.3); }
+}
+@keyframes dag-line-flow {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+/* ---------------- 左侧：拓扑图 ---------------- */
+.research-card .dag-sidebar {
+  width: 306px;
+  flex-shrink: 0;
+  background: var(--side-bg);
+  border-right: 1px solid var(--card-line);
+  padding: 22px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: hidden;
+  transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1), padding 0.6s;
+}
+
+/* 阅读模式：只保留报告正文，其余调研过程元素全部隐藏 */
+.research-card.reader-mode .stepper-container {
+  display: none;
+}
+.research-card.reader-mode .dag-sidebar {
+  display: none;
+}
+.research-card.reader-mode .interaction-panel {
+  display: none;
+}
+
+.research-card .dag-sidebar .sidebar-title {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.research-card .sidebar-hint {
+  font-size: 11px;
+  line-height: 1.65;
+  color: var(--ink-faint);
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+.research-card .workflow-container {
+  position: relative;
+  width: 100%;
+  flex: 1;
+  min-width: 0;
+}
+
+.research-card .workflow-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.research-card .path-line {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke 0.4s, stroke-width 0.4s;
+}
+.research-card .path-line.active {
+  stroke: var(--dag-primary);
+  stroke-width: 2.5;
+}
+.research-card .path-line.flowing {
+  stroke-dasharray: 6 4;
+  animation: dag-flow 1s linear infinite;
+}
+.research-card .path-line.waiting-dashed {
+  stroke: var(--dag-warning);
+  stroke-width: 2;
+  stroke-dasharray: 6 6;
+  animation: dag-flow 2s linear infinite;
+}
+@keyframes dag-flow {
+  to { stroke-dashoffset: -12; }
+}
+
+.research-card .wf-node {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg-elev);
+  border: 1px solid var(--card-line);
+  padding: 10px 12px;
+  border-radius: 12px;
+  box-shadow: var(--card-shadow);
+  transition: all 0.4s ease;
+  transform: translate(-50%, 0);
+  width: 172px;
+}
+.research-card .wf-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  font-size: 12px;
+  font-weight: 800;
+  flex-shrink: 0;
+  letter-spacing: 0.02em;
+}
+.research-card .wf-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  overflow: hidden;
+}
+.research-card .wf-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.research-card .wf-status {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: var(--ink-faint);
+  white-space: nowrap;
+  transition: color 0.3s;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.research-card .wf-node.active {
+  border-color: var(--dag-primary);
+  box-shadow: 0 4px 16px var(--accent-soft);
+  transform: translate(-50%, 0) scale(1.02);
+}
+
+.research-card .wf-node.waiting {
+  border-color: var(--dag-warning);
+  box-shadow: 0 4px 16px rgba(201, 162, 39, 0.2);
+}
+
+/* 线性流水线拓扑（规划 → 检索 → 撰写 纵向串联，撰写反馈回规划） */
+.research-card .wf-node[data-agent='m'] { top: 6%; left: 50%; }
+.research-card .wf-node[data-agent='s'] { top: 38%; left: 50%; }
+.research-card .wf-node[data-agent='w'] { top: 70%; left: 50%; }
+
+/* ---------------- 右侧：主工作区 ---------------- */
+.research-card .main-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: var(--doc-bg);
+  overflow: hidden;
+}
+
+.research-card .document-area {
+  padding: 22px 30px 34px;
+}
+
+.research-card .doc-content {
+  gap: 16px;
+}
+
+.research-card .doc-h2 {
+  font-size: 15.5px;
+  letter-spacing: 0.01em;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--card-line);
+}
+
+.research-card .collab-status-banner {
+  height: 0;
+  overflow: hidden;
+  background: var(--side-bg);
+  border-bottom: 1px solid var(--card-line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--ink);
+  font-weight: 500;
+  transition: height 0.4s ease;
+  flex-shrink: 0;
+}
+.research-card .collab-status-banner.show {
+  height: 40px;
+}
+.research-card .collab-status-banner .dag-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dag-primary);
+  animation: dag-pulse 1.5s infinite;
+  flex-shrink: 0;
+}
+
+/* ---------------- 阶段结果条目 ---------------- */
+.research-card .mini-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+.research-card .mini-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-dim);
+  padding: 9px 13px;
+  background: var(--bg-elev);
+  border: 1px solid var(--card-line);
+  border-radius: 10px;
+}
+.research-card .mini-item strong {
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.research-card .mini-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: white;
+  font-size: 11px;
+  font-weight: 800;
+  margin-top: 1px;
+}
+
+/* ---------------- 长任务执行卡片 ---------------- */
+.research-card .work-card {
+  border: 1px solid var(--card-line);
+  border-left: 3px solid var(--dag-primary);
+  background: linear-gradient(160deg, var(--bg-elev), color-mix(in srgb, var(--bg-elev) 72%, var(--bg)));
+  border-radius: 12px;
+  padding: 13px 16px 12px;
+  box-shadow: var(--card-shadow);
+}
+
+.research-card .work-card.done {
+  border-left-color: var(--dag-success);
+}
+
+.research-card .dag-spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--dag-primary);
+  animation: dag-spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+@keyframes dag-spin {
+  to { transform: rotate(360deg); }
+}
+.research-card .work-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dag-primary);
+  flex: 1;
+}
+
+.research-card .work-elapsed {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--bg-elev2);
+  border: 1px solid var(--card-line);
+}
+
+.research-card .work-progress {
+  height: 4px;
+  background: var(--progress-track);
+  border-radius: 99px;
+  margin: 11px 0 10px;
+  overflow: hidden;
+}
+.research-card .work-progress-fill {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, var(--dag-primary), var(--gold));
+  border-radius: 99px;
+  transition: width 0.4s linear, background-color 0.4s ease;
+}
+/* 不确定态：该阶段无可测进度信号时用流动动画，不展示假百分比 */
+.research-card .work-progress-fill.indeterminate {
+  background: linear-gradient(90deg, var(--dag-primary) 0%, var(--gold) 50%, var(--dag-primary) 100%);
+  background-size: 200% 100%;
+  animation: wp-indeterminate 1.4s linear infinite;
+}
+@keyframes wp-indeterminate {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+.research-card .work-log {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--ink-dim);
+  font-family: var(--mono);
+}
+.research-card .work-log .log-line {
+  position: relative;
+  padding-left: 11px;
+  opacity: 0;
+  animation: fadeInDoc 0.4s forwards;
+}
+.research-card .work-log .log-line::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+/* 重新访问时回填的历史过程（如报告审查记录）：弱化时间戳，与实时日志区分 */
+.research-card .work-card.restored .work-log .log-line {
+  opacity: 1;
+  animation: none;
+}
+.research-card .work-card.restored .work-log .log-time {
+  color: var(--ink-dim);
+  opacity: 0.7;
+}
+
+/* 阶段二实时检索任务清单：复用「报告大纲」同款 stage-card 外壳，
+ * 这里只负责列表内部排版（逐项打勾），让长检索期间有真实进度而非空转进度条 */
+.collect-tasks-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ct-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink, #2b2620);
+  transition: color 0.2s ease;
+}
+.ct-item .ct-mark {
+  flex: 0 0 auto;
+  width: 14px;
+  text-align: center;
+  font-family: var(--mono);
+  line-height: 1.6;
+}
+.ct-item .ct-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+.ct-item .ct-text {
+  word-break: break-word;
+}
+.ct-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-dim);
+  word-break: break-word;
+}
+.ct-sub-running { color: var(--dag-primary); font-style: italic; }
+.ct-sub-done { color: var(--green); }
+.ct-sub-empty { color: #b08a5a; }
+.ct-pending { color: var(--ink-dim); }
+.ct-running { color: var(--dag-primary); }
+.ct-running .ct-mark { animation: ct-pulse 1.1s ease-in-out infinite; }
+.ct-done { color: var(--green); }
+.ct-done .ct-text { text-decoration: line-through; text-decoration-color: rgba(58, 125, 68, 0.45); }
+@keyframes ct-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+/* ---------------- 真实模式：切换按钮 + 真实调研卡片 ---------------- */
+
+/* 真实阶段产出：单个紧凑文本框（防黑盒，简要展示计划/来源/结论） */

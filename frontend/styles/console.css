@@ -1,0 +1,751 @@
+/* ---------------- 用户控制台 · 调研台账（编辑风） ---------------- */
+/* 侧栏左下角入口：与顶栏 compare-btn 同词汇的 mono 小按钮 */
+.console-nav {
+  margin: 14px 0 12px;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--ink-dim);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 7px 12px;
+  transition: color 0.2s, border-color 0.2s;
+}
+
+.console-nav svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.console-view {
+  flex: 1 0 auto;
+  padding: 44px 30px 64px;
+}
+
+/* 控制台骨架：与 .console 同宽，数据到位后原位替换 */
+.console-skeleton {
+  max-width: 980px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.console-head-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.console {
+  max-width: 980px;
+  margin: 0 auto;
+}
+
+/* 头部：kicker + 衬线大标题 + 双细线收底 */
+.console-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 24px;
+  border-bottom: 3px double var(--line-strong);
+}
+
+.console-kicker {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.console-title {
+  margin-top: 12px;
+  font-family: var(--serif);
+  font-size: 42px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+.console-desc {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+
+.console-back {
+  flex-shrink: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-dim);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 8px 14px;
+  transition: color 0.2s, border-color 0.2s;
+}
+
+/* 指标带：一格一格的铅字账目，竖细线分隔 */
+.ledger-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin-top: 28px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.ls-cell {
+  padding: 20px 22px;
+  border-left: 1px solid var(--line);
+}
+
+.ls-cell:first-child {
+  border-left: none;
+}
+
+.ls-label {
+  display: block;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: var(--ink-faint);
+}
+
+.ls-value {
+  display: block;
+  margin-top: 10px;
+  font-family: var(--serif);
+  font-size: 30px;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.ls-value i {
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 400;
+  margin-left: 5px;
+  color: var(--ink-faint);
+}
+
+.ls-sub {
+  display: block;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+/* 双栏台账小节：壹 / 贰 */
+.ledger-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.ledger-panel {
+  margin-top: 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px 22px;
+}
+
+.lp-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 700;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* 台账行：名称 / 墨条 / 次数 / 金额 */
+.cd-row {
+  display: grid;
+  grid-template-columns: 88px 1fr auto 70px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.cd-row:last-of-type, .ca-row:last-child {
+  border-bottom: none;
+}
+
+.cd-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cd-bar {
+  height: 6px;
+  background: var(--bg-elev2);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.cd-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cd-num {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+
+.cd-cost {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--gold);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-note {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+/* 最近调研行为：编号 + 衬线主题 + 状态戳 */
+.ca-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ca-row {
+  display: grid;
+  grid-template-columns: 30px 1fr auto auto;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 2px;
+  border-bottom: 1px solid var(--line);
+  transition: background 0.2s;
+}
+
+.ca-row:hover {
+  background: var(--bg-elev);
+}
+
+.ca-idx {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.ca-main {
+  min-width: 0;
+}
+
+.ca-topic {
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ca-meta {
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-faint);
+}
+
+.ca-status {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  padding: 3px 9px;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+
+.ca-cost {
+  width: 64px;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.console-empty {
+  margin-top: 28px;
+  padding: 56px 0;
+  text-align: center;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  color: var(--ink-faint);
+  font-size: 13px;
+}
+
+@media (max-width: 840px) {
+  .console-view {
+    padding: 28px 18px 40px;
+  }
+  .console-title {
+    font-size: 30px;
+  }
+  .ledger-strip {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .ls-cell:nth-child(3) {
+    border-left: none;
+  }
+  .ls-cell:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+  .ledger-cols {
+    grid-template-columns: 1fr;
+  }
+  .cd-row {
+    grid-template-columns: 72px 1fr auto 58px;
+  }
+  .ca-row {
+    grid-template-columns: 24px 1fr auto;
+  }
+  .ca-cost {
+    display: none;
+  }
+}
+
+/* ---------------- 后端数据加载态 ---------------- */
+.boot-loading, .boot-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+  font-size: 14px;
+  color: var(--ink-dim);
+  letter-spacing: 0.02em;
+}
+.boot-error {
+  color: var(--dag-warning, #c9a227);
+  flex-direction: column;
+  gap: 10px;
+}
+.boot-error code {
+  font-family: var(--mono);
+  background: var(--bg-elev);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+/* ---------------- 独立报告页（路由 /report/:id） ---------------- */
+.research-card[data-report-page] {
+  width: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+/* 助手独立层：与报告卡片同级，仅承载悬浮入口与抽屉面板 */
+.ai-layer {
+  display: contents;
+}
+
+.report-page-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--card-line);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--glass);
+  backdrop-filter: blur(8px);
+}
+
+.report-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+/* 报告页操作按钮：统一的图标+文字造型，导出为次级按钮，返回为主按钮 */
+.report-page-actions .back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--bg-elev);
+  color: var(--ink-dim);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    color 0.18s ease,
+    background 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.report-page-actions .back-btn svg {
+  flex-shrink: 0;
+  opacity: 0.75;
+  transition: opacity 0.18s ease;
+}
+
+.report-page-actions .back-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px var(--accent-soft);
+}
+
+.report-page-actions .back-btn:hover svg {
+  opacity: 1;
+}
+
+.report-page-actions .back-btn:active {
+  transform: translateY(0);
+  box-shadow: none;
+}
+
+/* 返回主按钮：实心强调色，视觉层级更高 */
+.report-page-actions .back-primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--send-ink);
+  font-weight: 600;
+}
+
+.report-page-actions .back-primary svg {
+  opacity: 1;
+}
+
+.report-page-actions .back-primary:hover {
+  color: var(--send-ink);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 88%, #000);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+/* 窄屏：评价栏与操作按钮放不下时换行，按钮整体靠右 */
+@media (max-width: 640px) {
+  .report-page-bar {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .report-page-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+  .report-page-actions .back-btn {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 0 10px;
+  }
+}
+
+/* 报告质量评价：好 / 一般 / 差（分段选择器，位于顶栏左上角） */
+.report-rate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.report-rate-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+.report-rate-label::before {
+  content: '★';
+  font-size: 11px;
+  color: var(--ink-faint);
+  opacity: 0.7;
+}
+/* 三档独立胶囊：差(红)→一般(琥珀)→好(绿)，白底+同色描边+深色文字，悬停/选中浅淡底 */
+.rate-group {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 0;
+}
+.rate-btn {
+  position: relative;
+  min-width: 78px;
+  padding: 6px 20px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+  color: var(--rate-text);
+  background: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--rate-color) 45%, transparent);
+  border-radius: 999px;
+  cursor: pointer;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background 0.26s ease,
+    border-color 0.26s ease,
+    box-shadow 0.26s ease,
+    color 0.26s ease,
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rate-btn .rate-emoji {
+  display: inline-block;
+  margin-right: 2px;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* 三档鲜明语义色（--rate-color 用于描边/填充，--rate-text 为对比更高的深色文字） */
+.rate-btn[data-rate='good'] {
+  --rate-color: #2e9e5b;
+  --rate-text: #1d6b3d;
+}
+.rate-btn[data-rate='normal'] {
+  --rate-color: #c9922a;
+  --rate-text: #7d5715;
+}
+.rate-btn[data-rate='bad'] {
+  --rate-color: #d9544a;
+  --rate-text: #963029;
+}
+.rate-btn:hover {
+  background: color-mix(in srgb, var(--rate-color) 10%, #ffffff);
+  border-color: color-mix(in srgb, var(--rate-color) 70%, transparent);
+  transform: translateY(-1px);
+}
+.rate-btn:hover .rate-emoji {
+  transform: scale(1.08);
+}
+.rate-btn:active {
+  background: color-mix(in srgb, var(--rate-color) 14%, #ffffff);
+  transform: translateY(0) scale(0.98);
+}
+.rate-btn.is-active {
+  background: color-mix(in srgb, var(--rate-color) 18%, #ffffff);
+  border-color: var(--rate-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--rate-color) 14%, transparent);
+}
+.rate-btn.is-active:hover {
+  background: color-mix(in srgb, var(--rate-color) 22%, #ffffff);
+}
+.rate-group.is-submitting .rate-btn {
+  opacity: 0.75;
+}
+
+/* ---------- 评价提交后的全屏巨型 emoji 动画 ---------- */
+.rate-burst {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  overflow: hidden;
+}
+.rate-burst-emoji {
+  font-size: clamp(140px, 32vw, 420px);
+  line-height: 1;
+  will-change: transform, opacity;
+  animation: rateBurstIn 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.rate-burst-particle {
+  position: absolute;
+  font-size: clamp(28px, 5vw, 64px);
+  line-height: 1;
+  will-change: transform, opacity;
+  animation: rateBurstParticle 1.1s ease-out forwards;
+}
+@keyframes rateBurstIn {
+  0% {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  35% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  55% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.04);
+    opacity: 0;
+  }
+}
+@keyframes rateBurstParticle {
+  0% {
+    transform: translate(-50%, -50%) scale(0.4);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1);
+    opacity: 0;
+  }
+}
+
+.report-page-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(8, 6, 4, 0.6);
+  backdrop-filter: blur(6px);
+  animation: confirm-fade 0.24s ease;
+}
+
+.confirm-dialog {
+  width: min(360px, 100%);
+  padding: 22px 24px 18px;
+  border-radius: 14px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.36);
+  animation: confirm-rise 0.24s ease;
+}
+
+.confirm-title {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+
+.confirm-message {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--ink-dim);
+  letter-spacing: 0.01em;
+}
+
+.confirm-detail {
+  margin-top: 14px;
+  padding-left: 11px;
+  border-left: 2px solid color-mix(in srgb, var(--danger) 55%, transparent);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+  word-break: break-all;
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.confirm-btn {
+  flex: 1;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.confirm-cancel {
+  border: 1px solid var(--line-strong);
+  color: var(--ink-dim);
+  background: transparent;
+}
+
+.confirm-cancel:hover {
+  background: var(--bg-elev2);
+  color: var(--ink);
+}
+
+.confirm-ok {
+  background: var(--danger);
+  color: #fff;
+}
+
+.confirm-ok:hover {
+  opacity: 0.88;
+}
+
+@keyframes confirm-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes confirm-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 840px) {
+  .confirm-dialog {
+    padding: 20px 18px 16px;
+  }
+  .confirm-actions {
+    gap: 8px;
+  }
+}

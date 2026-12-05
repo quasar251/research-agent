@@ -149,23 +149,46 @@ class StageTimer:
         self._started: dict[str, float] = {}
         self._order: list[str] = []
 
-    async def emit(self, stage: Optional[str]) -> None:
+    @staticmethod
+    def _span(started: float) -> float:
+        """用单调时钟的「秒」口径计算耗时（不受系统时间调整影响，精确到 0.1s）。"""
+        return round(time.monotonic() - started, 1)
+
+    def _start(self, stage: str, now: float) -> None:
+        """启动某阶段计时（内部使用绝对时间，便于多线程批为同一时钟点）。"""
+        self._started[stage] = now
+        if stage not in self._order:
+            self._order.append(stage)
+
+    def emit(self, stage: Optional[str]) -> None:
         """记录一次阶段切换（同一阶段只记一次）。"""
         if not stage or stage in self._started:
             return
         now = time.monotonic()
         if self._order:
             prev = self._order[-1]
-            self.seconds[prev] = round(now - self._started[prev], 1)
-        self._started[stage] = now
-        self._order.append(stage)
+            self.seconds[prev] = self._span(self._started[prev])
+        self._start(stage, now)
+
+    def ensure_started(self, stage: str, now: float) -> None:
+        """在指定时钟点启动某阶段（多 Agent 并行时统一用同一开始时刻，保证且不重复）。"""
+        if stage and stage not in self._started:
+            self._start(stage, now)
 
     def close(self) -> dict[str, float]:
         """结算最后一个阶段耗时。"""
         if self._order:
             last = self._order[-1]
-            self.seconds[last] = round(time.monotonic() - self._started[last], 1)
+            self.seconds[last] = self._span(self._started[last])
         return dict(self.seconds)
+
+    def elapsed(self) -> float:
+        """当前累计耗时（含正在运行的阶段），供实时进度 / 阶段耗时上报使用。"""
+        secs = dict(self.seconds)
+        if self._order:
+            last = self._order[-1]
+            secs[last] = self._span(self._started[last])
+        return round(sum(secs.values()), 1)
 
 
 def get_cfg() -> Any:
@@ -195,18 +218,25 @@ async def run_stage_plan(
     feedback: str = "",
     depth: str = "deep",
     memory_block: str = "",
+    prev_plan: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     """阶段 1：LLM 生成调研规划（供用户审核）。
 
     feedback 为用户打回时填写的修改意见，重试时据此重新生成。
     depth=simple（简版）固定 3 个子任务；depth=deep（深度）固定 6 个。
     memory_block 为历史调研记忆摘要（增量续研时注入，提示跳过已完结维度）。
+    prev_plan 为上一版规划；打回重做时作为增量修订的基础，避免局部意见被放大成全局重写。
     Returns:
         {"dims": [...], "subtasks": [...], "deliverables": [...]}
     """
     try:
         plan = await generate_plan(
-            query, get_cfg(), feedback=feedback, depth=depth, memory_block=memory_block
+            query,
+            get_cfg(),
+            feedback=feedback,
+            depth=depth,
+            memory_block=memory_block,
+            prev_plan=prev_plan,
         )
     except Exception:
         plan = {}
@@ -245,6 +275,31 @@ async def _run_single_agent(
     src_urls = researcher.get_source_urls() or []
     sources = [{"url": u, "title": u, "raw_url": u} for u in src_urls]
     return context, sources, float(researcher.get_costs() or 0.0)
+
+
+def _broaden_task(task: str) -> str:
+    """把过长/过窄的子任务降级为更宽泛的检索表述，用于空结果重试。
+
+    策略：取子任务首句（通常点明研究主题），剔除「检索」「复核」「量化」等冗余
+    指令词与括号补充，避免整段长 query 命中率过低导致检索空结果。
+    """
+    raw = str(task or "").strip()
+    if not raw:
+        return ""
+    # 取首个分句（，。；、 前），过长则退化为整句截断
+    head = raw.split("，")[0].split("。")[0].split("；")[0].strip()
+    if len(head) < 8:
+        head = raw
+    # 去掉常见的动作指令前缀，让 query 更像检索词
+    for prefix in ("检索", "调研", "分析", "梳理", "复核", "识别", "量化", "结合"):
+        if head.startswith(prefix):
+            head = head[len(prefix):].strip()
+            break
+    # 去掉括号补充说明
+    import re
+
+    head = re.sub(r"（[^）]*）|\([^)]*\)", "", head).strip()
+    return head or raw
 
 
 async def _run_task_agents(
@@ -305,11 +360,15 @@ async def _run_task_agents(
     sources: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
     costs = 0.0
-    for idx, (task, agent) in enumerate(zip(subtasks, agents), start=1):
+
+    def _absorb(idx: int, task: str, agent: Any) -> bool:
+        """并入单个 Agent 的结果；返回该段是否有实质内容。"""
+        nonlocal costs
         ctx = agent.context or ""
         if isinstance(ctx, list):
             ctx = "\n".join(str(c) for c in ctx)
-        if ctx.strip():
+        has_content = bool(ctx.strip())
+        if has_content:
             chunks.append(f"## 子任务 {label_offset + idx}：{task}\n\n{ctx.strip()}")
         for src in agent.get_research_sources() or []:
             if not isinstance(src, dict):
@@ -327,6 +386,33 @@ async def _run_task_agents(
                 }
             )
         costs += float(agent.get_costs() or 0.0)
+        return has_content
+
+    # 首轮汇总，同时记录哪些子任务「未找到相关内容」
+    empty_slots: list[tuple[int, str]] = []
+    for idx, (task, agent) in enumerate(zip(subtasks, agents), start=1):
+        if not _absorb(idx, task, agent):
+            empty_slots.append((idx, task))
+
+    # 兜底：对首轮空结果的子任务做一次「降级重试」
+    # 空结果多因子任务过长/过窄导致检索词命中差，改用更宽泛的检索表述再试一次，
+    # 避免个别子任务缺口让最终大纲缺失整个维度（但仍保留空段，不伪造内容）。
+    if empty_slots:
+        retry_agents = []
+        retry_tasks: list[str] = []
+        for _idx, task in empty_slots:
+            broadened = _broaden_task(task)
+            retry_tasks.append(broadened)
+            retry_agents.append(
+                _make_agent(broadened, None)
+            )
+        await asyncio.gather(
+            *[a.conduct_research() for a in retry_agents], return_exceptions=True
+        )
+        for (idx, task), retry_agent in zip(empty_slots, retry_agents):
+            # 重试成功后仍以「原子任务」为段落标题，保持大纲维度与原件一致；
+            # 若重试仍空，则该子任务段落缺省，交由上层（run_stage_research）决定是否整体兜底。
+            _absorb(idx, task, retry_agent)
 
     # 兜底：抓取失败但已进入访问集合的 URL 也保留（与旧单 Agent 行为一致）
     for url in sorted(shared_urls):
@@ -361,6 +447,10 @@ async def run_stage_research(
          "markdown": str（仅 deep 模式直接产出报告时非空）}
     """
     timer = StageTimer()
+    # 多 Agent 并行时阶段事件乱序（有的 Agent 可能始终不上报 collect）：
+    # 进入检索阶段即在计时器启动 collect，保证 collect 耗时一定被记录、且从进入检索这一刻起算，
+    # 避免「部分 Agent 未上报 → collect 缺失 → 阶段二显示 00:00」。
+    timer.ensure_started("collect", time.monotonic())
 
     async def emit(stage: Optional[str]) -> None:
         await timer.emit(stage)
@@ -370,7 +460,15 @@ async def run_stage_research(
     # 多个 Agent 会同时上报阶段事件，这里只放行第一次（避免前端重复重建阶段卡片）
     emitted_stages: set[str] = set()
 
+    last_report = 0.0
+
     async def emit_once(stage: Optional[str]) -> None:
+        nonlocal last_report
+        now = time.monotonic()
+        # 单阶段在途期间，每 2s 用携带「实时累计耗时」的 progress 事件刷新阶段二计时
+        if now - last_report >= 2.0 and emit_progress:
+            last_report = now
+            await emit_progress({"kind": "collect_timing", "seconds": timer.elapsed()})
         if not stage or stage in emitted_stages:
             return
         emitted_stages.add(stage)
@@ -383,17 +481,29 @@ async def run_stage_research(
         # 每个子任务一个 Agent，并行执行
         context, sources, costs = await _run_task_agents(query, task_list, handler)
         if not context.strip():
-            # 所有 Agent 都失败 → 回退单 Agent 兜底，保证流程不中断
+            # 所有 Agent 都失败（含空结果重试后仍空）→ 回退单 Agent 兜底，保证流程不中断
             context, sources, costs = await _run_single_agent(query, task_list, handler)
+        else:
+            # 部分子任务重试后仍无素材：明确提示用户缺口项，避免素材残缺被静默放行
+            filled = context.count("## 子任务 ")
+            if filled < len(task_list) and emit_progress:
+                await emit_progress({
+                    "kind": "collect_partial",
+                    "detail": (
+                        f"共 {len(task_list)} 个子任务，其中 {len(task_list) - filled} 个"
+                        "重试后仍未找到有效内容，将据现有素材生成，缺口维度标注为「信息不足」"
+                    ),
+                })
     else:
         context, sources, costs = await _run_single_agent(query, None, handler)
 
     save_context(run_id, context)
 
-    # 来源准入与分级（skills/source-triage-grading）：拦截内容农场，保留源附加 P1-P5 标签
-    from .quality_guards import grade_sources
+    # 阶段二审查：来源准入与分级（skills/source-triage-grading → SourceTriageSkill）
+    from ..skills.source_trier import SourceTriageSkill
 
-    sources, sources_rejected = grade_sources(sources)
+    triage = SourceTriageSkill().review(sources)
+    sources, sources_rejected = triage["kept"], triage["rejected"]
     return {
         "context": context,
         "sources": sources,
@@ -428,6 +538,7 @@ async def run_stage_gap_refetch(
         {"context": str, "sources": list, "costs": float, "stage_seconds": dict}
     """
     timer = StageTimer()
+    timer.ensure_started("collect", time.monotonic())
 
     async def emit(stage: Optional[str]) -> None:
         await timer.emit(stage)
@@ -436,7 +547,14 @@ async def run_stage_gap_refetch(
 
     emitted_stages: set[str] = set()
 
+    last_report = 0.0
+
     async def emit_once(stage: Optional[str]) -> None:
+        nonlocal last_report
+        now = time.monotonic()
+        if now - last_report >= 2.0 and emit_progress:
+            last_report = now
+            await emit_progress({"kind": "collect_timing", "seconds": timer.elapsed()})
         if not stage or stage in emitted_stages:
             return
         emitted_stages.add(stage)
@@ -463,10 +581,11 @@ async def run_stage_gap_refetch(
         label_offset=label_offset,
     )
 
-    # 来源准入与分级（与主检索路径保持一致）
-    from .quality_guards import grade_sources
+    # 阶段二审查：来源准入与分级（与主检索路径保持一致）
+    from ..skills.source_trier import SourceTriageSkill
 
-    sources, sources_rejected = grade_sources(sources)
+    triage = SourceTriageSkill().review(sources)
+    sources, sources_rejected = triage["kept"], triage["rejected"]
     return {
         "context": context,
         "sources": sources,
@@ -630,8 +749,16 @@ async def run_stage_report(
     output_tokens = len(enc.encode(report_md)) if report_md else 0
     token_total = input_tokens + output_tokens
 
+    # 阶段三的 synthesize 为跨多轮累计：首轮撰写 + 每轮审查（由 sse 层并入）+ 返工重写。
+    # 返工重入时基座已含之前的撰写与审查耗时，本轮撰写必须叠加而非覆盖，
+    # 否则阶段三只显示最后一轮撰写的时长，与前端日志（含审查/返工）时间戳错位。
     merged_seconds = dict(stage_seconds or {})
-    merged_seconds.update(timer.close())
+    this_round = timer.close()
+    merged_seconds["synthesize"] = round(
+        float(merged_seconds.get("synthesize") or 0.0)
+        + float(this_round.get("synthesize") or 0.0),
+        1,
+    )
 
     # 成本口径：researcher 内部按美元计价，前端展示人民币 → 统一换算后下发
     cost_usd = float(costs or 0.0)

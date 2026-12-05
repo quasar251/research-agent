@@ -2,7 +2,7 @@
 
 前端 realApi.ts 的 RealEvent 类型：
   {type:"stage", stage, data?} | {type:"approval", hint?, data?} | {type:"done"}
-  | {type:"error", message?} | {type:"progress", data}
+  | {type:"error", message?} | {type:"progress", data} | {type:"review", data}
 
 SSE 数据行格式：`data: {json}\n\n`
 """
@@ -45,8 +45,10 @@ def progress_event(data: dict[str, Any]) -> str:
 
     data 由后端适配层构造，例如 {"kind":"subquery_done","query":"...","has_content":true}。
     前端据此实时更新阶段二的任务清单，避免长检索期间只剩空转进度条。
+    kind='review' 时 type 直接为 review，前端按审查过程单独记日志（不混入检索清单）。
     """
-    return f"data: {json.dumps({'type': 'progress', 'data': data}, ensure_ascii=False)}\n\n"
+    etype = "review" if str((data or {}).get("kind") or "") == "review" else "progress"
+    return f"data: {json.dumps({'type': etype, 'data': data}, ensure_ascii=False)}\n\n"
 
 
 def error_event(message: str = "") -> str:

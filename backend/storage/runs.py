@@ -805,6 +805,63 @@ class RunStore:
 
         return self._mutate(run_id, mutate)
 
+    def update_stage_seconds(
+        self, run_id: str, field: str, seconds: float
+    ) -> Optional[dict[str, Any]]:
+        """把单阶段累计耗时写进 progress.stage_seconds[field]（实时落盘）。
+
+        写入 progress 而非顶层 stage_seconds：stage_view 会把 progress 暴露给前端，
+        在线实时计时与断点续跑恢复都从这里读取，口径一致。
+        """
+        if not field:
+            return None
+
+        def mutate(rec: dict[str, Any]) -> dict[str, Any]:
+            progress = rec.setdefault("progress", new_progress())
+            seconds_map = progress.get("stage_seconds")
+            if not isinstance(seconds_map, dict):
+                seconds_map = {}
+            seconds_map[field] = round(float(seconds or 0.0), 1)
+            progress["stage_seconds"] = seconds_map
+            progress["updated_at"] = now()
+            return rec
+
+        return self._mutate(run_id, mutate)
+
+    def record_stage_detail(self, run_id: str, phase: str, detail: str) -> Optional[dict[str, Any]]:
+        """把阶段运行中的过程信息（如报告审查进度）落进 progress。
+
+        progress.stage_details[phase]：该阶段最近一次过程文案（重新访问时恢复展示）；
+        progress.details[phase]：该阶段过程文案的追加式列表（完整审查/返工过程不丢失）。
+        同时写进阶段历史，保证「审查过程」在刷新 / 切换会话后仍然可见。
+        """
+        text = (detail or "").strip()
+        if not text:
+            return None
+
+        def mutate(rec: dict[str, Any]) -> dict[str, Any]:
+            progress = rec.setdefault("progress", new_progress())
+            details = progress.get("details")
+            if not isinstance(details, dict):
+                details = {}
+            lines = details.get(phase)
+            if not isinstance(lines, list):
+                lines = []
+            if not lines or lines[-1] != text:
+                lines.append(text)
+                details[phase] = lines
+            progress["details"] = details
+            stage_details = progress.get("stage_details")
+            if not isinstance(stage_details, dict):
+                stage_details = {}
+            stage_details[phase] = text
+            progress["stage_details"] = stage_details
+            progress["updated_at"] = now()
+            add_history(progress, text)
+            return rec
+
+        return self._mutate(run_id, mutate)
+
     def record_collect_done(self, run_id: str, query: str, summary: str = "") -> Optional[dict[str, Any]]:
         """登记一条已完成的检索子任务（去重、实时落盘），并保存搜到的内容摘要。
 

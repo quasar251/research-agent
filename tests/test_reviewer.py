@@ -301,3 +301,35 @@ class TestReviewReport:
         run = _run(review_rounds=1)
         r = asyncio.run(review_report(run, cfg=CFG, max_rounds=2))
         assert r["round"] == 2
+
+
+class TestCheckCharts:
+    """图表有效性检查：无数据系列的图会让前端渲染空卡片，需被识别为无效。"""
+
+    def test_valid_charts_all_types(self):
+        report = {
+            "charts": [
+                {"type": "trend", "title": "T1", "points": [{"label": "a", "value": 1}]},
+                {"type": "compare", "title": "T2", "items": [{"label": "x", "value": 2}]},
+                {"type": "radar", "title": "T3", "axes": ["a", "b", "c"],
+                 "series": [{"label": "s", "values": [1, 2, 3]}]},
+            ]
+        }
+        res = reviewer._check_charts(report)
+        assert res["total"] == 3 and res["invalid"] == [] and res["ok"] is True
+
+    def test_invalid_charts_flagged(self):
+        report = {
+            "charts": [
+                {"type": "radar", "title": "缺系列", "axes": ["a", "b", "c"]},
+                {"type": "trend", "title": "空点", "points": []},
+                {"type": "compare", "title": "无 items"},
+            ]
+        }
+        res = reviewer._check_charts(report)
+        assert res["total"] == 3
+        assert set(res["invalid"]) == {"缺系列", "空点", "无 items"}
+        assert res["ok"] is False
+
+    def test_no_charts_is_ok(self):
+        assert reviewer._check_charts({"charts": []}) == {"total": 0, "invalid": [], "ok": True}

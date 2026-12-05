@@ -36,6 +36,21 @@ export function welcomeHtml(suggestions: string[]): string {
     </div>`;
 }
 
+/** 调研过程 / 报告页加载骨架：异步数据到位前先占位，随后原位填入内容 */
+export function viewSkeletonHtml(kind: 'research' | 'report' = 'research'): string {
+  const bars = kind === 'report' ? 6 : 4;
+  const lines = Array.from({ length: bars }, (_, i) => {
+    const w = [100, 92, 86, 74, 90, 68][i % 6];
+    return `<div class="sk-bar" style="width:${w}%"></div>`;
+  }).join('');
+  return `
+    <div class="view-skeleton" data-skeleton="${kind}" aria-busy="true">
+      <div class="sk-bar sk-lg"></div>
+      <div class="sk-hint">${kind === 'report' ? '正在载入报告…' : '正在载入调研状态…'}</div>
+      <div class="sk-card">${lines}</div>
+    </div>`;
+}
+
 export function wordWallHtml(): string {
   const rows = [0, 1, 2, 3, 4]
     .map((r) => {
@@ -200,7 +215,7 @@ export function cardHtml(id: string, r: Report, depth: ReportDepth, query?: stri
             <div class="workflow-container">
               <svg class="workflow-svg"></svg>
               ${wfNode('m', 'var(--agent-m)', 'R', '规划 Planning')}
-              ${wfNode('s', 'var(--agent-s)', 'S', '检索 Retrieval')}
+              ${wfNode('s', 'var(--agent-s)', 'S', '检索 Searching')}
               ${wfNode('w', 'var(--agent-c)', 'W', '撰写 Writing')}
             </div>
             <div class="sidebar-hint">规划 → 检索 → 撰写 串联执行；左侧回环箭头表示「打回重写」链路。</div>

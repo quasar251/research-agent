@@ -279,8 +279,8 @@ The response should contain ONLY the list.
         reference_prompt = ""
         if report_source == ReportSource.Web.value:
             reference_prompt = """
-You MUST write all used sources at the end of the report as a NUMBERED reference list (1. 2. 3.), with no duplicates — one entry per source.
-Each entry format: [n] 机构/作者 (年份). 标题. [原文链接](url)
+You MUST write all used sources at the end of the report as a numbered reference list, with no duplicates — one entry per source.
+Each entry format (exactly): [n] 机构/作者 (年份). 标题. [原文](url)
 In the report body, cite sources using ONLY the numeric tag [n] at the end of the sentence (e.g. [1][2]). NEVER write "(机构, 年份)" or "([in-text citation](url))".
 The reference list numbering must match the [n] tags in the body in order of first appearance. Do NOT use bullet points (- or •) for references.
 """
@@ -443,8 +443,8 @@ The response MUST not contain any markdown format or additional text (like ```js
         reference_prompt = ""
         if report_source == ReportSource.Web.value:
             reference_prompt = """
-You MUST write all used sources at the end of the report as a NUMBERED reference list (1. 2. 3.), with no duplicates — one entry per source.
-Each entry format: [n] 机构/作者 (年份). 标题. [原文链接](url)
+You MUST write all used sources at the end of the report as a numbered reference list, with no duplicates — one entry per source.
+Each entry format (exactly): [n] 机构/作者 (年份). 标题. [原文](url)
 In the report body, cite sources using ONLY the numeric tag [n] at the end of the sentence (e.g. [1][2]). NEVER write "(机构, 年份)" or "([in-text citation](url))".
 The reference list numbering must match the [n] tags in the body in order of first appearance. Do NOT use bullet points (- or •) for references.
 """

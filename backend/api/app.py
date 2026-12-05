@@ -18,9 +18,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..config.settings import LEGACY_REPORT_PATHS, REPORT_STORE_PATH
-from ..storage.runs import init_store
+from ..storage.runs import get_store, init_store
 from .routes import router as rest_router
-from .sse import router as sse_router
+from .sse import kick_background, router as sse_router
 
 # backend/api/app.py → 项目根
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -66,6 +66,14 @@ def create_app() -> FastAPI:
     # 挂载路由：正式前缀 /api/v1（无前缀旧路径已随阶段 3 移除）
     app.include_router(rest_router, prefix="/api/v1")
     app.include_router(sse_router, prefix="/api/v1")
+
+    @app.on_event("startup")
+    async def _resume_interrupted_runs() -> None:
+        # 服务重启后把中断的会话接续跑完：状态已持久化，worker 可从中断阶段继续，
+        # 避免「重新访问调研页面却永远停在同一阶段」。
+        for run in get_store().list(100):
+            if run.get("status") in ("running", "pending"):
+                kick_background(str(run.get("run_id") or ""))
 
     # 生产：同进程托管前端（开发期走 Vite 5173，不依赖此处）
     _mount_spa(app)

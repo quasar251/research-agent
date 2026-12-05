@@ -80,6 +80,8 @@ export interface RealCitation {
   source?: string;
   date?: string;
   strength?: string;
+  /** 来源等级 P1-P5（P1/P2 权威，P3/P4 辅助）；可能为空 */
+  grade?: string;
 }
 export interface RealReport {
   topic?: string;
@@ -150,12 +152,15 @@ export interface RealProgressData {
   sources?: { title?: string; url?: string }[];
   /** 仅 review 有：审查阶段的进度文案（如「发现 N 致命问题，自动返工」） */
   detail?: string;
+  /** 仅 collect_timing 有：该阶段从进入到当前的实时累计耗时（秒） */
+  seconds?: number;
 }
 
 export type RealEvent =
   | { type: 'stage'; stage: string; data?: StageData }
   | { type: 'approval'; hint?: string; data?: StageData; stage_seconds?: Record<string, number> }
   | { type: 'progress'; data: RealProgressData }
+  | { type: 'review'; data: RealProgressData }
   | { type: 'done' }
   | { type: 'error'; message?: string };
 
@@ -381,6 +386,12 @@ export interface RealRunState {
     status?: string;
     percent?: number;
     history?: { stage?: string; status?: string; percent?: number; at?: string; note?: string }[];
+    /** 各阶段最近一次过程文案（如阶段三的报告审查进度），重新访问时恢复展示 */
+    stage_details?: Record<string, string>;
+    /** 各阶段已落盘的实时累计耗时（秒）：阶段在途期间持续写入，续跑时作为计时基线 */
+    stage_seconds?: Record<string, number>;
+    /** 各阶段过程文案的追加式记录（review 等），完整保留审查 / 返工过程 */
+    details?: Record<string, string[]>;
     updated_at?: string;
   };
   artifacts: Record<string, {

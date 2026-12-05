@@ -1,5 +1,5 @@
 import { reports, type Report, type ReportDepth, type EvidenceStrength, type SectionKind, type Section } from './mock';
-import { push, setPath } from './router';
+import { push, setPath, currentRoute } from './router';
 import {
   esc,
   fmtTime,
@@ -37,10 +37,12 @@ import { loadRealHistory } from './history';
 import { fullReportHtml, reportMarkdown } from './report';
 import {
   setAssistantHost,
-  showAssistantFab,
+  mountAssistantInto,
   hideAssistantFab,
   openAssistant,
   askAssistant,
+  syncPanelHeight,
+  jumpToRef,
 } from './assistant';
 import { buildStages, buildRealStages, type StageDef } from './stages';
 import {
@@ -170,6 +172,9 @@ interface CardRuntime {
   hitlEvents?: HitlEvent[];
   /** 审核通过的规划子任务（trim 后），阶段二据此渲染实时检索任务清单 */
   planSubtasks?: string[];
+  /** 阶段二检索来源（「查看来源」弹窗的数据源）与已拒收低质来源数量 */
+  sources?: NonNullable<StageData['sources']>;
+  sourcesRejected?: number;
   /** 追问历史（后端 followups），供追问栏「历史追问」面板展示 */
   followups?: RealFollowup[];
   /** 「继续追问」选中的历史问答，生成新回答时作为上下文 */
@@ -301,11 +306,10 @@ function syncMeta(rt: CardRuntime, time: string): void {
   if (el) el.textContent = time;
 }
 
-/** 流程结束后：绑定助手面板上下文 + 显示悬浮入口 */
+/** 流程结束后：绑定助手面板上下文（助手入口只在报告页显示，这里不弹悬浮按钮） */
 function showFollowUp(rt: CardRuntime): void {
   activeRuntime = rt;
   bindAssistant(rt);
-  showAssistantFab();
 }
 
 /** 新建 / 首页 / 新一轮调研时收起追问栏 */
@@ -833,17 +837,25 @@ function downloadTextFile(name: string, text: string, mime: string): void {
  */
 export async function openReportPage(runId: string): Promise<void> {
   const chat = document.getElementById('chat')!;
-  chat.innerHTML =
-    '<div class="research-card"><div class="main-card"><div class="document-area" style="padding:24px;color:var(--ink-dim);">正在加载报告…</div></div></div>';
+  // 复用路由铺好的骨架，避免「骨架 → 整块替换」的二次跳变
+  if (!chat.querySelector('[data-view="report"]')) chat.innerHTML = '';
+  const host = chat.querySelector<HTMLElement>('[data-view="report"]') ?? document.createElement('div');
+  if (!host.isConnected) {
+    host.dataset.view = 'report';
+    chat.appendChild(host);
+  }
   const detail = await getRealRun(runId);
   if (!detail?.report) {
-    chat.innerHTML =
+    host.innerHTML =
       '<div class="research-card"><div class="main-card"><div class="document-area" style="padding:24px;color:var(--ink-dim);">报告不存在或尚未生成完成。</div></div></div>';
     setStatus('报告不可用', 'idle');
+    setAssistantHost(null);   // 报告不可用：助手按钮也应隐藏
     return;
   }
   const depth: ReportDepth = detail.depth === 'simple' ? 'simple' : 'deep';
-  const mapped = mapRealReport(runId, detail.report.topic || '真实调研', depth, detail.report);
+  const mapped = mapRealReport(
+    runId, detail.report.topic || '真实调研', depth, detail.report, detail.plan, detail.outline,
+  );
   let body: string;
   try {
     body = fullReportHtml(mapped, depth);
@@ -851,32 +863,54 @@ export async function openReportPage(runId: string): Promise<void> {
     console.error('[openReportPage] 报告渲染失败', err);
     body = `<div class="report-render-error" style="padding:40px;color:#b04a3a;">报告渲染失败：${esc(String((err as Error)?.message ?? err))}</div>`;
   }
-  chat.innerHTML = `
+  host.innerHTML = `
     <div class="research-card" data-report-page="${esc(runId)}">
       <div class="main-card">
         <div class="report-page-bar">
           ${ratingBarHtml(detail.rating || null)}
           <div class="report-page-actions">
-            <button class="back-btn" data-act="export-md" title="下载 Markdown 文件">导出 MD</button>
-            <button class="back-btn" data-act="export-pdf" title="在打印对话框中选择「另存为 PDF」">导出 PDF</button>
-            <button class="back-btn" data-act="back-to-research">← 返回调研过程</button>
+            <button class="back-btn" data-act="export-md" title="下载 Markdown 文件">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+              导出 MD
+            </button>
+            <button class="back-btn" data-act="export-pdf" title="在打印对话框中选择「另存为 PDF」">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"></path><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+              导出 PDF
+            </button>
+            <button class="back-btn back-primary" data-act="back-to-research">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+              返回调研过程
+            </button>
           </div>
         </div>
         <div class="document-area">${body}</div>
       </div>
-    </div>`;
+    </div>
+    <div class="ai-layer" id="aiLayer"></div>`;
   const baseName = `${safeFileName(mapped.topic || '调研报告')}-${runId}`;
-  chat.querySelector('[data-act="export-md"]')?.addEventListener('click', () => {
+  host.querySelector('[data-act="export-md"]')?.addEventListener('click', () => {
     downloadTextFile(`${baseName}.md`, reportMarkdown(mapped, depth), 'text/markdown');
     setStatus('已导出 Markdown', 'ok');
   });
-  chat.querySelector('[data-act="export-pdf"]')?.addEventListener('click', () => {
+  host.querySelector('[data-act="export-pdf"]')?.addEventListener('click', () => {
     window.print();
   });
-  chat.querySelector('[data-act="back-to-research"]')?.addEventListener('click', () => {
+  host.querySelector('[data-act="back-to-research"]')?.addEventListener('click', () => {
     push({ name: 'research', id: runId });
   });
-  bindRatingBar(chat, runId);
+  bindRatingBar(host, runId);
+  // 摘要内的参考角标：跳转到文末参考资料列表对应条目
+  host.querySelector('.document-area')?.addEventListener('click', (e) => {
+    const ref = (e.target as HTMLElement).closest<HTMLElement>('[data-ai-ref]');
+    if (!ref) return;
+    e.preventDefault();                              // 阻止改 hash，避免干扰 SPA 路由
+    jumpToRef(ref.dataset.aiRef ?? '');
+  });
+  // 助手与报告页绑定：直接访问/刷新也能看到入口并正常追问
+  bindAssistantForReport(runId, mapped);
+  const layer = host.querySelector<HTMLElement>('#aiLayer');
+  if (layer) mountAssistantInto(layer);
+  syncPanelHeight();
   setStatus('报告阅读', 'ok');
 }
 
@@ -984,8 +1018,10 @@ function enterReader(rt: CardRuntime): void {
 }
 
 function exitReader(rt: CardRuntime): void {
-  // 真实模式：报告是独立路由，返回即回到调研过程路由
+  // 真实模式：报告是独立路由，返回即回到调研过程路由（已在调研路由则不重复渲染）
   if (rt.real && rt.runId) {
+    const cur = currentRoute();
+    if (cur.name === 'research' && cur.id === rt.runId) return;
     push({ name: 'research', id: rt.runId });
     return;
   }
@@ -1201,6 +1237,19 @@ function bindAssistant(rt: CardRuntime): void {
         opts.thread ?? '',
       );
     },
+  });
+}
+
+/** 报告页专用：仅凭 runId + 报告数据绑定助手（不依赖卡片运行时） */
+function bindAssistantForReport(runId: string, report: Report): void {
+  setAssistantHost({
+    runId,
+    topic: report.domain || report.topic,
+    suggestions: report.followUpHints?.length
+      ? report.followUpHints
+      : ['这份报告的核心结论是什么？', '报告里的关键数据有哪些？', '有哪些风险值得关注？'],
+    ask: (question, onDelta, opts) =>
+      streamRealFollow(runId, question, onDelta, opts.replaceIndex, opts.context ?? '', opts.thread ?? ''),
   });
 }
 
@@ -1422,10 +1471,12 @@ function makePlaceholderReport(runId: string, query: string): Report {
   return {
     id: runId, topic: query, domain: query,
     updatedAt: new Date().toLocaleDateString('zh-CN'),
-    tags: ['真实调研'],
-    headline: { label: '覆盖度', value: '—' },
-    metric2: { label: '引用来源', value: '—' },
-    cagr: '—', summary: '', takeaways: [], followUpHints: [], citations: [], sections: [],
+    tags: [],
+    dims: [],
+    headline: { label: '调研维度', value: '—' },
+    metric2: { label: '时间范围', value: '—' },
+    metric3: { label: '引用来源', value: '—' },
+    summary: '', takeaways: [], followUpHints: [], citations: [], sections: [],
   };
 }
 
@@ -1506,8 +1557,27 @@ function mergeLegacyReferences(sections: Section[]): Section[] {
   return out;
 }
 
-/** 真实报告 → demo Report（两边字段本就对齐，只补装饰字段 + 强度兜底） */
-function mapRealReport(runId: string, query: string, depth: ReportDepth, r: RealReport): Report {
+/** 头部指标用的调研计划：维度来自规划，时间范围来自维度/大纲里的年份区间 */
+function timeRangeOf(texts: string[], fallbackYear: string): string {
+  const years = (texts.join(' ').match(/(19|20)\d{2}/g) || [])
+    .map((y) => parseInt(y, 10))
+    .filter((y) => y >= 1990 && y <= 2100);
+  if (!years.length) return `${fallbackYear} 年`;
+  const min = Math.min(...years);
+  const max = Math.max(...years);
+  return min === max ? `${min} 年` : `${min}-${max}`;
+}
+
+/** 真实报告 → demo Report（两边字段本就对齐，只补装饰字段 + 强度兜底）
+ *  plan / outline 为调研卡片里的中间产物，用于生成报告头部的「调研维度 / 时间范围」。 */
+function mapRealReport(
+  runId: string,
+  query: string,
+  _depth: ReportDepth,
+  r: RealReport,
+  plan?: { dims?: string[]; subtasks?: string[]; deliverables?: string[] } | null,
+  outline?: string[] | null,
+): Report {
   const sections = mergeLegacyReferences(
     (r.sections || []).map((s) => {
       const raw = s.kind || '';
@@ -1548,20 +1618,28 @@ function mapRealReport(runId: string, query: string, depth: ReportDepth, r: Real
       const title = c.title && c.title !== source ? c.title : '';
       return { title, source, date: c.date || '', strength: toStrength(c.strength) };
     });
-  // 头部第二个指标：报告正文里有复合增长率就用它，否则退到「引用来源」条数（都是真实数据）
-  const cagr = (r.cagr || '').trim();
-  const metric2 = cagr
-    ? { label: 'CAGR', value: cagr }
-    : { label: '引用来源', value: `${citations.length} 条` };
+  // 头部指标：调研维度（规划）+ 时间范围（维度/大纲中的年份）+ 引用来源条数
+  const dimNames = (plan?.dims || []).filter((d) => String(d).trim());
+  const outlineNames = (outline || []).filter((d) => String(d).trim());
+  const yearTexts = [
+    ...(plan?.dims || []),
+    ...(plan?.deliverables || []),
+    ...(outline || []),
+    r.topic || query,
+    r.summary || '',
+    ...sections.flatMap((s) => [s.heading, ...(s.series || []).map((p) => String(p.year || ''))]),
+  ];
+  const year = String(new Date().getFullYear());
   return {
     id: runId,
     topic: r.topic || query,
     domain: r.topic || query,
     updatedAt: new Date().toLocaleDateString('zh-CN'),
-    tags: ['真实调研', depth === 'deep' ? '深度' : '简版'],
-    headline: { label: '覆盖度', value: r.coverage != null ? `${Math.round(r.coverage * 100)}%` : '—' },
-    metric2,
-    cagr: cagr || '—',
+    tags: [],
+    dims: dimNames.length ? dimNames : outlineNames,
+    headline: { label: '调研维度', value: dimNames.length ? `${dimNames.length} 个维度` : '—' },
+    metric2: { label: '时间范围', value: timeRangeOf(yearTexts, year) },
+    metric3: { label: '引用来源', value: `${citations.length} 条` },
     summary: r.summary || '',
     takeaways: (r.takeaways || []).map((t) => ({ text: t.text || '', strength: toStrength(t.strength), refs: t.refs || [] })),
     followUpHints: [],
@@ -1579,7 +1657,38 @@ interface RealWorkCtrl {
   progress: (frac: number) => void;
   /** 不确定态动画（该阶段无可测进度信号时使用，不展示假百分比） */
   indeterminate: (on: boolean) => void;
+  /** 用后端上报的真实阶段耗时校准计时（秒）：阶段在途期间持续校准，起点随之平移 */
+  syncElapsed: (seconds: number) => void;
   done: () => void;
+  /** 回填历史过程日志（重新访问时恢复审查过程，时间戳标记为 * 不伪造当前时间） */
+  restore: (lines: string[]) => void;
+}
+
+/** 阶段文档区内的元素分区（按视觉顺序）：
+ *  阶段标题(0) → 产出卡片(1) → 实时检索清单(2) → 工作卡(3) → 收尾动作/结果(4)。
+ *  同一个阶段统一呈现为：阶段标题 → 任务/产出 → 进度条(工作卡+日志) → 收尾结果。
+ *  「收尾结果」是阶段完成时追加的内容（阶段一确认后的正式任务清单、各阶段的完成提示等），
+ *  必须排在进度条之后，否则会出现「任务卡 → 结果卡 → 进度条」的错位。
+ *  标题单独占分区 0，保证任何产出都插在标题之后、绝不会跑到阶段标题上方。 */
+const STAGE_PART = { title: 0, output: 1, collect: 2, work: 3, tail: 4 } as const;
+
+function insertByPart(container: HTMLElement, html: string, part: number): void {
+  const children = Array.from(container.children) as HTMLElement[];
+  const partOf = (el: HTMLElement): number => {
+    if (el.classList.contains('doc-h2')) return STAGE_PART.title;
+    if (el.classList.contains('work-card')) return STAGE_PART.work;
+    if (el.dataset.el === 'collect-tasks') return STAGE_PART.collect;
+    if (el.dataset.part === 'tail') return STAGE_PART.tail;
+    return STAGE_PART.output;
+  };
+  // 找到第一个「分区靠后或同分区」的兄弟节点，插到它前面，保证同分区内新元素在前
+  const before = children.find((el) => partOf(el) >= part);
+  if (before) before.insertAdjacentHTML('beforebegin', html);
+  else container.insertAdjacentHTML('beforeend', html);
+}
+
+function insertWorkCard(container: HTMLElement, html: string): void {
+  insertByPart(container, html, STAGE_PART.work);
 }
 
 function startRealWorkCard(
@@ -1587,22 +1696,23 @@ function startRealWorkCard(
   title: string,
   container: HTMLElement,
   startSec = 0,
+  doneTitle?: string,
 ): RealWorkCtrl {
   const uid = `wc-${rt.wcSeq++}`;
-  container.insertAdjacentHTML(
-    'beforeend',
-    `<div class="work-card" data-wc="${uid}">
+  const html = `<div class="work-card" data-wc="${uid}">
       <div class="work-head"><div class="dag-spinner" data-el="sp"></div><div class="work-title">${esc(title)}</div><div class="work-elapsed" data-el="t">${mmss(startSec)}</div></div>
       <div class="work-progress"><div class="work-progress-fill" data-el="p"></div></div>
       <div class="work-log" data-el="l"></div>
-    </div>`,
-  );
+    </div>`;
+  // 统一插入锚点：work-card 永远排在实时任务清单之前、阶段产出卡片之后，
+  // 保证各阶段视觉顺序一致：标题 → 产出卡片 → 进度条(工作卡) → 实时检索清单
+  insertWorkCard(container, html);
   const card = container.querySelector<HTMLElement>(`[data-wc="${uid}"]`)!;
   const logEl = card.querySelector<HTMLElement>('[data-el="l"]')!;
   const progEl = card.querySelector<HTMLElement>('[data-el="p"]')!;
   const timeEl = card.querySelector<HTMLElement>('[data-el="t"]')!;
   scrollDoc(rt);
-  const start = Date.now() - startSec * 1000; // 从后端累计耗时继续计时
+  let start = Date.now() - startSec * 1000; // 从后端累计耗时继续计时；校准后平移起点
   let prog = 0;
   let manual = false; // 一旦外部提供真实进度/不确定态，停用自动假推进
   const tick = window.setInterval(() => {
@@ -1626,6 +1736,11 @@ function startRealWorkCard(
       );
       scrollDoc(rt);
     },
+    syncElapsed: (seconds: number) => {
+      const sec = Math.max(0, Math.round(seconds || 0));
+      start = Date.now() - sec * 1000;
+      timeEl.textContent = mmss(sec);
+    },
     progress: (frac: number) => {
       manual = true;
       progEl.classList.remove('indeterminate');
@@ -1643,8 +1758,22 @@ function startRealWorkCard(
       progEl.classList.remove('indeterminate');
       progEl.style.width = '100%';
       card.classList.add('done');
+      if (doneTitle) {
+        const titleEl = card.querySelector<HTMLElement>('.work-title');
+        if (titleEl) titleEl.textContent = doneTitle;
+      }
       const sp = card.querySelector('[data-el="sp"]');
       if (sp) sp.outerHTML = '<div class="work-check">✓</div>';
+    },
+    /** 恢复历史日志：不占当前计时，用后端持久化的过程文案回填（如审查过程） */
+    restore: (lines: string[]) => {
+      for (const msg of lines) {
+        logEl.insertAdjacentHTML(
+          'beforeend',
+          `<div class="log-line"><span class="log-time">*</span>${esc(msg)}</div>`,
+        );
+      }
+      card.classList.add('restored');
     },
   };
 }
@@ -1663,7 +1792,42 @@ interface CollectTaskState {
   built: boolean;
   /** 归一化任务文本 → 对应 <li>，便于按后端推送的 query 精确匹配 */
   items: Map<string, HTMLElement>;
+  /** 全部条目按清单顺序排列：后端子任务 query 与规划文本常不一致时按顺序兜底点亮 */
+  ordered: HTMLElement[];
+  /** 顺序兜底游标：已按顺序分配到的条目下标 */
+  cursor: number;
+  /** 当前「进行中」的条目：start 占用、done 优先复用，保证事件配对不错位 */
+  active?: HTMLElement;
 }
+
+/** 阶段三报告审查清单的运行态 */
+interface ReviewTaskState {
+  /** 清单容器 */
+  el: HTMLElement;
+  /** 计数文本节点 "X / Y" */
+  countEl: HTMLElement;
+  /** 已完成数 */
+  done: number;
+  /** 总检查项数 */
+  total: number;
+  /** 是否已构建（幂等） */
+  built: boolean;
+  /** 检查项 key → 对应 <li> */
+  items: Map<string, HTMLElement>;
+  /** 全部条目按顺序排列 */
+  ordered: HTMLElement[];
+}
+
+/** 阶段三审查检查项清单：顺序固定，前端按后端 review 里程碑逐项推进。
+ *  覆盖引用格式、数值主张、结构完整、图表渲染、语义核验、返工重写等交付前必查项。 */
+const REVIEW_CHECKS: { key: string; label: string }[] = [
+  { key: 'citation', label: '校验引用编号与来源格式' },
+  { key: 'claims', label: '核对数值主张与检索证据' },
+  { key: 'structure', label: '检查报告结构完整性' },
+  { key: 'charts', label: '校验图表渲染与数据有效性' },
+  { key: 'semantic', label: '核验承重结论的证据支撑' },
+  { key: 'rework', label: '汇总问题并触发返工（如有）' },
+];
 
 /** 真实阶段的运行态（每卡片一份）：启动/完成标记 + 工作卡控制器 */
 interface RealStageState {
@@ -1672,6 +1836,14 @@ interface RealStageState {
   work: (RealWorkCtrl | null)[];
   /** 阶段二实时任务清单（collect 阶段启动后构建） */
   collect?: CollectTaskState;
+  /** 阶段三报告审查清单（报告生成后构建，逐项点亮审查进度） */
+  review?: ReviewTaskState;
+  /** 阶段三大纲章节圆圈的点亮定时器（完成/重做时需清理，避免残留空转） */
+  sectionTick?: number;
+  /** 阶段二「已落盘基数」耗时（秒）：重试/补检索/轮询前已消耗、后端本轮累计不包含的部分 */
+  collectBase?: number;
+  /** 阶段二当前已显示的真实累计耗时（秒），阶段二完成时用它覆盖工作卡计时 */
+  collectElapsed?: number;
 }
 const realStates = new WeakMap<CardRuntime, RealStageState>();
 
@@ -1696,7 +1868,10 @@ function startRealStage(rt: CardRuntime, i: number, startSec = 0): void {
   setNodeState(rt, node, '执行中...', 'active');
   // 若审批阶段已预建标题节点则复用，避免重复插入
   const el = rt.stageEls[i] || startStage(rt, i);
-  const ctrl = startRealWorkCard(rt, st.cards[0]?.title || st.title, el, startSec);
+  const card = st.cards[0];
+  // 阶段二：若已有落盘的累计耗时（断点续跑 / 审批前已检索过），从这里起算，不回到 00:00
+  const beginSec = i === 1 ? Math.max(startSec, S.collectBase || 0) : startSec;
+  const ctrl = startRealWorkCard(rt, card?.title || st.title, el, beginSec, card?.doneTitle);
   S.work[i] = ctrl;
   // 阶段二（检索）：在工作卡下方立即渲染实时任务清单，后端 progress 事件会逐项打勾
   if (i === 1) {
@@ -1704,6 +1879,8 @@ function startRealStage(rt: CardRuntime, i: number, startSec = 0): void {
     const total = realState(rt).collect?.total ?? 0;
     if (total) ctrl.log(`共 ${total} 项检索子任务，开始逐项检索`);
   }
+  // 阶段三（撰写）：大纲章节圆圈进度随撰写推进
+  if (i === 2) startSectionTicks(rt);
   // 规划/撰写阶段无可测进度信号：进度条用不确定态动画（不展示假百分比）；
   // 日志不再使用预置文案，只输出真实事件（progress / stage / 审批）
   if (i === 0 || i === 2) ctrl.indeterminate(true);
@@ -1719,12 +1896,57 @@ function finishRealStage(rt: CardRuntime, i: number): void {
   const node = REAL_STAGE_NODE[i];
   const ctrl = S.work[i];
   if (ctrl) {
+    // 阶段二：用已累计的真实耗时（含基数）收敛计时，避免完成瞬间回落到本地较短时钟
+    if (i === 1 && S.collectElapsed) ctrl.syncElapsed(S.collectElapsed);
     ctrl.done();
     S.work[i] = null;
   }
   const el = rt.stageEls[i];
   if (el) {
-    el.insertAdjacentHTML('beforeend', st.result);
+    // 阶段二完成：兜底把所有检索任务项置为 ✓（个别 done 事件缺失时不残留 0 / N）
+    if (i === 1) {
+      const S2 = realState(rt).collect;
+      if (S2) {
+        S2.ordered.forEach((li) => {
+          if (li.classList.contains('ct-done')) return;
+          li.classList.remove('ct-pending', 'ct-running');
+          li.classList.add('ct-done');
+          const mark = li.querySelector('.ct-mark');
+          if (mark) mark.textContent = '✓';
+        });
+        S2.done = S2.total;
+        S2.active = undefined;
+        S2.countEl.textContent = `${S2.total} / ${S2.total}`;
+      }
+    }
+    // 阶段三完成：大纲章节圆圈全部点亮为 ✓，避免残留「撰写中」状态
+    if (i === 2) {
+      completeReviewTasks(rt);
+      const S = realState(rt);
+      if (S.sectionTick) {
+        window.clearInterval(S.sectionTick);
+        S.sectionTick = undefined;
+      }
+      el.querySelectorAll<HTMLElement>('.sec-item').forEach((li) => {
+        li.classList.remove('sec-pending', 'sec-running');
+        li.classList.add('sec-done');
+        const dot = li.querySelector('.sec-dot');
+        if (dot) dot.textContent = '✓';
+      });
+    }
+    // 完成结果行追加到末尾（必然排在进度条之后）。
+    // 阶段二：把「查看来源」按钮嵌在「检索完成，已获取真实来源。」这句话的右侧同一行。
+    if (i === 1 && rt.sources?.length) {
+      el.insertAdjacentHTML(
+        'beforeend',
+        `<div class="stage-result-inline" data-part="stage-result">
+          <span class="stage-result-text">检索完成，已获取真实来源。</span>
+          ${sourcesButtonHtml()}
+        </div>`,
+      );
+    } else {
+      el.insertAdjacentHTML('beforeend', `<div data-part="stage-result">${st.result}</div>`);
+    }
     scrollDoc(rt);
   }
   setStepperState(rt, i, 'completed');
@@ -1740,6 +1962,18 @@ function restartRealStage(rt: CardRuntime, i: number, startSec = 0): void {
   const S = realState(rt);
   const old = S.work[i];
   if (old) { try { old.done(); } catch { /* ignore */ } }
+  // 重做阶段二：清掉旧的任务清单，待工作卡重建后再按新数据懒构建（保持「进度条 → 清单」顺序）
+  if (i <= 1 && S.collect) S.collect = undefined;
+  // 重做时该阶段从头计时：清掉落盘基线，避免旧耗时叠加到新一轮
+  if (i === 1) {
+    S.collectBase = 0;
+    S.collectElapsed = 0;
+  }
+  // 重做阶段三：清掉旧的章节点亮定时器（其绑定的 DOM 即将被重建）
+  if (S.sectionTick) {
+    window.clearInterval(S.sectionTick);
+    S.sectionTick = undefined;
+  }
   S.started[i] = false;
   S.done[i] = false;
   S.work[i] = null;
@@ -1777,7 +2011,8 @@ function renderStageOutput(rt: CardRuntime, data: StageData | undefined): void {
       .filter(Boolean);
   }
   if ((data.sources?.length || 0) > 0) {
-    appendStageOutput(rt, 1, sourcesHtml(data));
+    // 来源改为「检索任务」卡片内的「查看来源」按钮（点击弹窗展示），不再单独占一张卡片
+    sourcesHtml(rt, data);
   }
   // 只有真正抽取出结论时才渲染「已核查结论」卡片
   // （后端不再下发占位 coverage，避免出现「覆盖度 10% / 已核查结论 0 条」这类假数据）
@@ -1789,7 +2024,8 @@ function renderStageOutput(rt: CardRuntime, data: StageData | undefined): void {
 function appendStageOutput(rt: CardRuntime, i: number, html: string): void {
   const el = rt.stageEls[i];
   if (!el) return;
-  el.insertAdjacentHTML('beforeend', html);
+  // 产出卡片固定排在进度条(工作卡)与实时清单之前，后补的来源/结论不会跑到工作卡下方
+  insertByPart(el, html, STAGE_PART.output);
   scrollDoc(rt);
 }
 
@@ -1815,41 +2051,159 @@ function ensureCollectTasks(rt: CardRuntime): void {
   }
   if (!tasks.length) return;
   const total = tasks.length;
-  const html = [
-    `<div class="collect-tasks" data-el="collect-tasks">`,
-    `  <div class="collect-tasks-head">`,
-    `    <span class="collect-tasks-title">检索任务</span>`,
-    `    <span class="collect-tasks-count" data-el="ct-count">0 / ${total}</span>`,
-    `  </div>`,
+  const body = [
     `  <ul class="collect-tasks-list">`,
     ...tasks.map(
       (t) =>
         `    <li class="ct-item ct-pending" data-q="${esc(t)}"><span class="ct-mark">○</span><span class="ct-body"><span class="ct-text">${esc(t)}</span></span></li>`,
     ),
     `  </ul>`,
-    `</div>`,
   ].join('\n');
-  el.insertAdjacentHTML('beforeend', html);
+  const cardHtml = stageCard('检索任务', `0 / ${total}`, '', body).replace(
+    'class="stage-card"',
+    'class="stage-card collect-tasks" data-el="collect-tasks"',
+  );
+  // 检索清单分区排在工作卡之前（标题 → 检索任务 → 进度条）
+  insertByPart(el, cardHtml, STAGE_PART.collect);
   const wrap = el.querySelector<HTMLElement>('[data-el="collect-tasks"]');
   if (!wrap) return;
-  const countEl = wrap.querySelector<HTMLElement>('[data-el="ct-count"]');
+  const countEl = wrap.querySelector<HTMLElement>('.stage-card-tag');
   const items = new Map<string, HTMLElement>();
   wrap.querySelectorAll<HTMLElement>('li.ct-item').forEach((li) => {
     const q = normQ(li.dataset.q);
     if (q) items.set(q, li);
   });
-  S.collect = { el: wrap, countEl: countEl || wrap, done: 0, total, built: true, items };
+  const ordered = Array.from(wrap.querySelectorAll<HTMLElement>('li.ct-item'));
+  S.collect = { el: wrap, countEl: countEl || wrap, done: 0, total, built: true, items, ordered, cursor: 0 };
   scrollDoc(rt);
+}
+
+/** 阶段三：审查进度统一入口。构建审查清单、推进对应检查项，并把审查文案记入工作卡日志。 */
+function handleReviewProgress(rt: CardRuntime, detail: string): void {
+  if (!alive(rt)) return;
+  ensureReviewTasks(rt);
+  const synth = realState(rt).work[2];
+  if (synth && detail) synth.log(detail);
+  if (detail) advanceReviewByDetail(rt, detail);
+  scrollDoc(rt);
+}
+
+/** 阶段三：构建「报告审查」清单卡（幂等）。
+ *  报告撰写完成后出现，复用检索任务卡的视觉风格；后端 review 里程碑会逐项推进。 */
+function ensureReviewTasks(rt: CardRuntime): void {
+  if (!alive(rt)) return;
+  const S = realState(rt);
+  if (S.review?.built) return;
+  const el = rt.stageEls[2];
+  if (!el) return;
+  const total = REVIEW_CHECKS.length;
+  const body = [
+    `  <ul class="collect-tasks-list">`,
+    ...REVIEW_CHECKS.map(
+      (c) =>
+        `    <li class="ct-item ct-pending" data-check="${c.key}"><span class="ct-mark">○</span><span class="ct-body"><span class="ct-text">${esc(c.label)}</span></span></li>`,
+    ),
+    `  </ul>`,
+  ].join('\n');
+  const cardHtml = stageCard('报告审查', `0 / ${total}`, '', body).replace(
+    'class="stage-card"',
+    'class="stage-card collect-tasks review-tasks" data-el="review-tasks"',
+  );
+  // 审查清单排在工作卡（进度条）之前：标题 → 审查清单 → 进度条
+  insertByPart(el, cardHtml, STAGE_PART.collect);
+  const wrap = el.querySelector<HTMLElement>('[data-el="review-tasks"]');
+  if (!wrap) return;
+  const countEl = wrap.querySelector<HTMLElement>('.stage-card-tag');
+  const items = new Map<string, HTMLElement>();
+  wrap.querySelectorAll<HTMLElement>('li.ct-item').forEach((li) => {
+    const k = li.dataset.check;
+    if (k) items.set(k, li);
+  });
+  const ordered = Array.from(wrap.querySelectorAll<HTMLElement>('li.ct-item'));
+  S.review = { el: wrap, countEl: countEl || wrap, done: 0, total, built: true, items, ordered };
+  scrollDoc(rt);
+}
+
+/** 阶段三：把一个检查项标记为已完成（幂等 + 更新计数）。 */
+function markReviewDone(rt: CardRuntime, key: string): void {
+  const R = realState(rt).review;
+  if (!R) return;
+  const li = R.items.get(key);
+  if (!li || li.classList.contains('ct-done')) return;
+  li.classList.remove('ct-pending', 'ct-running');
+  li.classList.add('ct-done');
+  const mark = li.querySelector('.ct-mark');
+  if (mark) mark.textContent = '✓';
+  R.done = Math.min(R.total, R.done + 1);
+  R.countEl.textContent = `${R.done} / ${R.total}`;
+}
+
+/** 阶段三：把某个检查项置为「进行中」（未完成前不重复置灰已完成项）。 */
+function markReviewRunning(rt: CardRuntime, key: string): void {
+  const R = realState(rt).review;
+  if (!R) return;
+  const li = R.items.get(key);
+  if (!li || li.classList.contains('ct-done') || li.classList.contains('ct-running')) return;
+  li.classList.remove('ct-pending');
+  li.classList.add('ct-running');
+  const mark = li.querySelector('.ct-mark');
+  if (mark) mark.textContent = '◐';
+}
+
+/** 阶段三：审查完成（或历史恢复为已完成）时，全部检查项打勾、计数满值。 */
+function completeReviewTasks(rt: CardRuntime): void {
+  const R = realState(rt).review;
+  if (!R) return;
+  R.ordered.forEach((li) => {
+    if (li.classList.contains('ct-done')) return;
+    li.classList.remove('ct-pending', 'ct-running');
+    li.classList.add('ct-done');
+    const mark = li.querySelector('.ct-mark');
+    if (mark) mark.textContent = '✓';
+  });
+  R.done = R.total;
+  R.countEl.textContent = `${R.total} / ${R.total}`;
+}
+
+/** 阶段三：根据后端 review 进度文案推断当前正在执行的检查项并推进清单。
+ *  机械层先跑（引用/数值/结构），语义层随后（含定向补检）；无法识别时逐项顺序推进。 */
+function advanceReviewByDetail(rt: CardRuntime, detail: string): void {
+  ensureReviewTasks(rt);
+  const R = realState(rt).review;
+  if (!R) return;
+  const text = (detail || '').toLowerCase();
+  let key = '';
+  if (/机械层体检/.test(text)) key = '';
+  else if (/引用|编号|来源格式|citation|ref/.test(text)) key = 'citation';
+  else if (/数值|主张|数字|claim|evidence/.test(text)) key = 'claims';
+  else if (/结构|章节|要素|structure/.test(text)) key = 'structure';
+  else if (/图表|chart|渲染/.test(text)) key = 'charts';
+  else if (/语义|证据|支撑|核对|semantic|补充检索/.test(text)) key = 'semantic';
+  else if (/返工|重写|rework|致命/.test(text)) key = 'rework';
+  if (key) {
+    // 推进到该检查项：它前面的项全部标记完成，本身置为「进行中」（表示当前正在做这一项）
+    const idx = REVIEW_CHECKS.findIndex((c) => c.key === key);
+    REVIEW_CHECKS.slice(0, idx).forEach((c) => markReviewDone(rt, c.key));
+    markReviewRunning(rt, key);
+  }
+  scrollDoc(rt);
+}
+
+/** 阶段二：为一次子任务事件挑选清单条目。
+ *  后端子任务 query 与规划文本常不一致，故 start/done 按「当前活动条目」配对：
+ *  start 占一个未完成条目并记为活动；done 优先复用活动条目，否则再按精确/顺序兜底。 */
+function pickCollectItem(S: CollectTaskState, q: string | undefined): HTMLElement | undefined {
+  const exact = S.items.get(normQ(q));
+  if (exact && !exact.classList.contains('ct-done')) return exact;
+  return S.ordered.find((li) => !li.classList.contains('ct-done'));
 }
 
 /** 阶段二：处理后端 progress 事件，实时更新任务清单（开始→进行中，完成→打勾 + 计数）。 */
 function handleCollectProgress(rt: CardRuntime, data: RealProgressData): void {
   if (!alive(rt) || !data || !data.kind) return;
-  // 报告审查阶段：复用 synthesize 卡片展示审查进度（不操作 collect 清单）
+  // 报告审查阶段：构建并推进独立的「报告审查」清单，同时保留审查文案到工作卡日志
   if (data.kind === 'review') {
-    const synth = realState(rt).work[2];
-    if (synth) synth.log(data.detail || '报告审查中…');
-    scrollDoc(rt);
+    handleReviewProgress(rt, data.detail || '');
     return;
   }
   // 跨会话记忆沉淀：本次验收结果已写入同主题记忆，提示「下次可增量续研」
@@ -1859,40 +2213,64 @@ function handleCollectProgress(rt: CardRuntime, data: RealProgressData): void {
     scrollDoc(rt);
     return;
   }
+  if (data.kind === 'collect_timing') {
+    // 阶段二实时计时：后端上报「从进入检索到此刻」的累计秒数，直接校准工作卡计时，
+    // 不再依赖前端从点击确认那一刻开始数的本地时钟（本地时钟会漏掉审批前的检索/重试耗时）。
+    applyCollectTiming(rt, data.seconds);
+    return;
+  }
   // 懒构建：极端时序下 collect 阶段已启动但清单尚未建好时，先补建
   if (!realState(rt).collect?.built) ensureCollectTasks(rt);
   const S = realState(rt).collect;
   if (!S) return;
-  const li = S.items.get(normQ(data.query));
-  if (!li) return;
   if (data.kind === 'subquery_start') {
-    if (!li.classList.contains('ct-done')) {
-      li.classList.remove('ct-pending');
-      li.classList.add('ct-running');
-      const mark = li.querySelector('.ct-mark');
-      if (mark) mark.textContent = '◐';
-      setCollectSub(rt, data.query, '检索中…', 'ct-sub-running');
-    }
+    const li = pickCollectItem(S, data.query);
+    if (!li || li.classList.contains('ct-done')) return;
+    S.active = li;
+    li.classList.remove('ct-pending');
+    li.classList.add('ct-running');
+    const mark = li.querySelector('.ct-mark');
+    if (mark) mark.textContent = '◐';
+    setCollectSub(rt, li, '检索中…', 'ct-sub-running');
   } else if (data.kind === 'subquery_done') {
-    markCollectDone(rt, data.query);
+    const S2 = realState(rt).collect;
+    if (!S2) return;
+    const li =
+      (S2.active && !S2.active.classList.contains('ct-done') && S2.active) ||
+      pickCollectItem(S2, data.query);
+    if (!li) return;
+    S2.active = undefined;
+    markCollectDone(rt, li);
     const ok = !!data.has_content;
     const text = data.summary ? data.summary : ok ? '已完成' : '未找到相关内容';
-    setCollectSub(rt, data.query, text, ok ? 'ct-sub-done' : 'ct-sub-empty');
+    setCollectSub(rt, li, text, ok ? 'ct-sub-done' : 'ct-sub-empty');
     // 真实进度条：已完成子任务数 / 总子任务数（覆盖假推进）
     const ctrl = realState(rt).work[1];
-    if (ctrl && S.total > 0) ctrl.progress(S.done / S.total);
+    if (ctrl && S2.total > 0) ctrl.progress(S2.done / S2.total);
     // 真实日志：本任务检索结论
     if (ctrl) ctrl.log(text);
   }
   scrollDoc(rt);
 }
 
+/** 阶段二：按后端 query 定位对应清单条目。
+ *  后端子任务 query 来自 DeepResearch 生成的短查询，与规划阶段的长子任务文本常不一致，
+ *  因此先按文本精确匹配；匹配不到则按事件顺序兜底（取第一个未完成的条目），
+ *  保证计数与打勾总能推进，不会卡在 0 / N。 */
+function findCollectItem(S: CollectTaskState, q: string | undefined): HTMLElement | undefined {
+  const exact = S.items.get(normQ(q));
+  if (exact && !exact.classList.contains('ct-done')) return exact;
+  const pending = S.ordered.find((li) => !li.classList.contains('ct-done'));
+  return exact || pending;
+}
+
 /** 阶段二：把指定任务标记为已完成（打勾 + 计数），幂等。
  *  实时 progress 事件与历史恢复（restoreCollectTasks）共用，避免重复逻辑。 */
-function markCollectDone(rt: CardRuntime, q: string | undefined): boolean {
+function markCollectDone(rt: CardRuntime, target: string | HTMLElement | undefined): boolean {
   const S = realState(rt).collect;
   if (!S) return false;
-  const li = S.items.get(normQ(q));
+  const li =
+    typeof target === 'string' || target === undefined ? findCollectItem(S, target) : target;
   if (!li || li.classList.contains('ct-done')) return false;
   li.classList.remove('ct-pending', 'ct-running');
   li.classList.add('ct-done');
@@ -1905,10 +2283,10 @@ function markCollectDone(rt: CardRuntime, q: string | undefined): boolean {
 
 /** 阶段二：在指定任务项下写入/更新动态子行（「检索中…」/「搜到 N 条来源…」）。
  *  子行挂在 .ct-body 内与任务标题上下排列；用 textContent 避免后端摘要里的尖括号注入。 */
-function setCollectSub(rt: CardRuntime, q: string | undefined, text: string, cls = ''): void {
+function setCollectSub(rt: CardRuntime, target: string | HTMLElement | undefined, text: string, cls = ''): void {
   const S = realState(rt).collect;
   if (!S) return;
-  const li = S.items.get(normQ(q));
+  const li = typeof target === 'string' || target === undefined ? findCollectItem(S, target) : target;
   if (!li) return;
   const body = li.querySelector<HTMLElement>('.ct-body') || li;
   let sub = body.querySelector<HTMLElement>('.ct-sub');
@@ -1921,6 +2299,22 @@ function setCollectSub(rt: CardRuntime, q: string | undefined, text: string, cls
   sub.textContent = text;
 }
 
+/** 由后端详情里的规划数据回填「审核通过的子任务」，作为阶段二任务清单的数据源。
+ *  审批恢复 skip='plan' 时规划卡片不渲染，若不回填则任务清单无数据源、collect_done 无处可落。 */
+function hydratePlanSubtasks(rt: CardRuntime, detail: RealRunDetail | null): void {
+  if (rt.planSubtasks?.length) return;
+  const planTasks = detail?.plan?.subtasks as Array<unknown> | undefined;
+  const stageTasks = detail?.stage_data?.kind === 'plan'
+    ? (detail.stage_data.subtasks || []) as Array<unknown>
+    : undefined;
+  const src: Array<unknown> = planTasks?.length ? planTasks : (stageTasks || []);
+  const tasks = src
+    .map((s) => typeof s === 'string' ? s : (s as { question?: string; dim?: string }).question || (s as { dim?: string }).dim || '')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (tasks.length) rt.planSubtasks = tasks;
+}
+
 /** 阶段二：加载历史时按后端持久化的 collect_done 恢复任务清单打勾态。
  *  数据源是审核通过的 plan 子任务；若 plan 未渲染（审批恢复 skip='plan'）
  *  则无清单数据源，直接跳过——此时检索阶段尚未开始，collect_done 也应为空。 */
@@ -1928,6 +2322,7 @@ function restoreCollectTasks(rt: CardRuntime, detail: RealRunDetail | null): voi
   if (!alive(rt)) return;
   const done = Array.isArray(detail?.collect_done) ? detail.collect_done : [];
   if (!done.length) return;
+  hydratePlanSubtasks(rt, detail);
   if (!rt.planSubtasks?.length) return;
   if (!realState(rt).collect?.built) ensureCollectTasks(rt);
   const summaries = detail?.collect_summaries || {};
@@ -1936,6 +2331,29 @@ function restoreCollectTasks(rt: CardRuntime, detail: RealRunDetail | null): voi
     const s = summaries[q] || summaries[normQ(q)];
     if (s) setCollectSub(rt, q, s, 'ct-sub-done');
   }
+  scrollDoc(rt);
+}
+
+/** 阶段三：重新访问时恢复报告审查过程。
+ *  后端把审查里程碑落盘在 progress.details['review']（最近一条在 stage_details.review），
+ *  这里回填到阶段三工作卡的日志区，避免「审查做了什么」在刷新后彻底丢失。 */
+function restoreReviewProcess(rt: CardRuntime, state: RealRunState | null): void {
+  if (!alive(rt)) return;
+  const lines = (state?.progress?.details?.review || []).filter(Boolean);
+  const latest = state?.progress?.stage_details?.review || '';
+  if (!lines.length && !latest) return;
+  const S = realState(rt);
+  if (!S.started[2]) startRealStage(rt, 2);
+  const ctrl = S.work[2];
+  if (!ctrl) return;
+  const shown = lines.length ? lines : [latest];
+  ctrl.restore(
+    shown.map((t) => (t === latest && S.done[2] ? `审查完成：${t}` : t)),
+  );
+  // 同步恢复「报告审查」清单：已完成会话全部打勾，进行中按最后一条文案定位当前检查项
+  ensureReviewTasks(rt);
+  if (S.done[2]) completeReviewTasks(rt);
+  else if (latest) advanceReviewByDetail(rt, latest);
   scrollDoc(rt);
 }
 
@@ -2047,28 +2465,112 @@ function memoryMetaRow(mem: MemorySummary | null | undefined, mode: 'links' | 's
 function outlineHtml(data: StageData): string {
   const sections = data.subtasks || [];
   const memHtml = memoryMetaRow(data.memory, 'sections');
-  const body = `<div class="stage-card-subtitle">章节</div>${stageList(
-    sections.map((t) => esc(t.question || t.dim || '')),
-  )}`;
+  // 章节圆圈进度：每个章节前有一个状态圆圈（待撰写○ / 撰写中◐ / 已完成✓），
+  // 撰写阶段由 startSectionTicks 按时序推进点亮，确认完成后全部点亮。
+  const sectionItems = sections.map((t, i) =>
+    `<li class="sec-item sec-pending" data-sec="${i}"><span class="sec-dot">○</span><span class="stage-text">${esc(t.question || t.dim || '')}</span></li>`
+  ).join('');
+  const body = `<div class="stage-card-subtitle">章节</div><ol class="stage-list sec-list">${sectionItems}</ol>`;
   return stageCard('报告大纲', `${sections.length} 章`, memHtml, body);
 }
 
-function sourcesHtml(data: StageData): string {
-  const srcs = data.sources || [];
-  // 来源可能很多：放进带滚动条的容器，不撑满整页；P1-P5 分级标签来自 quality_guards
-  const body = `<div class="stage-list-scroll">${stageList(
-    srcs.map(
-      (s) =>
-        `<a href="${esc(s.url || '#')}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url || '')}</a>${
-          s.grade
-            ? `<b class="src-grade" title="${esc(s.grade_reason || '')}">${esc(s.grade)}</b>`
-            : ''
-        }`,
-    ),
-  )}</div>`;
-  const rejected = data.sources_rejected?.length || 0;
-  const meta = rejected ? stageMetaRow('已拒收低质来源', `${rejected} 条`) : '';
-  return stageCard('检索来源', `${srcs.length} 条`, '', meta + body);
+/** 本章进度点亮器：后端无章节级流式事件，按「撰写耗时」对大纲圆圈做视觉推进，
+ *  只为让用户看到「正在写第 N 章」的节奏；全部完成由 finishRealStage 强制点亮。 */
+function startSectionTicks(rt: CardRuntime): void {
+  const el = rt.stageEls[2];
+  if (!el || !alive(rt)) return;
+  const items = Array.from(el.querySelectorAll<HTMLElement>('.sec-item'));
+  if (!items.length) return;
+  const S = realState(rt);
+  // 幂等：重复启动（审批确认 + stage 事件）只保留一个定时器
+  if (S.sectionTick) window.clearInterval(S.sectionTick);
+  const total = items.length;
+  let cur = 0;
+  const light = (i: number, cls: 'sec-running' | 'sec-done') => {
+    const li = items[i];
+    if (!li || li.classList.contains('sec-done')) return;
+    li.classList.remove('sec-pending', 'sec-running');
+    li.classList.add(cls);
+    const dot = li.querySelector('.sec-dot');
+    if (dot) dot.textContent = cls === 'sec-done' ? '✓' : '◐';
+  };
+  light(0, 'sec-running');
+  const timer = window.setInterval(() => {
+    if (!alive(rt) || !el.isConnected) {
+      window.clearInterval(timer);
+      return;
+    }
+    if (cur < total - 1) {
+      light(cur, 'sec-done');
+      cur += 1;
+      light(cur, 'sec-running');
+    }
+  }, 2400);
+  rt.timers.push(timer);
+  S.sectionTick = timer;
+}
+
+/** 「查看来源」小按钮：嵌在「检索完成，已获取真实来源。」这句话右侧同一行，点击弹窗查看完整来源列表。 */
+function sourcesButtonHtml(): string {
+  return `<button type="button" class="sources-open-btn sources-open-sm" data-act="open-sources">
+    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+    查看来源
+  </button>`;
+}
+
+/** 阶段二来源数据登记：数据写入 runtime 供弹窗读取。
+ *  按钮不单独占位，随阶段完成的「检索完成，已获取真实来源。」结果行一起渲染（见 finishRealStage）。 */
+function sourcesHtml(rt: CardRuntime, data: StageData): string {
+  rt.sources = data.sources || [];
+  rt.sourcesRejected = data.sources_rejected?.length || 0;
+  return '';
+}
+
+/** 「查看来源」弹窗：复用审批历史弹窗的 modal 样式，列表带滚动条容纳大量来源。 */
+function openSourcesModal(rt: CardRuntime): void {
+  const srcs = rt.sources || [];
+  document.getElementById('sourcesModal')?.remove();
+  const rejected = rt.sourcesRejected || 0;
+  const body = srcs.length
+    ? `<div class="stage-list-scroll sources-modal-list">${stageList(
+        srcs.map(
+          (s) =>
+            `<a href="${esc(s.url || '#')}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url || '')}</a>${
+              s.grade
+                ? `<b class="src-grade" title="${esc(s.grade_reason || '')}">${esc(s.grade)}</b>`
+                : ''
+            }`,
+        ),
+      )}</div>${
+        rejected ? `<div class="sources-modal-note">另有 ${rejected} 条低质来源已在准入阶段被拒收</div>` : ''
+      }`
+    : '<div class="hitl-empty">暂无检索来源。</div>';
+
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.id = 'sourcesModal';
+  overlay.innerHTML = `
+    <div class="modal modal-wide">
+      <div class="modal-head">
+        <div class="modal-title">检索来源 <span class="modal-sub">SOURCES · ${esc(String(srcs.length))} 条</span></div>
+        <button class="close-btn" data-act="close-sources">✕ 关闭</button>
+      </div>
+      ${body}
+    </div>`;
+  document.body.appendChild(overlay);
+
+  const close = () => overlay.remove();
+  overlay.querySelector('[data-act="close-sources"]')?.addEventListener('click', close);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) close();
+  });
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      close();
+      window.removeEventListener('keydown', onKey);
+    }
+  };
+  window.addEventListener('keydown', onKey);
 }
 
 function claimsHtml(data: StageData): string {
@@ -2114,12 +2616,38 @@ function updateRealCost(rt: CardRuntime, m: RealMetrics): void {
 /** 把后端记录的真实阶段耗时写入 work card（回放时覆盖本地动画计时） */
 function applyStageDurations(rt: CardRuntime, stageSeconds: Record<string, number>): void {
   const idxByStage: Record<string, number> = { align: 0, collect: 1, synthesize: 2 };
+  const S = realState(rt);
   for (const key of Object.keys(stageSeconds)) {
     const i = idxByStage[key];
     if (i == null) continue;
+    const seconds = Math.round(stageSeconds[key] || 0);
+    // 在途阶段：用工作卡的 syncElapsed 平移起点，避免被 700ms 心跳立即覆盖回旧值
+    const ctrl = S.work[i];
+    if (ctrl && !S.done[i]) {
+      ctrl.syncElapsed(seconds);
+      continue;
+    }
     const el = rt.stageEls[i]?.querySelector<HTMLElement>('[data-el="t"]');
-    if (el) el.textContent = mmss(Math.round(stageSeconds[key]));
+    if (el) el.textContent = mmss(seconds);
   }
+}
+
+/** 阶段二实时计时校准：后端累计耗时 = 已落盘基数 + 本轮在途耗时。
+ *  在线订阅时后端上报「本轮从进入检索到此刻」的秒数，恢复/续跑时 state 里已有落盘值，
+ *  两者叠加才是阶段二该显示的真实总耗时（含审批前的检索、空结果重试、补检索）。 */
+function applyCollectTiming(rt: CardRuntime, seconds: number | undefined): void {
+  if (!alive(rt) || seconds == null) return;
+  const S = realState(rt);
+  const base = S.collectBase || 0;
+  const total = base + Math.max(0, seconds);
+  const ctrl = S.work[1];
+  if (ctrl) {
+    ctrl.syncElapsed(total);
+  } else {
+    const el = rt.stageEls[1]?.querySelector<HTMLElement>('[data-el="t"]');
+    if (el) el.textContent = mmss(Math.round(total));
+  }
+  S.collectElapsed = total;
 }
 
 function mountRealCard(report: Report, depth: ReportDepth, query: string, runId: string): CardRuntime {
@@ -2197,7 +2725,10 @@ function createDecisionFlow(
         }
         // 确认大纲后立即启动撰写工作卡：进度条随报告生成实时走，
         // 不再等后端写完才由 synthesize 事件创建（那样会显示 00:00）
-        if (decision === 'confirm' && round === 'outline') startRealStage(rt, 2);
+        if (decision === 'confirm' && round === 'outline') {
+          startRealStage(rt, 2);
+          startSectionTicks(rt);
+        }
         // confirm 与 retry 都要 resume：后端按 action 决定推进下一阶段还是重新生成当前内容
         resumeRealResearch(runId, (ev) => {
           if (ev.type === 'stage') {
@@ -2208,6 +2739,8 @@ function createDecisionFlow(
             renderStageOutput(rt, ev.data);
           } else if (ev.type === 'progress') {
             handleCollectProgress(rt, ev.data);
+          } else if (ev.type === 'review') {
+            handleReviewProgress(rt, ev.data.detail || '');
           } else if (ev.type === 'approval') {
             const next = ev.hint === 'outline' ? 'outline' : 'plan';
             void awaitDecision(next, ev.data, ev.stage_seconds).then(resolve);
@@ -2253,7 +2786,9 @@ async function sendRealResearch(query: string): Promise<string | null> {
     // 后端仍在审批等待中：不提前标记完成，避免关闭待审面板
     if (detail?.status === 'waiting_approval') return;
     closePanel(rt); // 确保审批面板关闭（如跳过大纲审批直接 done）
-    if (detail?.report) rt.report = mapRealReport(runId, query, depth, detail.report);
+    if (detail?.report) {
+      rt.report = mapRealReport(runId, query, depth, detail.report, detail.plan, detail.outline);
+    }
     finishRealStages(rt);
     finishCard(rt);
     if (detail?.metrics) updateRealCost(rt, detail.metrics);
@@ -2275,6 +2810,10 @@ async function sendRealResearch(query: string): Promise<string | null> {
       renderStageOutput(rt, ev.data);
     } else if (ev.type === 'progress') {
       handleCollectProgress(rt, ev.data);
+    } else if (ev.type === 'review') {
+      const synth = realState(rt).work[2];
+      if (synth) synth.log(ev.data.detail || '报告审查中…');
+      scrollDoc(rt);
     } else if (ev.type === 'approval') {
       // 待审内容（调研规划 / 报告大纲）由 createDecisionFlow 渲染到对应阶段
       const round = ev.hint === 'outline' ? 'outline' : 'plan';
@@ -2319,15 +2858,24 @@ function restoreArtifacts(
     if (!rt.stageEls[i]) startStage(rt, i);
   }
   rt.index = originalIndex;
-  // HITL 反馈回显：把用户当初填的修改意见还原到对应阶段
-  const planFeedback = (detail?.plan_feedback || '').trim();
-  if (planFeedback && rt.stageEls[0]) {
-    insertFeedbackNote(rt, 0, '调研规划', planFeedback);
-  }
-  const outlineFeedback = (detail?.outline_feedback || '').trim();
-  if (outlineFeedback && rt.stageEls[2]) {
-    insertFeedbackNote(rt, 2, '报告大纲', outlineFeedback);
-  }
+  // HITL 反馈回显：把用户当初填的修改意见还原到对应阶段。
+  // plan_feedback / outline_feedback 是「覆盖写」，多轮打回只剩最后一条；
+  // 优先按 hitl_events 逐轮还原，避免多轮意见在 UI 上也丢失。
+  const retryFeedback = (stage: string): string[] =>
+    (detail?.hitl_events || [])
+      .filter((e) => e.stage === stage && e.action === 'retry')
+      .map((e) => (e.feedback || '').trim())
+      .filter(Boolean);
+  const planRounds = retryFeedback('plan');
+  const planFeedback = planRounds.length ? planRounds : [(detail?.plan_feedback || '').trim()].filter(Boolean);
+  planFeedback.forEach((fb) => {
+    if (rt.stageEls[0]) insertFeedbackNote(rt, 0, '调研规划', fb);
+  });
+  const outlineRounds = retryFeedback('outline');
+  const outlineFeedback = outlineRounds.length ? outlineRounds : [(detail?.outline_feedback || '').trim()].filter(Boolean);
+  outlineFeedback.forEach((fb) => {
+    if (rt.stageEls[2]) insertFeedbackNote(rt, 2, '报告大纲', fb);
+  });
   // 产物本体（detail.plan/sources/outline）才是事实源；artifacts 只是索引，老记录没有索引也要能显示
   let planShown = false;
   if (skip !== 'plan' && detail?.plan && ((detail.plan.subtasks || []).length || (detail.plan.dims || []).length)) {
@@ -2488,23 +3036,49 @@ function restoredStageSeconds(detail: RealRunDetail | null): Record<string, numb
   return { align, collect, synthesize };
 }
 
+/** 阶段二已落盘的实时耗时（progress.stage_seconds.collect）：续跑/轮询前的累计基数。
+ *  与 metrics 里的最终 collect 不同，它在阶段二在途期间就已写入，用于在线计时基线。 */
+function restoredCollectBase(state: RealRunState | null): number {
+  const perStage = state?.progress?.stage_seconds;
+  return Math.max(0, Math.round((perStage?.collect || 0) || 0));
+}
+
+/** 恢复阶段二计时基线：把已落盘的累计耗时写进 State，阶段二在途时作为起始秒数，
+ *  后续在线 collect_timing 事件在此基础上继续叠加，避免「刷新后计时从 0 重来」。 */
+function restoreCollectProcessTiming(rt: CardRuntime, state: RealRunState | null): void {
+  const S = realState(rt);
+  const base = restoredCollectBase(state);
+  S.collectBase = base;
+  if (!base) return;
+  S.collectElapsed = base;
+  const ctrl = S.work[1];
+  if (ctrl && !S.done[1]) ctrl.syncElapsed(base);
+}
+
 /** 点击会话卡片：加载全局状态 → 按 next_action 渲染报告 / 恢复审批 / 从保存阶段断点续跑。 */
 export async function openRealRun(runId: string): Promise<void> {
-  // 先把 composer 移出 chat，避免清空 chat 时误删；网络往返期间显示即时占位
+  // 先把 composer 移出 chat，避免清空 chat 时误删
   dockComposer();
   const chat = document.getElementById('chat')!;
-  chat.innerHTML = `<div class="research-card" id="run-loading"><div class="main-card"><div class="document-area" style="padding:24px;color:var(--ink-dim);">正在加载调研状态…</div></div></div>`;
+  // 路由已铺好骨架时直接复用（根元素加 data-view="research" 供过渡编排识别）；
+  // 若被其它入口直接调用（chat 里是上一份内容），则先清空并准备挂载点。
+  if (!chat.querySelector('[data-view="research"]')) chat.innerHTML = '';
+  const host = chat.querySelector<HTMLElement>('[data-view="research"]') ?? document.createElement('div');
+  if (!host.isConnected) {
+    host.dataset.view = 'research';
+    chat.appendChild(host);
+  }
   // 卡片点击即并行拉取详情与全局状态（阶段 / 进度 / 中间产物注册表）
   const [detail, state] = await Promise.all([getRealRun(runId), getRealState(runId)]);
   if (!detail) {
     // 后端已无此记录（被删除 / 服务重启后丢失）：刷新历史清掉失效条目
     void loadRealHistory();
-    chat.innerHTML = `<div class="research-card"><div class="main-card"><div class="document-area" style="padding:24px;color:var(--ink-dim);">该调研记录已不存在（可能已删除，或后端服务曾重启导致记录丢失）。请从左侧列表选择现有记录，或发起新的调研。</div></div></div>`;
+    host.innerHTML = `<div class="research-card"><div class="main-card"><div class="document-area" style="padding:24px;color:var(--ink-dim);">该调研记录已不存在（可能已删除，或后端服务曾重启导致记录丢失）。请从左侧列表选择现有记录，或发起新的调研。</div></div></div>`;
     setStatus('记录已失效', 'idle');
     return;
   }
   document.getElementById('welcome')?.remove();
-  chat.innerHTML = '';
+  host.innerHTML = '';
   hideFollowDock();
   setDepthLocked(true);
   // 恢复任务自身的深度（不再硬编码 deep），并显示对应 UI
@@ -2522,7 +3096,9 @@ export async function openRealRun(runId: string): Promise<void> {
   const loadedFollowups = detail.followups || [];
 
   if (nextAction === 'report' && detail.report) {
-    const mapped = mapRealReport(runId, detail.report.topic || '真实调研', depth, detail.report);
+    const mapped = mapRealReport(
+      runId, detail.report.topic || '真实调研', depth, detail.report, detail.plan, detail.outline,
+    );
     const rt = mountRealCard(mapped, depth, mapped.topic, runId);
     rt.followups = loadedFollowups;
     restoreArtifacts(rt, detail);
@@ -2530,6 +3106,8 @@ export async function openRealRun(runId: string): Promise<void> {
     const secs = restoredStageSeconds(detail);
     const perStage = [secs.align, secs.collect, secs.synthesize];
     for (let i = 0; i < rt.stages.length; i++) startRealStage(rt, i, perStage[i] || 0);
+    // 已完成会话：先回填审查过程，再统一收尾（否则收尾会清掉工作卡）
+    restoreReviewProcess(rt, state);
     finishRealStages(rt);
     finishCard(rt);
     updateRealCost(rt, { ...(detail.metrics || {}), stage_seconds: secs });
@@ -2548,11 +3126,14 @@ export async function openRealRun(runId: string): Promise<void> {
     // 阶段一会被后续 stage 事件懒创建到文档末尾；待审产物本身交给 createDecisionFlow 渲染
     restoreArtifacts(rt, detail, round);
     if (round === 'outline') finishRealStage(rt, 0); // 规划阶段在恢复时即标记完成，不留到收尾
+    restoreCollectProcessTiming(rt, state);
     const awaitDecision = createDecisionFlow(rt, runId, detail.stage_data);
     // awaitDecision 的同步部分会建好阶段卡片，并用后端真实耗时覆盖本地计时
     void awaitDecision(round, detail.stage_data, detail.stage_seconds).then(async () => {
       const d2 = await getRealRun(runId);
-      if (d2?.report) rt.report = mapRealReport(runId, '真实调研', depth, d2.report);
+      if (d2?.report) {
+        rt.report = mapRealReport(runId, '真实调研', depth, d2.report, d2.plan, d2.outline);
+      }
       finishRealStages(rt);
       finishCard(rt);
       if (d2?.metrics) updateRealCost(rt, d2.metrics);
@@ -2584,6 +3165,10 @@ export async function openRealRun(runId: string): Promise<void> {
       finishRealStage(rt, k);
     }
     startRealStage(rt, idx, elapsed);
+    // 断点续跑：把已落盘的阶段二打勾态与阶段三审查过程先恢复，再继续订阅 SSE
+    restoreCollectTasks(rt, detail);
+    restoreCollectProcessTiming(rt, state);
+    restoreReviewProcess(rt, state);
     if (elapsed > 0 || detail.stage_seconds) {
       updateRealCost(rt, { elapsed_seconds: elapsed, stage_seconds: secs });
     }
@@ -2598,12 +3183,17 @@ export async function openRealRun(runId: string): Promise<void> {
         if (ev.data) renderStageOutput(rt, ev.data);
       } else if (ev.type === 'progress') {
         handleCollectProgress(rt, ev.data);
+      } else if (ev.type === 'review') {
+        // 报告已生成 → 审查开工：构建「报告审查」清单并推进，审查文案同步记入日志
+        handleReviewProgress(rt, ev.data.detail || '');
       } else if (ev.type === 'approval') {
         // 续跑途中到达审核点（调研规划或报告大纲）：门控仍由审批面板承担
         const awaitDecision = createDecisionFlow(rt, runId, ev.data ?? detail.stage_data);
         void awaitDecision(ev.hint === 'outline' ? 'outline' : 'plan', ev.data, ev.stage_seconds).then(async () => {
           const d2 = await getRealRun(runId);
-          if (d2?.report) rt.report = mapRealReport(runId, '真实调研', depth, d2.report);
+          if (d2?.report) {
+            rt.report = mapRealReport(runId, '真实调研', depth, d2.report, d2.plan, d2.outline);
+          }
           finishRealStages(rt);
           finishCard(rt);
           if (d2?.metrics) updateRealCost(rt, d2.metrics);
@@ -2613,7 +3203,9 @@ export async function openRealRun(runId: string): Promise<void> {
       } else if (ev.type === 'done') {
         void (async () => {
           const d2 = await getRealRun(runId);
-          if (d2?.report) rt.report = mapRealReport(runId, '真实调研', depth, d2.report);
+          if (d2?.report) {
+            rt.report = mapRealReport(runId, '真实调研', depth, d2.report, d2.plan, d2.outline);
+          }
           finishRealStages(rt);
           finishCard(rt);
           if (d2?.metrics) updateRealCost(rt, d2.metrics);
@@ -2763,6 +3355,9 @@ export function bindChatEvents(): void {
         break;
       case 'hitl-history':
         void openHitlHistory(rt);
+        break;
+      case 'open-sources':
+        openSourcesModal(rt);
         break;
       case 'exit-reader':
         exitReader(rt);

@@ -6,6 +6,7 @@ import {
   type Section,
   type EvidenceStrength,
   type Takeaway,
+  type Citation,
   type ReportStructure,
   type TrendChart,
   type ChartMeta,
@@ -148,7 +149,7 @@ function riskHtml(section: Section): string {
  * 数据洞察图表：按章节归属插入，尺寸紧凑
  * ================================================================ */
 
-const CHART_COLORS = ['#ea5b34', '#d7a45c', '#5b8def', '#4fb39a', '#9b7fe8', '#d4779a'];
+const CHART_COLORS = ['#C44B3C', '#2563EB', '#D7A45C', '#7C7C7C', '#5B8DEF', '#9B7FE8'];
 const CHART_NUMBER = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 const CHART_KIND_LABEL: Record<string, string> = {
   trend: 'TREND',
@@ -425,8 +426,9 @@ function funnelChart(chart: FunnelChart): string {
 
 /* 竞争格局气泡图：x 份额、y 增速、r 体量（源自 industry-chart-builder 模板 03） */
 function bubbleChart(chart: BubbleChart): string {
-  const pts = (chart.points ?? []).filter((p) => p.x >= 0 && Number.isFinite(p.r) && p.r >= 0);
-  if (pts.length < 2) return '';
+  const all = (chart.points ?? []).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  const pts = all.filter((p) => p.x >= 0 && p.y >= 0 && Number.isFinite(p.r) && p.r >= 0);
+  if (all.length < 2) return '';
   const W = 880;
   const H = 240;
   const padL = 52;
@@ -435,24 +437,31 @@ function bubbleChart(chart: BubbleChart): string {
   const padB = 34;
   const iw = W - padL - padR;
   const ih = H - padT - padB;
-  const maxX = Math.max(...pts.map((p) => p.x)) * 1.25 || 1;
-  const maxY = Math.max(...pts.map((p) => p.y)) * 1.25 || 1;
+  const maxX = Math.max(...pts.map((p) => p.x), 1) * 1.15;
+  const maxY = Math.max(...pts.map((p) => p.y), 1) * 1.15;
   const maxR = Math.max(...pts.map((p) => p.r)) || 1;
-  const x = (v: number) => padL + (v / maxX) * iw;
-  const y = (v: number) => padT + ih - (v / maxY) * ih;
-  const r = (v: number) => Math.max(Math.sqrt(v / maxR) * 34, 4);
+  const x = (v: number) => padL + (Math.max(v, 0) / maxX) * iw;
+  const y = (v: number) => padT + ih - (Math.max(v, 0) / maxY) * ih;
+  const r = (v: number) => Math.max(Math.sqrt(v / maxR) * 30, 4);
 
-  const grid = Array.from({ length: 3 }, (_, g) => {
-    const gy = padT + (g / 2) * ih;
-    return `<line class="grid" x1="${padL}" y1="${gy.toFixed(1)}" x2="${W - padR}" y2="${gy.toFixed(1)}"></line>`;
+  const grid = Array.from({ length: 4 }, (_, g) => {
+    const gy = padT + (g / 3) * ih;
+    const gv = Math.round((maxY * (3 - g)) / 3 * 10) / 10;
+    return `<line class="grid" x1="${padL}" y1="${gy.toFixed(1)}" x2="${W - padR}" y2="${gy.toFixed(1)}"></line><text class="axis" x="${padL - 8}" y="${(gy + 3.5).toFixed(1)}" text-anchor="end">${fmtNum(gv)}</text>`;
+  }).join('');
+  const xTicks = Array.from({ length: 4 }, (_, g) => {
+    const gx = padL + (g / 3) * iw;
+    const gv = Math.round((maxX * g) / 3 * 10) / 10;
+    return `<line class="tick" x1="${gx.toFixed(1)}" y1="${(padT + ih).toFixed(1)}" x2="${gx.toFixed(1)}" y2="${(padT + ih + 4).toFixed(1)}"></line><text class="axis" x="${gx.toFixed(1)}" y="${(H - 16).toFixed(1)}" text-anchor="middle">${fmtNum(gv)}</text>`;
   }).join('');
   const circles = pts
     .map((p, i) => {
       const color = CHART_COLORS[i % CHART_COLORS.length];
       const anchor = x(p.x) > W - padR - 90 ? 'end' : 'start';
+      const lx = anchor === 'end' ? x(p.x) - r(p.r) - 5 : x(p.x) + r(p.r) + 5;
       return (
         `<circle class="bubble-dot" cx="${x(p.x).toFixed(1)}" cy="${y(p.y).toFixed(1)}" r="${r(p.r).toFixed(1)}" fill="${color}"></circle>` +
-        `<text class="vlabel" x="${(x(p.x) + r(p.r) + 5).toFixed(1)}" y="${(y(p.y) + 3.5).toFixed(1)}" text-anchor="${anchor}">${esc(p.label)}</text>`
+        `<text class="vlabel" x="${lx.toFixed(1)}" y="${(y(p.y) + 3.5).toFixed(1)}" text-anchor="${anchor}">${esc(p.label)}</text>`
       );
     })
     .join('');
@@ -467,9 +476,10 @@ function bubbleChart(chart: BubbleChart): string {
         ${grid}
         <line class="axis-line" x1="${padL}" y1="${(padT + ih).toFixed(1)}" x2="${W - padR}" y2="${(padT + ih).toFixed(1)}"></line>
         <line class="axis-line" x1="${padL}" y1="${padT}" x2="${padL}" y2="${(padT + ih).toFixed(1)}"></line>
+        ${xTicks}
         ${circles}
-        <text class="axis" x="${W - padR}" y="${(H - 8).toFixed(1)}" text-anchor="end">${esc(xAxisLabel)}</text>
-        <text class="axis" x="${padL - 8}" y="${padT + 6}" text-anchor="end">${esc(yAxisLabel)}</text>
+        <text class="axis axis-name" x="${W - padR}" y="${(H - 2).toFixed(1)}" text-anchor="end">${esc(xAxisLabel)}</text>
+        <text class="axis axis-name axis-name-y" x="${padL + 6}" y="${(padT + 12).toFixed(1)}" text-anchor="start">${esc(yAxisLabel)}</text>
       </svg>
     </div>`,
   );
@@ -488,7 +498,13 @@ function stripTags(html: string): string {
 
 /** markdown 渲染后的 HTML 按 h1~h4 切块，作为图表的落点 */
 function splitMarkdownBlocks(html: string): MdBlock[] {
-  const parts = html.split(/(?=<h[1-4][\s>])/i);
+  // 正文里未被解析层链接化的纯文本角标（历史数据 / LLM 直出）统一补成可点击链接
+  const linked = html.replace(/\[(\d{1,2})\]/g, (raw, num: string) => {
+    const n = Number(num);
+    if (n <= 0 || n >= 50) return raw;
+    return `<a class="cite-ref" href="#ref-${n}" data-ai-ref="ref-${n}" title="查看参考来源 [${n}]">[${n}]</a>`;
+  });
+  const parts = linked.split(/(?=<h[1-4][\s>])/i);
   const blocks: MdBlock[] = [];
   for (const part of parts) {
     if (!part.trim()) continue;
@@ -682,17 +698,14 @@ function deriveTakeaways(r: Report): Takeaway[] {
   return sentences.slice(0, 4).map((text) => ({ text, strength: 'inferred' as const, refs: [] }));
 }
 
-/* 格式体检提示：只提示「必需要素」缺失；推荐主题覆盖度放在 tooltip 里。
-   扩展：展示报告审查 agent 的结论（致命已自动返工），可展开明细。 */
+/* 格式体检提示：只提示「必需要素」缺失与质量守门结论。
+   报告审查明细属于调研卡片（过程页）的内容，不在报告里展示。 */
 function structureHtml(s: ReportStructure | undefined): string {
   if (!s) return '';
   const missing = s.missing ?? [];
   const suggested = s.suggested ?? [];
-  const pct = Math.round((s.coverage ?? 0) * 100);
   const q = s.quality;
-  const rv = s.review;
-  const reviewOk = !rv || rv.ok;
-  const ok = s.ok && (!q || (q.citation_ok && q.claim_ok)) && reviewOk;
+  const ok = s.ok && (!q || (q.citation_ok && q.claim_ok));
   const parts = [s.ok ? '格式体检 · 通过' : `格式体检 · 缺少 ${missing.join('、')}`];
   if (q) {
     parts.push(q.citation_ok ? '引用✓' : `引用⚠${q.citation_issues}`);
@@ -700,60 +713,105 @@ function structureHtml(s: ReportStructure | undefined): string {
       parts.push(q.claim_ok ? `数值主张✓${q.claim_supported}/${q.claim_total}` : `数值主张⚠${q.claim_issues}`);
     }
   }
-  if (rv) {
-    if (rv.ok) {
-      parts.push('审查✓');
-    } else if (rv.status === 'max_rounds_exceeded') {
-      parts.push(`审查⚠达上限(${rv.fatal_count}致命)`);
-    } else if (rv.status === 'error') {
-      parts.push('审查⚠异常');
-    } else {
-      parts.push(`审查⚠${rv.fatal_count}致命`);
-    }
-    if (rv.fixable_count) parts.push(`可修${rv.fixable_count}`);
-  }
   const label = parts.join(' · ');
   const tip = [
     `要素：${(s.invariants ?? []).map((i) => `${i.label}${i.ok ? '✓' : '✗'}`).join(' ')}`,
-    `主题覆盖 ${pct}%`,
     q && !q.citation_ok ? '存在引用校验问题（编造/越界/未引用），详见后端 citation_check' : '',
     q && !q.claim_ok ? '部分数值主张在证据池中找不到同形数字（可能是口径换算），已标注存疑' : '',
-    rv && !rv.semantic_ran ? '语义审查未执行（LLM 不可用），仅完成机械层校验' : '',
     suggested.length ? `可考虑补充：${suggested.join('、')}` : '',
   ]
     .filter(Boolean)
     .join(' · ');
 
-  // 可展开的审查明细
-  let detailHtml = '';
-  if (rv && (rv.fatal_count || rv.fixable_count)) {
-    const items: string[] = [];
-    (rv.fatal ?? []).forEach((f) => {
-      items.push(
-        `<li class="rv-fatal"><b>[致命·${esc(f.dim)}]</b> ${esc(f.issue)}${
-          f.suggestion ? ` — ${esc(f.suggestion)}` : ''
-        }${f.ref ? ` ${esc(f.ref)}` : ''}</li>`,
-      );
-    });
-    (rv.fixable ?? []).forEach((f) => {
-      items.push(
-        `<li class="rv-fixable"><b>[可修·${esc(f.dim)}]</b> ${esc(f.issue)}${
-          f.suggestion ? ` — ${esc(f.suggestion)}` : ''
-        }${f.ref ? ` ${esc(f.ref)}` : ''}</li>`,
-      );
-    });
-    detailHtml = `<details class="review-detail"><summary>审查详情（${rv.fatal_count}致命 / ${rv.fixable_count}可修）</summary><ul>${items.join(
-      '',
-    )}</ul></details>`;
-  }
-
-  const cls = ok ? ' is-ok' : rv && !rv.ok ? ' is-error' : ' is-warn';
+  const cls = ok ? ' is-ok' : ' is-warn';
   return `<div class="report-structure${cls}" title="${esc(tip)}"><span class="rs-dot"></span>${esc(
     label,
-  )}</div>${detailHtml}`;
+  )}</div>`;
 }
 
 /* ---------------- 完整报告 ---------------- */
+
+/**
+ * 把摘要文本里的引用标记（[1] / [1][2] / [1,2] / [1、2] / [1-3] / ［1］）转成可点击角标，
+ * 点击后跳转到文末参考资料清单中带 #ref-n 锚点的对应条目。
+ */
+function linkifySummary(text: string): string {
+  const safe = esc(text).replace(/［/g, '[').replace(/］/g, ']');
+  return safe.replace(/\[([0-9]+(?:\s*[,，、\-–—]\s*[0-9]+)*)\]/g, (whole, nums: string) => {
+    const parts = Array.from(new Set(nums.match(/\d+/g) ?? []))
+      .map((n) => parseInt(n, 10))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (!parts.length) return whole;
+    const linked = parts
+      .map(
+        (n) =>
+          `<a class="summary-ref" href="#ref-${n}" data-ai-ref="ref-${n}" title="查看参考来源 [${n}]">[${n}]</a>`,
+      )
+      .join('');
+    return `<span class="summary-refs">${linked}</span>`;
+  });
+}
+
+/* 引用来源分级：P1/P2 → 权威，P3/P4 → 辅助，缺失等级按辅助计 */
+export function citationTiers(citations: Citation[]): { solid: number; aux: number } {
+  let solid = 0;
+  let aux = 0;
+  for (const c of citations) {
+    const g = (c.grade || '').toUpperCase();
+    if (g === 'P1' || g === 'P2') solid += 1;
+    else aux += 1;
+  }
+  return { solid, aux };
+}
+
+/* 来源堆叠条：权威 / 辅助两段按占比铺满 */
+function evidenceBarHtml(citations: Citation[]): string {
+  const { solid, aux } = citationTiers(citations);
+  const total = solid + aux;
+  if (!total) return '';
+  const solidPct = total ? Math.round((solid / total) * 100) : 0;
+  const auxPct = 100 - solidPct;
+  return `<div class="evidence-bar" title="权威来源 ${solid} / 辅助来源 ${aux}">
+      <div class="evidence-seg tier1" style="width: calc(${solidPct}% - 1px)"></div>
+      <div class="evidence-seg tier2" style="width: calc(${auxPct}% - 1px)"></div>
+    </div>
+    <div class="evidence-legend">
+      <span class="legend-item"><i class="legend-dot tier1"></i>权威来源 (${solid})</span>
+      <span class="legend-item"><i class="legend-dot tier2"></i>辅助来源 (${aux})</span>
+    </div>`;
+}
+
+/* 调研维度胶囊；无维度名时退回计数文案 */
+function dimTagsHtml(r: Report): string {
+  const dims = (r.dims || []).filter((d) => String(d).trim());
+  if (dims.length) {
+    return dims.map((d) => `<span class="dim-tag">${esc(d)}</span>`).join('');
+  }
+  return `<span class="dim-tag">${esc(r.headline.value)}</span>`;
+}
+
+/* 头部元信息区：上(维度) + 下(时间 | 来源) */
+function metaDashboardHtml(r: Report, metric3: { label: string; value: string }): string {
+  const dims = (r.dims || []).filter((d) => String(d).trim()).length;
+  return `
+    <div class="meta-dashboard">
+      <div class="meta-card-full">
+        <div class="card-label">${esc(r.headline.label)}<span>${dims ? `共 ${dims} 个板块` : esc(r.headline.value)}</span></div>
+        <div class="dim-list">${dimTagsHtml(r)}</div>
+      </div>
+      <div class="meta-row">
+        <div class="meta-card-half">
+          <div class="card-label">${esc(r.metric2.label)}</div>
+          <div class="stat-value">${esc(r.metric2.value)}</div>
+        </div>
+        <div class="meta-card-half">
+          <div class="card-label">${esc(metric3.label)}<span>${esc(metric3.value)}</span></div>
+          <div class="evidence-bar-wrap">${evidenceBarHtml(r.citations ?? [])}</div>
+        </div>
+      </div>
+    </div>`;
+}
+
 export function fullReportHtml(r: Report, depth: ReportDepth): string {
   const sections = depth === 'deep' ? r.sections : r.sections.filter((s) => s.depth !== 'deep');
   const takeaways = r.takeaways?.length ? r.takeaways : deriveTakeaways(r);
@@ -765,22 +823,18 @@ export function fullReportHtml(r: Report, depth: ReportDepth): string {
     r.charts ?? [],
   );
   const bodyHtml = renderUnits(units, buckets);
-  // 第二个指标：真实报告按实际数据给（metric2），demo 仍是「三年 CAGR」
-  const m2 = r.metric2 ?? { label: '三年 CAGR', value: r.cagr };
+  // 头部指标改为「调研维度 / 时间范围 / 引用来源」：覆盖度与 CAGR 不再展示
+  const metric3 = r.metric3 ?? { label: '引用来源', value: `${r.citations?.length ?? 0} 条` };
   return `
     <div class="report">
       <div class="report-head">
-        <div class="report-kicker">deep research · ${esc(r.domain)} · ${depthLabel}报告</div>
+        <div class="header-top">
+          <div class="report-kicker">deep research · ${esc(r.domain)} · ${depthLabel}报告</div>
+          <div class="report-updated">更新于 ${esc(r.updatedAt)}</div>
+        </div>
         <h2 class="report-title">${esc(r.topic)}深度洞察</h2>
-        <div class="report-meta">
-          ${r.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
-          <span class="updated">更新于 ${esc(r.updatedAt)}</span>
-        </div>
-        <div class="report-metrics">
-          <div class="report-metric"><span>${esc(r.headline.label)}</span><b>${esc(r.headline.value)}</b></div>
-          <div class="report-metric"><span>${esc(m2.label)}</span><b class="report-cagr">${esc(m2.value)}</b></div>
-        </div>
-        <div class="report-summary">${esc(r.summary)}</div>
+        ${metaDashboardHtml(r, metric3)}
+        <div class="report-summary">${linkifySummary(r.summary)}</div>
         ${structureHtml(r.structure)}
       </div>
 
@@ -986,12 +1040,14 @@ function sectionMarkdown(s: Section): string {
 export function reportMarkdown(r: Report, depth: ReportDepth): string {
   const sections = depth === 'deep' ? r.sections : r.sections.filter((s) => s.depth !== 'deep');
   const takeaways = r.takeaways?.length ? r.takeaways : deriveTakeaways(r);
-  const m2 = r.metric2 ?? { label: '三年 CAGR', value: r.cagr };
+  const metric3 = r.metric3 ?? { label: '引用来源', value: `${r.citations?.length ?? 0} 条` };
 
   const out: string[] = [];
   out.push(`# ${r.topic}`);
   out.push(`> ${r.domain} · ${depth === 'deep' ? '深度报告' : '简版报告'} · 更新于 ${r.updatedAt}`);
-  out.push(`**${r.headline.label}**：${r.headline.value}　　**${m2.label}**：${m2.value}`);
+  out.push(
+    `**${r.headline.label}**：${r.headline.value}　　**${r.metric2.label}**：${r.metric2.value}　　**${metric3.label}**：${metric3.value}`,
+  );
   if (r.summary) out.push(`## 执行摘要\n\n${r.summary}`);
   if (takeaways.length) {
     out.push(

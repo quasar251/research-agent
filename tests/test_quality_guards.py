@@ -11,6 +11,7 @@ from backend.stages.quality_guards import (  # noqa: E402
     grade_source,
     grade_sources,
     validate_citations,
+    validate_reference_format,
     verify_numeric_claims,
 )
 
@@ -107,6 +108,39 @@ class TestValidateCitations:
         refs = [{"label": "a", "url": "https://www.reuters.com/a/"}]
         out = validate_citations("[1]", refs, [{"url": "https://reuters.com/a#top"}])
         assert out["ok"] and out["fatal_count"] == 0
+
+
+# ---------------------------------------------------------------------------
+# validate_reference_format：参考资料条目格式 [x] 机构/作者 (年份). 标题. 原文
+# ---------------------------------------------------------------------------
+
+
+class TestValidateReferenceFormat:
+    def test_standard_entry_ok(self):
+        refs = [{"label": "[1] 中研普华 (2026). 2026-2030年生物医药行业全景研究. [原文](https://x.com/a)",
+                 "url": "https://x.com/a"}]
+        out = validate_reference_format(refs)
+        assert out["ok"] and out["issue_count"] == 0
+
+    def test_missing_bracket_prefix_fatal(self):
+        refs = [{"label": "1. 中研普华 (2026). 行业全景. [原文](https://x.com/a)", "url": "https://x.com/a"}]
+        out = validate_reference_format(refs)
+        assert not out["ok"] and out["fatal"][0]["issue"] == "编号前缀缺失"
+
+    def test_missing_url_fatal(self):
+        refs = [{"label": "[1] 中研普华 (2026). 行业全景. 原文", "url": ""}]
+        out = validate_reference_format(refs)
+        assert not out["ok"] and out["fatal"][0]["issue"] == "缺原文链接"
+
+    def test_missing_title_fixable(self):
+        refs = [{"label": "[1] 中研普华 (2026). ", "url": "https://x.com/a"}]
+        out = validate_reference_format(refs)
+        assert out["ok"] and any(f["issue"] == "标题缺失" for f in out["fixable"])
+
+    def test_missing_year_fixable(self):
+        refs = [{"label": "[1] 中研普华. 行业全景. [原文](https://x.com/a)", "url": "https://x.com/a"}]
+        out = validate_reference_format(refs)
+        assert out["ok"] and any(f["issue"] == "缺年份" for f in out["fixable"])
 
 
 # ---------------------------------------------------------------------------

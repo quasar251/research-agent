@@ -1,0 +1,1131 @@
+/* ---------------- 阶段产出卡片（调研规划 / 报告大纲 / 来源 / 结论） ----------------
+ * 结构：左侧强调条 + 标题栏 + 元信息 + 完整列表；内容不设内部滚动条，全量展开。 */
+.stage-card {
+  margin: 12px 0;
+  padding: 14px 16px 15px;
+  border: 1px solid var(--card-line);
+  border-left: 3px solid var(--dag-primary);
+  border-radius: 12px;
+  background: linear-gradient(160deg, var(--bg-elev), color-mix(in srgb, var(--bg-elev) 74%, var(--bg)));
+  box-shadow: var(--card-shadow);
+}
+.stage-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 11px;
+}
+.stage-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+.stage-card-title::before {
+  content: '';
+  width: 4px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--dag-primary);
+}
+.stage-card-tag {
+  flex-shrink: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dag-primary);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--dag-primary) 26%, transparent);
+  border-radius: 999px;
+  padding: 2px 10px;
+  white-space: nowrap;
+}
+
+/* 元信息：左标签 + 右内容 */
+.stage-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 11px;
+  margin-bottom: 10px;
+  border-bottom: 1px dashed var(--line-strong);
+}
+.stage-meta-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.stage-meta-key {
+  flex: 0 0 64px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+.stage-meta-val {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+/* 增量续研：记忆命中徽标与可展开明细 */
+.stage-memory-val {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.stage-memory-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.stage-memory-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(214, 122, 90, 0.12);
+  color: #b4532a;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.stage-memory-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stage-memory-topic {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.stage-memory-when {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+.stage-memory-stat {
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--bg-elev2);
+  border: 1px solid var(--card-line);
+  color: var(--ink-soft, #6b6b6b);
+}
+.stage-memory-note {
+  font-size: 11.5px;
+  color: var(--ink-faint);
+}
+/* 第一阶段：沿用的历史检索链接 */
+.stage-memory-links {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.stage-memory-link {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #2f6b4f;
+  text-decoration: none;
+  border-bottom: 1px dashed rgba(47, 107, 79, 0.35);
+  word-break: break-word;
+  align-self: flex-start;
+  max-width: 100%;
+}
+.stage-memory-link:hover {
+  color: #1f4c37;
+}
+/* 第三阶段：参考的历史章节名 */
+.stage-memory-secs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stage-memory-sec {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--bg-elev2);
+  border: 1px solid var(--card-line);
+  border-radius: 8px;
+  padding: 2px 10px 2px 6px;
+  word-break: break-word;
+}
+.stage-memory-sec-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(180, 83, 42, 0.12);
+  color: #b4532a;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 短枚举胶囊（调研对象 / 调研维度） */
+.stage-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stage-chip {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--bg-elev2);
+  border: 1px solid var(--card-line);
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+
+/* 小节标题（子任务 / 章节） */
+.stage-card-subtitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-dim);
+  margin-bottom: 8px;
+}
+
+/* 条目列表：完整展开，不裁切、不加内部滚动条 */
+.stage-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.stage-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.68;
+  color: var(--ink-dim);
+  padding: 8px 12px;
+  background: var(--bg-elev);
+  border: 1px solid var(--card-line);
+  border-radius: 10px;
+}
+.stage-list li:hover {
+  border-color: var(--line-strong);
+}
+.stage-no {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--dag-primary);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+.stage-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+.stage-text a {
+  color: var(--accent);
+  text-decoration: none;
+  border-bottom: 1px solid var(--accent-soft);
+}
+.stage-text a:hover {
+  border-bottom-color: var(--accent);
+}
+
+/* 阶段三章节圆圈进度：待撰写○ / 撰写中◐ / 已完成✓ */
+.sec-list li.sec-pending,
+.sec-list li.sec-running,
+.sec-list li.sec-done {
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+.sec-dot {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  margin-top: 1px;
+  border-radius: 50%;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  border: 1.5px solid transparent;
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+.sec-list li.sec-pending .sec-dot {
+  color: var(--ink-faint);
+  border-color: color-mix(in srgb, var(--ink-faint) 45%, transparent);
+  background: transparent;
+}
+.sec-list li.sec-running .sec-dot {
+  color: var(--dag-primary);
+  border-color: var(--dag-primary);
+  background: var(--accent-soft);
+  animation: secPulse 1.1s ease-in-out infinite;
+}
+.sec-list li.sec-done .sec-dot {
+  color: #fff;
+  border-color: var(--dag-success);
+  background: var(--dag-success);
+}
+.sec-list li.sec-running {
+  border-color: color-mix(in srgb, var(--dag-primary) 35%, transparent);
+  background: color-mix(in srgb, var(--dag-primary) 6%, var(--bg-elev));
+}
+.sec-list li.sec-done {
+  border-color: color-mix(in srgb, var(--dag-success) 30%, transparent);
+}
+@keyframes secPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+.stage-strength {
+  display: inline-block;
+  margin-right: 6px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--dag-success);
+  border: 1px solid color-mix(in srgb, var(--dag-success) 30%, transparent);
+  border-radius: 4px;
+  padding: 0 5px;
+  vertical-align: 1px;
+}
+.stage-empty {
+  font-size: 12.5px;
+  color: var(--ink-faint);
+  padding: 6px 0;
+}
+
+/* 可滚动列表容器（检索来源）：限高 + 可见滚动条，内容超出时才出现 */
+.stage-list-scroll {
+  max-height: 300px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink-faint) 55%, transparent) transparent;
+}
+.stage-list-scroll::-webkit-scrollbar {
+  width: 9px;
+}
+.stage-list-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.stage-list-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink-faint) 55%, transparent);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.stage-list-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-faint);
+  background-clip: content-box;
+}
+
+/* 阶段二完成行：文字与「查看来源」按钮同行横排（按钮在句子右侧，垂直居中） */
+.stage-result-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.stage-result-text {
+  color: var(--ink-dim);
+}
+.sources-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--dag-primary);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--dag-primary) 30%, transparent);
+  border-radius: 9px;
+  padding: 7px 14px;
+  cursor: pointer;
+  transition: all 0.18s;
+}
+.sources-open-btn:hover {
+  background: color-mix(in srgb, var(--dag-primary) 16%, transparent);
+  border-color: var(--dag-primary);
+}
+/* 紧凑版：用于结果行内的「查看来源」小按钮 */
+.sources-open-sm {
+  gap: 4px;
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 7px;
+}
+
+/* 「查看来源」弹窗内的列表：弹窗自身高度受限，列表内部滚动 */
+.sources-modal-list {
+  max-height: 60vh;
+}
+.sources-modal-note {
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+/* ================================================================
+ * AI 助手面板（右侧抽屉）：悬浮入口 + 会话流 + 输入区
+ * ================================================================ */
+
+/* 悬浮入口（FAB）：调研完成后出现在视口右下角 */
+.ai-fab {
+  position: fixed;
+  right: 26px;
+  bottom: 26px;
+  z-index: 112;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 72%, var(--gold)));
+  color: var(--send-ink);
+  font-family: var(--serif);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 34%, transparent);
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s, opacity 0.25s;
+}
+.ai-fab:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--accent) 44%, transparent);
+}
+.ai-fab .ai-spark {
+  font-size: 15px;
+  line-height: 1;
+}
+.ai-fab.hide {
+  opacity: 0;
+  transform: translateY(12px) scale(0.9);
+  pointer-events: none;
+}
+
+/* 固定高度浮层：四周圆角 + 右侧与底部留间隙，由 assistant.ts 定位高度与边距 */
+.ai-panel {
+  position: fixed;
+  top: 0;
+  right: 25px;
+  bottom: 16px;
+  z-index: 110;
+  width: var(--ai-panel-w);
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(120% 60% at 100% 0%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 60%),
+    var(--bg-elev);
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  box-shadow: -18px 0 56px rgba(0, 0, 0, 0.24), 0 10px 36px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+  transform-origin: bottom right;
+  transform: translate(38px, 38px) scale(0.32);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.26s ease;
+  will-change: transform, opacity;
+}
+.ai-panel.open {
+  transform: translate(0, 0) scale(1);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 头部 */
+.ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 18px 14px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg-elev2) 60%, transparent), transparent);
+  flex-shrink: 0;
+}
+.ai-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ai-title .ai-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 0 10px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.ai-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+.ai-actions button {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg-elev2);
+  color: var(--ink-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s, transform 0.15s;
+}
+.ai-actions button:hover {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+}
+
+/* 会话切换条 */
+.ai-threads {
+  display: flex;
+  gap: 7px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+.ai-threads[hidden] {
+  display: none;
+}
+.ai-threads::-webkit-scrollbar {
+  display: none;
+}
+.ai-thread {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-elev2);
+  color: var(--ink-dim);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.ai-thread:hover {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.ai-thread.active {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: var(--accent-soft);
+}
+.ai-thread-n {
+  font-size: 9.5px;
+  color: var(--ink-faint);
+}
+
+/* 消息流 */
+.ai-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 18px 22px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.ai-messages::-webkit-scrollbar {
+  width: 8px;
+}
+.ai-messages::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+}
+.ai-messages::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--accent) 40%, var(--line-strong));
+}
+
+.ai-msg {
+  margin-bottom: 20px;
+  animation: fadeUp 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ai-msg.user {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ai-msg.ai {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ai-msg.user .ai-bubble {
+  max-width: 82%;
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 78%, var(--gold)));
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  border-radius: 14px 14px 4px 14px;
+  padding: 11px 15px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--send-ink);
+  word-break: break-word;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.ai-msg.ai .ai-bubble {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px 14px 14px 14px;
+  padding: 13px 16px 14px;
+  font-size: 13.5px;
+  line-height: 1.82;
+  color: var(--ink-dim);
+  word-break: break-word;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+}
+.ai-bubble p {
+  margin: 0 0 8px;
+}
+.ai-bubble p:last-child {
+  margin-bottom: 0;
+}
+.ai-bubble strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* AI 头像 */
+.ai-avatar {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  margin-top: 2px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 60%, var(--gold)));
+  color: var(--send-ink);
+  font-family: var(--serif);
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+/* 用户头像：与 AI 头像同尺寸，暖金配色以示区分 */
+.user-avatar {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--gold) 82%, var(--bg-elev)), color-mix(in srgb, var(--gold) 55%, var(--accent)));
+  color: color-mix(in srgb, var(--bg) 88%, var(--gold));
+  font-size: 12px;
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--gold) 32%, transparent);
+}
+
+/* 正文引用角标：可点击，点击跳到报告对应参考条目 */
+.ai-inline-ref {
+  display: inline;
+  margin: 0 1px;
+  padding: 0 3px;
+  border-radius: 4px;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.86em;
+  font-weight: 600;
+  text-decoration: none;
+  vertical-align: baseline;
+  background: var(--accent-soft);
+  transition: color 0.14s, background 0.14s;
+  cursor: pointer;
+}
+.ai-inline-ref:hover {
+  color: var(--send-ink);
+  background: var(--accent);
+}
+.ai-inline-ref:active {
+  transform: translateY(1px);
+}
+
+/* 跳转落点高亮：参考条目被定位时闪一下 */
+.ref-flash {
+  animation: refFlash 1.5s ease-out;
+  border-radius: 6px;
+}
+@keyframes refFlash {
+  0% {
+    background: color-mix(in srgb, var(--accent) 32%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 24%, transparent);
+  }
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 4px transparent;
+  }
+}
+
+/* 生成中：三点动效 */
+.ai-typing {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px 0;
+}
+.ai-typing i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ink-faint);
+  animation: aiBlink 1.2s infinite ease-in-out;
+}
+.ai-typing i:nth-child(2) { animation-delay: 0.18s; }
+.ai-typing i:nth-child(3) { animation-delay: 0.36s; }
+@keyframes aiBlink {
+  0%, 70%, 100% { opacity: 0.25; transform: translateY(0); }
+  35% { opacity: 1; transform: translateY(-2px); }
+}
+
+/* 引用来源（回答末尾的 [n] 汇总） */
+.ai-refs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+.ai-refs-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.ai-ref {
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.ai-ref:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--send-ink);
+  transform: translateY(-1px);
+}
+
+/* 空态：建议问题 */
+.ai-empty {
+  padding: 44px 20px;
+  text-align: center;
+  animation: fadeUp 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ai-empty-ico {
+  display: inline-grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  font-size: 22px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.ai-empty p {
+  font-size: 13px;
+  line-height: 1.85;
+  color: var(--ink-dim);
+  margin: 0 0 20px;
+}
+.ai-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.ai-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--ink-dim);
+  font-family: var(--serif);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ai-chip::after {
+  content: '→';
+  flex-shrink: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-faint);
+  transition: transform 0.18s, color 0.18s;
+}
+.ai-chip:hover {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.ai-chip:hover::after {
+  color: var(--accent);
+  transform: translateX(3px);
+}
+
+/* 输入区 */
+.ai-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 9px;
+  padding: 13px 16px;
+  border-top: 1px solid var(--line);
+  background: linear-gradient(0deg, color-mix(in srgb, var(--bg-elev2) 55%, transparent), transparent);
+  flex-shrink: 0;
+}
+.ai-composer textarea {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  padding: 11px 14px;
+  border: 1px solid var(--field-line);
+  border-radius: 13px;
+  background: var(--field-bg);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 13.5px;
+  line-height: 1.6;
+  max-height: 120px;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.ai-composer textarea:focus {
+  border-color: color-mix(in srgb, var(--accent) 46%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.ai-composer textarea::placeholder {
+  color: var(--ink-faint);
+}
+.ai-send {
+  flex-shrink: 0;
+  padding: 11px 18px;
+  border: none;
+  border-radius: 13px;
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 76%, var(--gold)));
+  color: var(--send-ink);
+  font-family: var(--serif);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 28%, transparent);
+  transition: transform 0.15s, filter 0.15s, box-shadow 0.15s;
+}
+.ai-send:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 36%, transparent);
+}
+.ai-send.stop {
+  background: var(--bg-elev2);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-dim);
+  box-shadow: none;
+}
+
+/* 窄屏：抽屉铺满视口宽度 */
+@media (max-width: 560px) {
+  .ai-panel {
+    width: 100vw;
+    right: 0 !important;
+    border-left: none;
+    border-radius: 0;
+  }
+  .ai-fab {
+    right: 16px;
+    bottom: 16px;
+  }
+}
+
+/* 审批记录列表（用于「审批历史」弹窗） */
+.hitl-records {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hitl-record {
+  padding: 11px 13px 12px;
+  border: 1px solid var(--card-line);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.hitl-record-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hitl-record-stage {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.hitl-record-action {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  border-radius: 4px;
+  padding: 2px 7px;
+  line-height: 1.5;
+}
+.hitl-record-action.is-confirm {
+  color: var(--dag-success, var(--success));
+  border: 1px solid color-mix(in srgb, var(--success) 32%, transparent);
+  background: color-mix(in srgb, var(--success) 10%, transparent);
+}
+.hitl-record-action.is-retry {
+  color: var(--dag-warning, var(--gold));
+  border: 1px solid color-mix(in srgb, var(--gold) 34%, transparent);
+  background: color-mix(in srgb, var(--gold) 10%, transparent);
+}
+.hitl-record-time {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+.hitl-record-text {
+  margin-top: 7px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink-dim);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.hitl-note {
+  word-break: break-word;
+}
+
+.hitl-empty {
+  margin-top: 9px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-faint);
+}
+
+/* 人工干预记录：把用户填的修改意见固定在阶段区 */
+.hitl-note-block {
+  margin: 10px 0 14px;
+  padding: 11px 13px 12px;
+  border: 1px solid color-mix(in srgb, var(--dag-warning) 30%, transparent);
+  border-left: 3px solid var(--dag-warning);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dag-warning) 8%, var(--bg-elev));
+}
+.hitl-note-head {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  color: var(--dag-warning);
+  margin-bottom: 6px;
+}
+.hitl-note-text {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* 阶段产出内容一律完整展开，不再使用内部滚动容器 */
+.research-card .work-log .log-time {
+  color: var(--ink-faint);
+  margin-right: 8px;
+}
+.research-card .work-check {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--dag-success);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+.research-card .work-card.done {
+  border-style: solid;
+  border-color: rgba(127, 160, 98, 0.35);
+}
+.research-card .work-card.done .work-title {
+  color: var(--dag-success);
+}
+.research-card .work-card.done .work-progress-fill {
+  background: var(--dag-success);
+}
+
+/* ---------------- 打回重写 Loading 条 ---------------- */
+.research-card .loading-bar-container {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 12px;
+}
+.research-card .loading-bar {
+  height: 16px;
+  background-color: var(--bg-elev2);
+  border-radius: 6px;
+  position: relative;
+  overflow: hidden;
+}
+
+.research-card .loading-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--accent-soft), transparent);
+  transform: translateX(-100%);
+  animation: shimmer 1.5s infinite;
+}
+
+/* ---------------- DAG 版 SWOT 卡片 ---------------- */
+.research-card .swot-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.research-card .swot-list {
+  font-size: 12px;
+  line-height: 1.6;
+  padding-left: 16px;
+  color: var(--ink-dim);
+}
+
+.research-card .swot-o .swot-title { color: #5c8fb3; }
+
+@media (max-width: 840px) {
+  .research-card .dag-sidebar {
+    display: none;
+  }
+  .research-card .stepper-container {
+    padding: 14px 16px;
+  }
+  .research-card .stepper-label {
+    font-size: 10.5px;
+  }
+  .research-card .stepper-line {
+    margin: 0 4px;
+  }
+  .research-header {
+    align-items: flex-start;
+  }
+  .header-title {
+    font-size: 16px;
+  }
+  .main-card .document-area {
+    padding: 22px 18px 28px;
+  }
+  .research-card.reader-mode .main-card .document-area {
+    padding: 26px 20px 30px;
+  }
+  .research-card.reader-mode .main-card .card-body {
+    min-height: 0;
+  }
+  .interaction-panel {
+    padding: 14px 16px 16px;
+  }
+  .interaction-input-group {
+    flex-wrap: wrap;
+  }
+  .interaction-input {
+    flex-basis: 100%;
+  }
+  .follow-dock {
+    padding: 0;
+  }
+  .follow-dock .follow-up {
+    padding: 10px 12px;
+  }
+  .follow-dock .follow-chips {
+    max-height: 34px;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+  }
+  .follow-dock .follow-chip {
+    flex-shrink: 0;
+  }
+  .follow-dock .model-select {
+    width: 108px;
+    font-size: 11px;
+    padding-left: 8px;
+  }
+  .follow-dock .follow-input {
+    min-width: 0;
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+  .follow-dock .follow-send {
+    padding: 10px 12px;
+  }
+}
