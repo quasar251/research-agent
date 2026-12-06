@@ -1,3 +1,18 @@
+/* 报告正文数字 → 无衬线标准字体（unicode-range 仅匹配 0-9，中文/英文/罗马数字保持衬线） */
+@font-face {
+  font-family: 'ReportNum';
+  src: local('Noto Sans SC'), local('PingFang SC'), local('Microsoft YaHei'), local('Segoe UI');
+  unicode-range: U+0030-0039;
+  font-display: swap;
+}
+
+/* 仅作用于报告正文：章节正文 / 摘要 / 结论条目；标题、序号、指标、图表有各自 font-family，不受影响 */
+.report .markdown-body,
+.report .report-summary,
+.report .takeaways li {
+  font-family: 'ReportNum', var(--serif);
+}
+
 /* Chart */
 .chart-wrap {
   background: var(--bg-elev);
@@ -28,7 +43,7 @@
 }
 
 .chart-svg .area {
-  fill: rgba(234, 91, 52, 0.12);
+  fill: rgba(196, 75, 60, 0.12);
 }
 
 .chart-svg .line {
@@ -246,15 +261,11 @@
 }
 
 .section-md {
-  margin-top: 16px;
-}
-
-.section-md > .sec-head {
-  margin-bottom: 10px;
+  margin-top: 56px;
 }
 
 .section-md > .sec-head .sec-title {
-  font-family: 'Noto Serif SC', serif;
+  font-family: var(--serif);
 }
 
 .insight-card {
@@ -744,53 +755,64 @@
   }
 }
 
-/* 头部元信息区：上(调研维度) + 下(时间 | 引用来源) */
+/* 头部元信息区：裸露指标行（对齐 report.html 杂志风，去卡片） */
 .report .meta-dashboard {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  margin-bottom: 28px;
+  gap: 0;
+  margin: 8px 0 32px;
 }
 
 .report .meta-card-full,
 .report .meta-card-half {
-  background: var(--bg-elev);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
 }
 
 .report .meta-card-full {
-  padding: 20px 24px;
+  padding: 20px 0;
+  border-bottom: 1px dashed var(--line-strong);
 }
 
 .report .meta-card-half {
-  padding: 18px 24px;
+  padding: 20px 0;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  min-height: 96px;
+  justify-content: flex-start;
+  min-height: 0;
+  border-bottom: 1px dashed var(--line-strong);
 }
 
 .report .meta-row {
   display: grid;
   grid-template-columns: 1fr 1.4fr;
-  gap: 14px;
+  gap: 32px;
+}
+
+.report .meta-row .meta-card-half:first-child {
+  border-right: 1px dashed var(--line-strong);
+  padding-right: 32px;
 }
 
 .report .card-label {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-  font-size: 12.5px;
-  color: var(--ink-dim);
-  margin-bottom: 14px;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--ink-faint);
+  margin-bottom: 10px;
 }
 
 .report .card-label > span {
   font-family: var(--mono);
   font-size: 10.5px;
   letter-spacing: 0.04em;
+  text-transform: none;
   color: var(--ink-faint);
 }
 
@@ -802,28 +824,96 @@
 
 .report .dim-tag {
   font-size: 12.5px;
-  padding: 5px 13px;
-  border-radius: 8px;
-  background: var(--bg-elev2);
-  border: 1px solid transparent;
+  padding: 4px 12px;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid var(--line-strong);
   color: var(--ink-dim);
   transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
 .report .dim-tag:hover {
   background: var(--bg-elev);
-  border-color: var(--line-strong);
-  color: var(--ink);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 /* 统计数值 */
 .report .stat-value {
-  font-family: 'Noto Serif SC', serif;
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-family: var(--serif);
+  font-size: 30px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
   color: var(--ink);
-  margin-top: 4px;
+  margin-top: 2px;
+  line-height: 1.2;
+}
+
+/* 头部时间轴（对齐 report.html 杂志风） */
+.report .meta-dashboard .timeline {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 28px 0 0;
+}
+
+.report .meta-dashboard .tl-year {
+  font-family: var(--serif);
+  font-size: 44px;
+  color: var(--accent);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.report .meta-dashboard .tl-track {
+  flex: 1;
+  position: relative;
+  height: 3px;
+  background: var(--line);
+  border-radius: 2px;
+}
+
+.report .meta-dashboard .tl-progress {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+.report .meta-dashboard .tl-now {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ink);
+  border: 3px solid var(--bg);
+  box-sizing: content-box;
+  z-index: 2;
+}
+
+.report .meta-dashboard .tl-now-label {
+  position: absolute;
+  top: -22px;
+  transform: translateX(-50%);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.report .meta-dashboard .stat-sub {
+  font-size: 11px;
+  color: var(--ink-faint);
+  letter-spacing: 0.24em;
+  text-align: center;
+  margin-top: 18px;
+  font-weight: 500;
 }
 
 /* 证据来源堆叠条 */

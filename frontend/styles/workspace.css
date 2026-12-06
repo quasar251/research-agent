@@ -33,7 +33,7 @@
   left: auto;
   bottom: auto;
   transform: none;
-  width: min(760px, calc(100% - 60px));
+  width: min(980px, calc(100% - 60px));
   margin: 32px auto 0;
   padding: 0;
   border-top: none;
@@ -58,8 +58,8 @@
   border: 1px solid var(--field-line);
   border-radius: 8px;
   height: 32px;
-  width: 108px;
-  padding: 0 28px 0 12px;
+  width: 160px;
+  padding: 0 24px 0 10px;
   outline: none;
   cursor: pointer;
   transition: all 0.2s;
@@ -89,11 +89,14 @@
   font-weight: 500;
 }
 
+
 .search-box {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: 860px;
+  max-width: 980px;
   margin: 0 auto;
   background: var(--card);
   border: 1px solid var(--card-line);
@@ -103,9 +106,97 @@
   transition: border-color 0.25s, box-shadow 0.25s;
 }
 
+/* 流动特效：沿边框循环游走的光晕 + 内侧柔和流光 */
+.search-box::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  filter: blur(0.5px);
+  opacity: 0.7;
+  background:
+    linear-gradient(var(--card), var(--card)) padding-box,
+    conic-gradient(from var(--flow-angle),
+      transparent 0%, transparent 55%,
+      var(--accent) 72%, #e8a35c 80%, #C44B3C 88%,
+      transparent 100%) border-box;
+  border: 1.5px solid transparent;
+  pointer-events: none;
+  z-index: -1;
+  animation: search-flow 4s linear infinite;
+}
+
+/* 内侧流动高光 */
+.search-box-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.search-box-glow::before {
+  content: '';
+  position: absolute;
+  top: -60%;
+  bottom: -60%;
+  width: 40%;
+  background: linear-gradient(100deg,
+    transparent 0%,
+    rgba(196, 75, 60, 0.1) 45%,
+    rgba(232, 163, 92, 0.14) 55%,
+    transparent 100%);
+  transform: translateX(-120%) skewX(-12deg);
+  animation: search-sheen 5s ease-in-out infinite;
+}
+
+@property --flow-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes search-flow {
+  to {
+    --flow-angle: 360deg;
+  }
+}
+
+@keyframes search-sheen {
+  0% {
+    transform: translateX(-120%) skewX(-12deg);
+  }
+  55% {
+    transform: translateX(280%) skewX(-12deg);
+  }
+  100% {
+    transform: translateX(280%) skewX(-12deg);
+  }
+}
+
+.search-box:hover {
+  border-color: rgba(196, 75, 60, 0.3);
+}
+
 .search-box:focus-within {
-  border-color: rgba(224, 85, 45, 0.3);
+  border-color: var(--accent);
   box-shadow: 0 0 0 4px var(--accent-soft), var(--card-shadow);
+}
+
+.search-box:focus-within::before {
+  opacity: 1;
+  animation-duration: 2.2s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-box::before,
+  .search-box-glow::before {
+    animation: none;
+  }
+  .search-box::before {
+    opacity: 0;
+  }
 }
 
 .search-left-group {
@@ -166,7 +257,7 @@
 }
 
 .hint {
-  max-width: 860px;
+  max-width: 980px;
   margin: 16px auto 0;
   text-align: center;
   font-family: var(--mono);

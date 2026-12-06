@@ -518,7 +518,7 @@
 
 .research-card .stepper-item.waiting .stepper-dot {
   border-color: var(--dag-warning);
-  background: rgba(201, 162, 39, 0.12);
+  background: rgba(215, 164, 92, 0.12);
   animation: dag-border-flash 1s infinite alternate;
 }
 .research-card .stepper-item.waiting .stepper-label, .research-card .wf-node.waiting .wf-status {
@@ -548,7 +548,7 @@
 }
 @keyframes dag-border-flash {
   from { border-color: var(--dag-warning); }
-  to { border-color: var(--dag-warning); box-shadow: 0 0 0 4px rgba(201, 162, 39, 0.3); }
+  to { border-color: var(--dag-warning); box-shadow: 0 0 0 4px rgba(215, 164, 92, 0.3); }
 }
 @keyframes dag-line-flow {
   0% { background-position: 100% 0; }
@@ -703,7 +703,7 @@
 
 .research-card .wf-node.waiting {
   border-color: var(--dag-warning);
-  box-shadow: 0 4px 16px rgba(201, 162, 39, 0.2);
+  box-shadow: 0 4px 16px rgba(215, 164, 92, 0.2);
 }
 
 /* 线性流水线拓扑（规划 → 检索 → 撰写 纵向串联，撰写反馈回规划） */

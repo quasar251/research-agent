@@ -791,24 +791,32 @@ function dimTagsHtml(r: Report): string {
 }
 
 /* 头部元信息区：上(维度) + 下(时间 | 来源) */
-function metaDashboardHtml(r: Report, metric3: { label: string; value: string }): string {
-  const dims = (r.dims || []).filter((d) => String(d).trim()).length;
+function metaDashboardHtml(r: Report): string {
+  const years = (r.metric2.value || '').match(/(19|20)\d{2}/g) || [];
+  const startYear = years[0] || '';
+  const endYear = years[1] || years[0] || '';
+  const nowMatch = (r.updatedAt || '').match(/(19|20)\d{2}/);
+  const nowYear = nowMatch ? nowMatch[0] : String(new Date().getFullYear());
+  let progress = 0;
+  if (startYear && endYear) {
+    const s = +startYear, e = +endYear, n = +nowYear;
+    progress = e > s ? Math.max(0, Math.min(100, ((n - s) / (e - s)) * 100)) : 0;
+  }
+  const total = startYear && endYear ? +endYear - +startYear : 0;
+  const history = startYear ? Math.max(0, +nowYear - +startYear) : 0;
+  const forecast = endYear ? Math.max(0, +endYear - +nowYear) : 0;
   return `
     <div class="meta-dashboard">
-      <div class="meta-card-full">
-        <div class="card-label">${esc(r.headline.label)}<span>${dims ? `共 ${dims} 个板块` : esc(r.headline.value)}</span></div>
-        <div class="dim-list">${dimTagsHtml(r)}</div>
-      </div>
-      <div class="meta-row">
-        <div class="meta-card-half">
-          <div class="card-label">${esc(r.metric2.label)}</div>
-          <div class="stat-value">${esc(r.metric2.value)}</div>
+      <div class="timeline">
+        ${startYear ? `<span class="tl-year">${startYear}</span>` : ''}
+        <div class="tl-track">
+          <span class="tl-progress" style="width:${progress.toFixed(1)}%"></span>
+          <span class="tl-now" style="left:${progress.toFixed(1)}%"></span>
+          <span class="tl-now-label" style="left:${progress.toFixed(1)}%">${nowYear} · 当前</span>
         </div>
-        <div class="meta-card-half">
-          <div class="card-label">${esc(metric3.label)}<span>${esc(metric3.value)}</span></div>
-          <div class="evidence-bar-wrap">${evidenceBarHtml(r.citations ?? [])}</div>
-        </div>
+        ${endYear ? `<span class="tl-year">${endYear}</span>` : ''}
       </div>
+      <div class="stat-sub">${total} 年跨度 · 历史 ${history} 年 · 预测 ${forecast} 年</div>
     </div>`;
 }
 
@@ -823,8 +831,6 @@ export function fullReportHtml(r: Report, depth: ReportDepth): string {
     r.charts ?? [],
   );
   const bodyHtml = renderUnits(units, buckets);
-  // 头部指标改为「调研维度 / 时间范围 / 引用来源」：覆盖度与 CAGR 不再展示
-  const metric3 = r.metric3 ?? { label: '引用来源', value: `${r.citations?.length ?? 0} 条` };
   return `
     <div class="report">
       <div class="report-head">
@@ -833,18 +839,20 @@ export function fullReportHtml(r: Report, depth: ReportDepth): string {
           <div class="report-updated">更新于 ${esc(r.updatedAt)}</div>
         </div>
         <h2 class="report-title">${esc(r.topic)}深度洞察</h2>
-        ${metaDashboardHtml(r, metric3)}
+        <div class="hero-rule"></div>
+        ${metaDashboardHtml(r)}
         <div class="report-summary">${linkifySummary(r.summary)}</div>
         ${structureHtml(r.structure)}
       </div>
 
       ${takeaways.length ? `<div class="takeaways">
-        <div class="takeaways-title">核心结论 KEY TAKEAWAYS</div>
+        <div class="takeaways-kicker">KEY TAKEAWAYS</div>
+        <div class="takeaways-title">核心结论</div>
         <ol>
           ${takeaways
             .map(
               (t) =>
-                `<li>${esc(t.text)}${strengthChip(t.strength)}${
+                `<li>${esc(t.text)}${
                   t.refs?.length ? `<span class="trefs">[${t.refs.map((i) => i + 1).join(',')}]</span>` : ''
                 }</li>`,
             )

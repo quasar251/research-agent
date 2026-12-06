@@ -31,6 +31,7 @@ export function welcomeHtml(suggestions: string[]): string {
     <div class="welcome" id="welcome">
       <div class="welcome-kicker">INDUSTRY INTELLIGENCE</div>
       <h1 class="welcome-title">想了解哪个行业？把问题交给<em>研小报</em>。</h1>
+      <div class="hero-rule"></div>
       <p class="welcome-sub">选「简单 / 深度」，输入主题即可生成报告，过程中可随时确认或提出修改意见。</p>
       <div class="welcome-actions">${chips}</div>
     </div>`;
@@ -218,7 +219,7 @@ export function cardHtml(id: string, r: Report, depth: ReportDepth, query?: stri
               ${wfNode('s', 'var(--agent-s)', 'S', '检索 Searching')}
               ${wfNode('w', 'var(--agent-c)', 'W', '撰写 Writing')}
             </div>
-            <div class="sidebar-hint">规划 → 检索 → 撰写 串联执行；左侧回环箭头表示「打回重写」链路。</div>
+            <div class="sidebar-hint">规划 → 检索 → 撰写 串联执行。</div>
           </div>
           <div class="main-content">
             <div class="collab-status-banner"><div class="dag-dot"></div><span class="banner-text">准备启动...</span></div>

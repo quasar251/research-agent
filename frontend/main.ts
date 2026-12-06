@@ -5,7 +5,6 @@ import {
   state,
   setDepthUI,
   setStatus,
-  MODEL_LABEL,
   runMode,
 } from './common';
 import {
@@ -307,7 +306,6 @@ function shell(): string {
             <div class="brand-sub">deep research · 行业调研助手</div>
           </div>
         </div>
-        <div class="demo-badge">REAL · 真实数据</div>
         <button class="new-btn" id="newBtn"><span class="plus">＋</span> 新建调研</button>
 
         <div class="side-scroll">
@@ -355,6 +353,7 @@ function shell(): string {
 
         <footer class="composer" id="composer">
           <div class="search-box">
+            <div class="search-box-glow" aria-hidden="true"></div>
             <div class="search-left-group">
               <div class="depth-toggle" id="depthToggle">
                 <button class="depth-opt active" data-depth="simple">简单</button>
@@ -363,8 +362,8 @@ function shell(): string {
               <span class="divider"></span>
               <div class="model-select-wrapper">
                 <select class="model-select" id="modelSelect" title="选择模型">
-                  <option value="flash">deepseek-flash（快）</option>
-                  <option value="pro">deepseek-v4-pro（强推理）</option>
+                  <option value="flash">deepseek-flash</option>
+                  <option value="pro">deepseek-v4-pro</option>
                 </select>
                 <svg class="model-select-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
               </div>
@@ -372,7 +371,7 @@ function shell(): string {
             <textarea id="input" class="search-input" rows="1" placeholder="输入你想调研的行业或主题…"></textarea>
             <button id="send" class="send-btn" aria-label="发送">发送</button>
           </div>
-          <div class="hint"><span class="model-hint" id="modelHint"></span>真实模式 · 对接后端 /research（LLM + Tavily 检索）· Enter 发送</div>
+          <div class="hint">research（LLM + Tavily 检索）· Enter 发送</div>
         </footer>
       </main>
     </div>`;
@@ -412,15 +411,9 @@ function bind(): void {
   });
 
   const modelSelect = document.getElementById('modelSelect') as HTMLSelectElement;
-  const updateModelHint = () => {
-    const el = document.getElementById('modelHint');
-    if (el) el.textContent = `模型 · ${MODEL_LABEL[state.model] ?? state.model} · `;
-  };
   modelSelect.addEventListener('change', () => {
     state.model = modelSelect.value;
-    updateModelHint();
   });
-  updateModelHint();
 
   document.getElementById('compareBtn')!.addEventListener('click', openCompare);
   document.getElementById('addTask')!.addEventListener('click', openTaskModal);

@@ -393,11 +393,10 @@ function drawLines(rt: CardRuntime): void {
   };
   const m = rect(nodes.m), s = rect(nodes.s), w = rect(nodes.w);
 
-  /* 线性流水线拓扑：规划 → 检索 → 撰写 →（反馈）→ 规划 */
+  /* 线性流水线拓扑：规划 → 检索 → 撰写 */
   const paths = [
     { id: 'path-m-s', d: `M ${m.cx} ${m.y + m.h} L ${s.cx} ${s.y}` },
     { id: 'path-s-w', d: `M ${s.cx} ${s.y + s.h} L ${w.cx} ${w.y}` },
-    { id: 'path-w-m', d: `M ${w.x} ${w.cy} L ${m.x - 45} ${w.cy} L ${m.x - 45} ${m.cy} L ${m.x} ${m.cy}` },
   ];
 
   svg.innerHTML = `

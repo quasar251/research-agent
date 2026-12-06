@@ -131,6 +131,14 @@
   z-index: -1;
 }
 
+.welcome .hero-rule {
+  width: 64px;
+  height: 3px;
+  background: var(--accent);
+  margin: 22px auto 0;
+  border-radius: 2px;
+}
+
 .welcome-sub {
   margin: 18px auto 0;
   color: var(--ink-dim);
@@ -461,7 +469,7 @@
 
 .strength-divided, .risk-l-high, .risk-i-high {
   color: var(--accent);
-  border: 1px solid rgba(234, 91, 52, 0.5);
+  border: 1px solid rgba(196, 75, 60, 0.5);
 }
 
 .updated {
@@ -494,7 +502,7 @@
 
 .strength-consensus, .risk-l-mid, .risk-i-mid {
   color: var(--gold);
-  border: 1px solid rgba(201, 162, 39, 0.5);
+  border: 1px solid rgba(215, 164, 92, 0.5);
 }
 
 /* Workers · 多智能体并行 */
@@ -540,11 +548,21 @@
 }
 
 .report-title {
-  font-size: 30px;
-  font-weight: 900;
-  line-height: 1.25;
-  letter-spacing: -0.01em;
-  margin-bottom: 28px;
+  font-family: var(--serif);
+  font-size: clamp(28px, 3.4vw, 44px);
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin: 0;
+}
+
+.report-head .hero-rule {
+  width: 64px;
+  height: 3px;
+  background: var(--accent);
+  margin: 20px 0 26px;
+  border-radius: 2px;
 }
 
 .report-updated {
@@ -567,38 +585,78 @@
 }
 
 .report-summary {
-  margin-top: 18px;
-  color: var(--ink-dim);
-  font-size: 14.5px;
-  line-height: 1.85;
-  border-left: 2px solid var(--accent);
-  padding-left: 16px;
+  margin-top: 8px;
+  margin-bottom: 28px;
+  color: var(--ink);
+  font-size: 17px;
+  line-height: 1.9;
+  border-left: none;
+  padding-left: 0;
 }
 
-/* 摘要中的引用角标：与正文 [n] 引用保持完全一致的样式 */
+.report-summary::first-letter {
+  font-family: var(--serif);
+  font-size: 56px;
+  line-height: 0.82;
+  float: left;
+  padding: 8px 12px 0 0;
+  color: var(--accent);
+  font-weight: 400;
+}
+
+/* 摘要中的引用角标：对齐 report.html .cite（纯上标砖红文字，无底色块/无下划线） */
 .report-summary .summary-refs {
   white-space: nowrap;
 }
 .report-summary .summary-ref {
+  display: inline-block;
   color: var(--accent);
-  text-decoration: none;
-  border-bottom: 1px dashed var(--accent);
+  font-size: 11px;
+  font-weight: 700;
   cursor: pointer;
+  vertical-align: super;
+  padding: 0 1px;
+  margin: 0 1px;
+  text-decoration: none;
+  border-bottom: none;
+  transition: color 0.15s;
 }
 .report-summary .summary-ref:hover {
-  opacity: 0.8;
+  color: #A03A2E;
+  opacity: 1;
 }
 
-/* Takeaways */
+/* Takeaways · 杂志编辑风（对齐 report.html） */
 .takeaways {
-  margin-top: 26px;
-  background: var(--bg-elev);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 20px 22px;
+  margin-top: 32px;
+  margin-bottom: 56px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
 }
 
-.takeaways-title, .follow-title {
+.takeaways-kicker {
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  color: var(--accent);
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+.takeaways-title {
+  font-family: var(--serif);
+  font-size: 30px;
+  font-weight: 400;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+  margin: 0 0 22px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.follow-title {
   font-family: var(--mono);
   font-size: 11px;
   letter-spacing: 0.16em;
@@ -611,26 +669,35 @@
   counter-reset: t;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  margin: 0;
+  padding: 0;
 }
 
 .takeaways li {
   counter-increment: t;
   position: relative;
-  padding-left: 34px;
-  font-size: 14px;
+  padding: 16px 0 16px 52px;
+  border-bottom: 1px solid var(--line);
+  font-size: 15.5px;
   line-height: 1.7;
-  color: var(--ink-dim);
+  color: var(--ink);
+}
+
+.takeaways li:last-child {
+  border-bottom: none;
 }
 
 .takeaways li::before {
-  content: counter(t, decimal-leading-zero);
+  content: counter(t, lower-roman);
   position: absolute;
   left: 0;
-  top: 0;
-  font-family: var(--mono);
-  font-size: 12px;
+  top: 18px;
+  font-family: var(--serif);
+  font-size: 28px;
+  font-style: italic;
+  font-weight: 400;
   color: var(--accent);
+  line-height: 1;
 }
 
 /* Evidence strength */
@@ -646,36 +713,52 @@
   white-space: nowrap;
 }
 
+/* 核心结论条目引用角标：对齐 report.html .cite（纯上标砖红文字，无底色块） */
 .trefs {
-  font-family: var(--mono);
-  font-size: 10px;
-  color: var(--ink-faint);
-  margin-left: 6px;
-  letter-spacing: 0.05em;
+  display: inline-block;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: super;
+  padding: 0 1px;
+  margin: 0 1px 0 6px;
+  letter-spacing: 0.02em;
+  line-height: 1;
 }
 
 /* Sections */
 .section {
-  margin-top: 30px;
+  margin-top: 56px;
 }
 
 .sec-head {
   display: flex;
-  align-items: baseline;
-  gap: 12px;
-  margin-bottom: 14px;
+  align-items: flex-start;
+  gap: 18px;
+  margin-bottom: 26px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line-strong);
 }
 
 .sec-index {
-  font-family: var(--mono);
-  font-size: 18px;
+  font-family: var(--serif);
+  font-size: 28px;
+  font-style: italic;
+  font-weight: 400;
   color: var(--accent);
+  min-width: 42px;
+  padding-top: 2px;
+  line-height: 1;
 }
 
 .sec-title {
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  font-family: var(--serif);
+  font-size: 27px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  margin: 0;
+  line-height: 1.2;
 }
 
 .prose p, .doc-text {
@@ -706,19 +789,24 @@
 .markdown-body pre { background: var(--bg-elev); padding: 12px; border-radius: 6px; overflow-x: auto; }
 .markdown-body pre code { background: none; padding: 0; }
 
-/* 正文编号引用角标：[n] 可点击跳转到末尾参考资料条目 */
+/* 正文编号引用角标：对齐 report.html .cite（纯上标砖红文字，无底色块/无下划线） */
 .markdown-body .cite-ref {
-  font-family: var(--mono);
-  font-size: 11px;
+  display: inline-block;
   color: var(--accent);
-  text-decoration: none;
-  border-bottom: 1px dashed var(--accent);
-  padding: 0 1px;
-  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 700;
   cursor: pointer;
+  vertical-align: super;
+  padding: 0 1px;
+  margin: 0 1px;
+  text-decoration: none;
+  border-bottom: none;
+  white-space: nowrap;
+  transition: color 0.15s;
 }
 .markdown-body .cite-ref:hover {
-  opacity: 0.8;
+  color: #A03A2E;
+  opacity: 1;
 }
 .markdown-body li[id^='ref-'] {
   scroll-margin-top: 90px;

@@ -349,7 +349,7 @@
   letter-spacing: 0.02em;
 }
 .boot-error {
-  color: var(--dag-warning, #c9a227);
+  color: var(--dag-warning, #d7a45c);
   flex-direction: column;
   gap: 10px;
 }

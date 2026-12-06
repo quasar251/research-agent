@@ -7,6 +7,8 @@
 
 import json
 import re
+
+import requests
 from datetime import date, datetime
 from typing import Optional
 
@@ -95,10 +97,34 @@ def extract_from_html(html: str) -> str:
     return ""
 
 
+_URL_DATE_SLASH = re.compile(r"/(\d{4})-(\d{1,2})-(\d{1,2})(?:[/?#]|$)")
+_URL_DATE_PARTS = re.compile(r"/(\d{4})/(\d{1,2})/(\d{1,2})(?:/|$)")
+_URL_DATE_COMPACT = re.compile(r"(?:^|/)(\d{4})(\d{2})(\d{2})")
+
+
+def _date_from_url(url: str) -> str:
+    """从 URL 路径推断发布日期：新闻站点常把日期编码进路径。
+
+    支持 /YYYY-MM-DD/、/YYYY/MM/DD/、/YYYYMMDD… 三种形态；
+    仅当能构造出合法日期时才返回，避免把随机数字段误判为日期。
+    """
+    if not url:
+        return ""
+    for pattern in (_URL_DATE_SLASH, _URL_DATE_PARTS, _URL_DATE_COMPACT):
+        m = pattern.search(url)
+        if m:
+            try:
+                return date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+            except ValueError:
+                continue
+    return ""
+
+
 def fetch_published_at(url: str, session=None, timeout: int = 10) -> str:
     """抓取页面并解析发布日期。
 
-    只读取页面头部（HTML 的元数据几乎都在 head 内），失败一律返回空串。
+    先读页面头部元数据（HTML 元数据几乎都在 head 内），拿不到再从 URL 路径
+    推断；抓取失败也走 URL 兜底，保证尽可能有日期可供时效判断。
     """
     if not url:
         return ""
@@ -106,17 +132,17 @@ def fetch_published_at(url: str, session=None, timeout: int = 10) -> str:
     try:
         getter = session.get if session is not None else requests.get
         response = getter(url, timeout=timeout)
-        if getattr(response, "status_code", 0) != 200:
-            return ""
-        html = getattr(response, "text", "") or ""
-
-        content_type = str(response.headers.get("Content-Type", "")).lower() if hasattr(response, "headers") else ""
-        if "application/pdf" in content_type:
-            return ""
-
-        return extract_from_html(html)
+        if getattr(response, "status_code", 0) == 200:
+            html = getattr(response, "text", "") or ""
+            content_type = str(response.headers.get("Content-Type", "")).lower() if hasattr(response, "headers") else ""
+            if "application/pdf" not in content_type:
+                value = extract_from_html(html)
+                if value:
+                    return value
     except Exception:
-        return ""
+        pass
+
+    return _date_from_url(url)
 
 
 def first_valid(*values: Optional[str]) -> str:
