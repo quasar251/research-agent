@@ -800,7 +800,7 @@ class RunStore:
         return self._mutate(run_id, mutate)
 
     def record_progress(self, run_id: str, stage: str, note: str = "") -> Optional[dict[str, Any]]:
-        """记录运行中的实时进度（ researcher / multi_agents 的阶段回调）。"""
+        """记录运行中的实时进度（阶段动作回调，见 backend/stages/flow.py）。"""
         def mutate(rec: dict[str, Any]) -> dict[str, Any]:
             rec["updated_at"] = now()
             record_step(rec, stage, note)

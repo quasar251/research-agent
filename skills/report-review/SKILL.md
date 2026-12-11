@@ -61,4 +61,4 @@ description: 报告交付前独立审查：机械层（引用/数值）+ LLM 语
 - 持久化：`run.review` / `run.review_feedback` / `run.review_rounds`（`runs.py` 新增列 + 幂等迁移）；
 - 状态：`backend/storage/schema.py` STAGE_ORDER/LABELS/PROGRESS 含 review；
 - 前端：报告头部「格式体检」条扩展展示「审查✓ / ⚠N致命」，可展开 `审查详情` 清单（`frontend/report.ts` structureHtml + `style.css`）；审查进行中复用 synthesize 卡片日志（`frontend/dialog.ts` handleCollectProgress 的 review 分支）；
-- 测试：`tests/test_reviewer.py`（机械层分类、JSON 容错、LLM 降级、语义致命判定、超轮次）。
+- 测试：`tests/stages/test_reviewer.py`（机械层分类、JSON 容错、LLM 降级、语义致命判定、超轮次）。

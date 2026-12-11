@@ -50,7 +50,7 @@ dependencies = [
     "requests>=2.32.3",
     "sqlalchemy>=2.0.41",
     "mcp>=1.9.1,<2.0.0",
-    # —— multi_agents（LangGraph 编排）——
+    # —— 阶段编排图（backend/stages/graph.py，LangGraph 状态机）——
     "langgraph>=0.2.76",
     "langgraph-checkpoint>=2.0.26",
 ]
@@ -68,7 +68,7 @@ eval = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["backend*", "multi_agents*", "evals*"]
+include = ["backend*", "evals*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

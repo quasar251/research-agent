@@ -79,8 +79,8 @@ class SourceCurator:
             # LLMs frequently wrap the JSON in ```json fences or add prose
             # despite the prompt's instructions, which plain json.loads cannot
             # parse. Recover the payload the same way the rest of the codebase
-            # does (see actions/query_processing.py, multi_agents/agents/utils/
-            # llms.py) so a well-formed-but-fenced response is not discarded.
+            # does (see actions/query_processing.py) so a well-formed-but-fenced
+            # response is not discarded.
             curated_sources = parse_json_markdown(response, parser=json_repair.loads)
             # json_repair never raises: on unusable output it returns "" or a
             # dict rather than a list. Guard so such a result still falls back
