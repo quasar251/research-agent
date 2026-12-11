@@ -1,9 +1,9 @@
 """Source Triage / Grading skill —— 阶段二（检索抓取）的审查环节。
 
-在检索结果汇总后、进入报告撰写前，对每一条来源做准入与分级审查：
-- P1 一手记录 / P2 严谨二手 / P3 可信报道 → accept（进入证据池）
-- P4 归因观点 → downgrade（降级使用，须归因，不作事实依据）
-- P5 内容农场/无信源 → reject（拒收，不进入证据池）
+在检索结果汇总后、进入报告撰写前，对每一条来源做准入与分级审查（三档）：
+- 1 级 权威可信（一手记录 + 严谨二手）→ accept（进入证据池，事实与核心数据依据）
+- 2 级 参考辅助（主流媒体/券商研报/署名观点）→ accept（交叉验证后使用，观点须归因）
+- 3 级 低质拒收（百科/文库/内容农场）→ reject（拒收，不进入证据池）
 
 底层规则实现位于 stages/quality_guards.py（grade_source / grade_sources），
 本 skill 以面向对象接口暴露，与其余 skills（curator / researcher 等）保持一致，
@@ -19,11 +19,15 @@ from ..stages.quality_guards import grade_sources
 logger = logging.getLogger(__name__)
 
 GRADE_LABEL = {
-    "P1": "一手记录",
-    "P2": "严谨二手",
-    "P3": "可信报道",
-    "P4": "归因观点",
-    "P5": "低质拒收",
+    "1": "1 级 权威可信",
+    "2": "2 级 参考辅助",
+    "3": "3 级 低质拒收",
+    # 历史兼容：旧来源可能仍带 P1–P5，归并到三档展示
+    "P1": "1 级 权威可信",
+    "P2": "1 级 权威可信",
+    "P3": "2 级 参考辅助",
+    "P4": "2 级 参考辅助",
+    "P5": "3 级 低质拒收",
 }
 
 
@@ -53,8 +57,8 @@ class SourceTriageSkill:
               "kept": [...],              # 进入证据池的来源（已附加 grade 等字段）
               "rejected": [...],          # 被拒收的来源
               "reviewed": int,            # 审查来源总数
-              "counts": {"P1": n, ...},   # 各等级数量
-              "ok": bool,                 # 是否至少有 P1-P3 的可信来源
+              "counts": {"1": n, "2": n, "3": n, ...},  # 各等级数量（含旧 P 键兼容）
+              "ok": bool,                 # 是否至少有 1/2 级入池来源
             }
         """
         total = len([s for s in (sources or []) if isinstance(s, dict)])
@@ -77,7 +81,11 @@ class SourceTriageSkill:
                 counts[grade] += 1
         step("triaging_priority", 2)
 
-        trusted = counts.get("P1", 0) + counts.get("P2", 0) + counts.get("P3", 0)
+        trusted = (
+            counts.get("1", 0) + counts.get("2", 0)
+            + counts.get("P1", 0) + counts.get("P2", 0)
+            + counts.get("P3", 0) + counts.get("P4", 0)
+        )
         logger.debug(
             "source triage: %d reviewed, %d kept, %d rejected, trusted=%d",
             total, len(kept), len(rejected), trusted,

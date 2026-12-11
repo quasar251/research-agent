@@ -34,8 +34,9 @@
 
 .chart-svg .axis {
   fill: var(--ink-faint);
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10px;
+  font-variant-numeric: tabular-nums;
 }
 
 .chart-svg .tick {
@@ -62,14 +63,16 @@
 
 .chart-svg .vlabel {
   fill: var(--ink);
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 11px;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .chart-caption {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink-faint);
   margin-top: 8px;
 }
@@ -118,8 +121,9 @@
 }
 
 .bar-val {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink-dim);
   text-align: right;
 }
@@ -139,7 +143,7 @@
 }
 
 .swot-cell-title {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 11px;
   letter-spacing: 0.1em;
   margin-bottom: 10px;
@@ -204,7 +208,7 @@
 }
 
 .risk-tag {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10.5px;
   padding: 3px 8px;
   border-radius: 5px;
@@ -220,7 +224,7 @@
   padding: 5px 12px;
   border: 1px solid var(--line-strong);
   border-radius: 20px;
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10.5px;
   color: var(--ink-faint);
   background: var(--bg-elev);
@@ -252,12 +256,25 @@
   background: #b04a3a;
 }
 
-/* 报告数据洞察图表（插入到所属章节末尾，横向铺满） */
+/* 报告数据洞察图表（插入到所属章节末尾）
+   两列网格：避免多张图表在同一章节纵向堆叠，章节内最多两张并排，
+   落单的一张横跨整行，保持呼吸感。 */
 .section-charts {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
   margin: 14px 0 4px;
+}
+
+@media (max-width: 720px) {
+  .section-charts {
+    grid-template-columns: 1fr;
+  }
+}
+
+.section-charts > .insight-card:only-child,
+.section-charts > .insight-card:last-child:nth-child(odd):not(:only-child) {
+  grid-column: 1 / -1;
 }
 
 .section-md {
@@ -308,7 +325,7 @@
 }
 
 .insight-kicker {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 9px;
   letter-spacing: 0.16em;
   color: var(--accent);
@@ -337,8 +354,9 @@
 .insight-caption {
   margin-top: 3px;
   text-align: right;
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 9px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink-faint);
 }
 
@@ -363,8 +381,9 @@
 
 .insight-svg .axis {
   fill: var(--ink-faint);
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .insight-svg .line {
@@ -383,9 +402,10 @@
 
 .insight-svg .vlabel {
   fill: var(--ink);
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 14px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .compare-chart {
@@ -439,8 +459,9 @@
 }
 
 .cmp-value {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
   text-align: right;
   white-space: nowrap;
@@ -480,15 +501,17 @@
 
 .share-value {
   fill: var(--ink);
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 15px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .share-unit {
   fill: var(--ink-faint);
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 9px;
+  font-variant-numeric: tabular-nums;
 }
 
 .share-legend {
@@ -518,17 +541,19 @@
 }
 
 .share-legend b {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
 
 /* 来源准入分级标签（P1-P5，来自 quality_guards） */
 .src-grade {
   flex: 0 0 auto;
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   padding: 1px 5px;
   border-radius: 4px;
   color: #fff;
@@ -621,8 +646,9 @@
 }
 
 .funnel-drop {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink-faint);
   flex: 0 0 auto;
 }
@@ -643,7 +669,8 @@
   fill: var(--ink);
   font-size: 11.5px;
   font-weight: 600;
-  font-family: var(--mono);
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums;
 }
 
 .bubble-svg .tick {
@@ -698,15 +725,17 @@
   position: absolute;
   left: 15px;
   top: 0;
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 8.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink-faint);
 }
 
 .timeline-label {
   display: block;
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10px;
+  font-variant-numeric: tabular-nums;
   color: var(--gold);
 }
 
@@ -809,7 +838,7 @@
 }
 
 .report .card-label > span {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10.5px;
   letter-spacing: 0.04em;
   text-transform: none;
@@ -840,10 +869,11 @@
 
 /* 统计数值 */
 .report .stat-value {
-  font-family: var(--serif);
+  font-family: var(--num);
   font-size: 30px;
   font-weight: 400;
   letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums lining-nums;
   color: var(--ink);
   margin-top: 2px;
   line-height: 1.2;
@@ -858,8 +888,9 @@
 }
 
 .report .meta-dashboard .tl-year {
-  font-family: var(--serif);
+  font-family: var(--num);
   font-size: 44px;
+  font-variant-numeric: tabular-nums lining-nums;
   color: var(--accent);
   font-weight: 400;
   line-height: 1;
@@ -988,7 +1019,7 @@
 }
 
 .report-deep-title {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10.5px;
   letter-spacing: 0.14em;
   color: var(--gold);
@@ -1024,7 +1055,8 @@
 }
 
 .citations .src {
-  font-family: var(--mono);
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums;
   color: var(--accent);
   margin-right: 6px;
 }

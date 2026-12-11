@@ -7,6 +7,7 @@
 SSE 数据行格式：`data: {json}\n\n`
 """
 import json
+import re
 from typing import Any, Optional
 
 
@@ -35,9 +36,26 @@ def approval_event(
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def done_event() -> str:
-    """生成 done 事件（研究完成）。"""
-    return f"data: {json.dumps({'type': 'done'})}\n\n"
+def done_event(
+    degraded: bool = False,
+    partial: bool = False,
+    hint: str = "",
+) -> str:
+    """生成 done 事件（研究完成）。
+
+    degraded: 过程中走过降级路径（run.degradations 非空）；
+    partial:  结果不完整（有 unresolved / 阶段未完成）。
+    二者正交（见 docs/fallback.md §1），均额外附带标记便于前端渲染徽标；
+    健康路径保持最小载荷 {"type":"done"}，不破坏现有前端契约。
+    """
+    payload: dict[str, Any] = {"type": "done"}
+    if degraded:
+        payload["degraded"] = True
+    if partial:
+        payload["partial"] = True
+    if hint:
+        payload["hint"] = hint
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
 def progress_event(data: dict[str, Any]) -> str:
@@ -51,6 +69,34 @@ def progress_event(data: dict[str, Any]) -> str:
     return f"data: {json.dumps({'type': etype, 'data': data}, ensure_ascii=False)}\n\n"
 
 
+_SENSITIVE_PATTERNS = (
+    r"api[_-]?key\s*[=:]\s*\S+",
+    r"sk-[A-Za-z0-9]+",
+    r"Bearer\s+\S+",
+    r"password\s*[=:]\s*\S+",
+    r"(postgres|mysql|redis|mongodb)(ql)?://\S+",
+    r"token\s*[=:]\s*\S+",
+    r"traceback\s*\(most recent call last\):[\s\S]*",
+    r"File\s+\"[^\"]+\",\s+line\s+\d+[\s\S]*",
+)
+
+
+def sanitize_error(message: str, max_len: int = 300) -> str:
+    """脱敏错误文案：剥离密钥 / 连接串 / 堆栈，截断过长内容。
+
+    对应 docs/fallback.md P3 与 security.md：不向前端透传原始异常细节。
+    """
+    if not message:
+        return ""
+    text = str(message)
+    for pat in _SENSITIVE_PATTERNS:
+        text = re.sub(pat, "[已隐藏]", text, flags=re.IGNORECASE)
+    text = text.replace("\n", " ").strip()
+    if len(text) > max_len:
+        text = text[:max_len].rstrip() + "…"
+    return text
+
+
 def error_event(message: str = "") -> str:
-    """生成 error 事件。"""
-    return f"data: {json.dumps({'type': 'error', 'message': message}, ensure_ascii=False)}\n\n"
+    """生成 error 事件（消息经脱敏，避免泄露敏感信息）。"""
+    return f"data: {json.dumps({'type': 'error', 'message': sanitize_error(message)}, ensure_ascii=False)}\n\n"

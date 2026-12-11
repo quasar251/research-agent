@@ -31,8 +31,8 @@ export const state = {
 };
 
 export const MODEL_LABEL: Record<string, string> = {
-  flash: 'deepseek-flash（快）',
-  pro: 'deepseek-v4-pro（强推理）',
+  flash: 'deepseek-flash',
+  pro: 'deepseek-v4-pro',
 };
 
 /* ---------------- 运行模式（demo 已下线，固定真实模式） ---------------- */

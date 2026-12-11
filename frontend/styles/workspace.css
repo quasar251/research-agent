@@ -50,7 +50,7 @@
 .model-select {
   appearance: none;
   -webkit-appearance: none;
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 13px;
   font-weight: 500;
   color: var(--ink);
@@ -63,6 +63,7 @@
   outline: none;
   cursor: pointer;
   transition: all 0.2s;
+  font-variant-numeric: tabular-nums;
 }
 
 .model-select:hover {
@@ -260,10 +261,11 @@
   max-width: 980px;
   margin: 16px auto 0;
   text-align: center;
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 12px;
   letter-spacing: 0.5px;
   color: var(--tip-color);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------------- Topbar actions ---------------- */
@@ -275,7 +277,7 @@
 
 .compare-btn {
   display: none;
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 11px;
   letter-spacing: 0.06em;
   color: var(--ink-dim);
@@ -283,10 +285,11 @@
   border-radius: 8px;
   padding: 7px 12px;
   transition: all 0.2s;
+  font-variant-numeric: tabular-nums;
 }
 
 .theme-btn {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 12px;
   line-height: 1;
   color: var(--ink-dim);
@@ -294,6 +297,7 @@
   border-radius: 8px;
   padding: 7px 10px;
   transition: all 0.2s;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------------- Depth toggle（segmented） ---------------- */
@@ -434,27 +438,29 @@
 
 .compare-title {
   font-size: 22px;
-  font-weight: 900;
+  font-weight: 700;
 }
 
 .compare-sub {
   display: block;
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10px;
   letter-spacing: 0.16em;
   color: var(--ink-faint);
   margin-top: 4px;
   font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
 .close-btn {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 12px;
   color: var(--ink-faint);
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   padding: 7px 12px;
   transition: all 0.2s;
+  font-variant-numeric: tabular-nums;
 }
 
 .compare-controls {
@@ -479,10 +485,11 @@
 }
 
 .vs {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 12px;
   letter-spacing: 0.1em;
   color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
 
 .compare-grid {
@@ -499,11 +506,12 @@
 }
 
 .cmp-kicker {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10px;
   letter-spacing: 0.16em;
   color: var(--accent);
   text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
 }
 
 .cmp-title {
@@ -523,14 +531,17 @@
 }
 
 .cmp-metric span {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink-faint);
 }
 
 .cmp-metric b {
+  font-family: var(--num);
   font-size: 30px;
-  font-weight: 900;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums lining-nums;
   color: var(--accent);
 }
 
@@ -541,7 +552,8 @@
 }
 
 .cmp-cagr b {
-  font-family: var(--mono);
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums;
   color: var(--gold);
 }
 
@@ -669,11 +681,12 @@
 }
 
 .sk-hint {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 12px;
   letter-spacing: 0.08em;
   color: var(--ink-faint);
   animation: skBlink 1.6s ease-in-out infinite;
+  font-variant-numeric: tabular-nums;
 }
 
 @keyframes skBlink {
@@ -695,6 +708,8 @@
 @media (max-width: 840px) {
   .app {
     grid-template-columns: 1fr;
+    /* 窄屏抽屉宽度：极窄视口下按比例收窄，保证主区仍有可读宽度 */
+    --drawer-w: min(288px, 82vw);
   }
   /* 窄屏：固定态以抽屉浮层展开（保证切换按钮有可见效果） */
   .app.sidebar-pinned .sidebar {
@@ -702,11 +717,16 @@
     left: 0;
     top: 0;
     bottom: 0;
-    width: 288px;
+    width: var(--drawer-w);
     z-index: 60;
     overflow-y: auto;
     background-color: var(--bg);
     box-shadow: 14px 0 40px rgba(0, 0, 0, 0.28);
+  }
+  /* 抽屉展开时主区整体右移等宽，避免内容被浮层遮挡；
+     同时顶栏的切换按钮随主区右移，保持可点击 */
+  .app.sidebar-pinned .main {
+    margin-left: var(--drawer-w);
   }
   .bar-row {
     grid-template-columns: 130px 1fr 42px;
@@ -783,7 +803,7 @@
 
 .add-task {
   margin-left: auto;
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 12px;
   line-height: 1;
   color: var(--ink-faint);
@@ -794,11 +814,12 @@
   display: grid;
   place-items: center;
   transition: all 0.2s;
+  font-variant-numeric: tabular-nums;
 }
 
 .clear-convs {
   margin-left: auto;
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10px;
   letter-spacing: 0.08em;
   color: var(--ink-faint);
@@ -806,6 +827,7 @@
   border-radius: 6px;
   padding: 2px 8px;
   transition: all 0.2s;
+  font-variant-numeric: tabular-nums;
 }
 
 .hi-top {
@@ -816,17 +838,19 @@
 }
 
 .hi-cost {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10px;
   color: var(--gold);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .spend {
   margin-left: auto;
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10.5px;
   color: var(--gold);
+  font-variant-numeric: tabular-nums;
 }
 
 .task-item {
@@ -849,10 +873,11 @@
 }
 
 .task-del {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 11px;
   color: var(--ink-faint);
   transition: color 0.2s;
+  font-variant-numeric: tabular-nums;
 }
 
 .task-meta {
@@ -861,20 +886,22 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10px;
   color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------------- Cost chip ---------------- */
 .msg-cost {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10px;
   color: var(--ink-dim);
   border: 1px solid var(--line-strong);
   border-radius: 6px;
   padding: 3px 8px;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------------- Modal (定时任务) ---------------- */
@@ -916,17 +943,18 @@
 
 .modal-title {
   font-size: 19px;
-  font-weight: 900;
+  font-weight: 700;
 }
 
 .modal-sub {
   display: block;
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10px;
   letter-spacing: 0.14em;
   color: var(--ink-faint);
   margin-top: 4px;
   font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
 .task-form {

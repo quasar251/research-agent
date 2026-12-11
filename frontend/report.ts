@@ -27,7 +27,7 @@ import { esc } from './common';
  *    （由 dialog.ts 阅读模式在卡片内展示，不新建页面）
  * ================================================================ */
 
-function strengthChip(s: EvidenceStrength): string {
+export function strengthChip(s: EvidenceStrength): string {
   return `<span class="strength strength-${s}">${STRENGTH_LABEL[s]}</span>`;
 }
 
@@ -151,15 +151,15 @@ function riskHtml(section: Section): string {
 
 const CHART_COLORS = ['#C44B3C', '#2563EB', '#D7A45C', '#7C7C7C', '#5B8DEF', '#9B7FE8'];
 const CHART_NUMBER = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
-const CHART_KIND_LABEL: Record<string, string> = {
-  trend: 'TREND',
-  compare: 'COMPARE',
-  share: 'SHARE',
-  timeline: 'ROADMAP',
-  radar: 'RADAR',
-  funnel: 'FUNNEL',
-  bubble: 'BUBBLE',
-};
+// const CHART_KIND_LABEL: Record<string, string> = {
+//   trend: '趋势',
+//   compare: '对比',
+//   share: '占比',
+//   timeline: '路线',
+//   radar: '能力',
+//   funnel: '漏斗',
+//   bubble: '格局',
+// };
 
 function fmtNum(v: number): string {
   return CHART_NUMBER.format(v);
@@ -171,7 +171,6 @@ function chartCard(kind: string, chart: ChartMeta, body: string): string {
   return `
     <article class="insight-card insight-${kind}">
       <div class="insight-head">
-        <span class="insight-kicker">${CHART_KIND_LABEL[kind] ?? kind}</span>
         <h4>${esc(chart.title)}</h4>
         ${sub}
       </div>
@@ -532,9 +531,10 @@ function headingScore(key: string, heading: string): number {
   return score;
 }
 
-/** 图表落到最匹配的章节；单章节最多 2 张，避免图表堆在一起 */
+/** 图表落到最匹配的章节；单章节最多 2 张，溢出时就近分散到空章节，避免图表堆在一起 */
 function assignCharts(headings: string[], charts: ReportChart[]): ReportChart[][] {
   const buckets: ReportChart[][] = headings.map(() => []);
+  const maxPerSection = 2;
   charts.forEach((chart) => {
     const key = (chart.section ?? '').trim() || chart.title.trim();
     let best = -1;
@@ -546,14 +546,28 @@ function assignCharts(headings: string[], charts: ReportChart[]): ReportChart[][
         best = i;
       }
     });
-    if (best < 0) return;
-    if (buckets[best].length >= 2) {
-      const alt = headings.findIndex(
-        (h, i) => i !== best && buckets[i].length < 2 && headingScore(key, h) > 0,
+    if (best < 0) best = 0;
+    if (buckets[best].length >= maxPerSection) {
+      // 优先找同关键词但还没满的章节
+      const matched = headings.findIndex(
+        (h, i) => i !== best && buckets[i].length < maxPerSection && headingScore(key, h) > 0,
       );
-      if (alt >= 0) {
-        buckets[alt].push(chart);
+      if (matched >= 0) {
+        buckets[matched].push(chart);
         return;
+      }
+      // 否则就近（前→后）找还没满的章节，确保单章不超过 2 张
+      for (let d = 1; d < headings.length; d++) {
+        const after = best + d;
+        if (after < headings.length && buckets[after].length < maxPerSection) {
+          buckets[after].push(chart);
+          return;
+        }
+        const before = best - d;
+        if (before >= 0 && buckets[before].length < maxPerSection) {
+          buckets[before].push(chart);
+          return;
+        }
       }
     }
     buckets[best].push(chart);
@@ -683,6 +697,15 @@ function renderUnits(units: ReportUnit[], buckets: ReportChart[][]): string {
     .join('');
 }
 
+/* 核心结论清洗：旧报告可能在结论里残留「第一，」「第二、」这类行文序号，
+   以及「本章核心判断：」这类前缀标签，展示前统一剥掉，保证每条是独立结论句。 */
+function cleanTakeawayText(text: string): string {
+  return text
+    .replace(/^\s*(?:本章核心判断|核心判断|本章要点|核心要点|本章结论|核心结论|本章小结|要点|结论)\s*[:：]\s*/g, '')
+    .replace(/(?:^|(?<=[。；;，,、]))\s*第[一二三四五六七八九十]+[、,，.．]\s*/g, '')
+    .trim();
+}
+
 /* 报告未显式给出 takeaways 时，从摘要/正文首段回退提取 */
 function deriveTakeaways(r: Report): Takeaway[] {
   const raw = r.summary || (r.sections[0]?.paragraphs ?? []).join(' ');
@@ -752,20 +775,20 @@ function linkifySummary(text: string): string {
   });
 }
 
-/* 引用来源分级：P1/P2 → 权威，P3/P4 → 辅助，缺失等级按辅助计 */
+/* 引用来源分级：1 级（含旧 P1/P2）→ 权威；其余（含 2/3 级与缺失）→ 辅助 */
 export function citationTiers(citations: Citation[]): { solid: number; aux: number } {
   let solid = 0;
   let aux = 0;
   for (const c of citations) {
     const g = (c.grade || '').toUpperCase();
-    if (g === 'P1' || g === 'P2') solid += 1;
+    if (g === '1' || g === 'P1' || g === 'P2') solid += 1;
     else aux += 1;
   }
   return { solid, aux };
 }
 
 /* 来源堆叠条：权威 / 辅助两段按占比铺满 */
-function evidenceBarHtml(citations: Citation[]): string {
+export function evidenceBarHtml(citations: Citation[]): string {
   const { solid, aux } = citationTiers(citations);
   const total = solid + aux;
   if (!total) return '';
@@ -782,7 +805,7 @@ function evidenceBarHtml(citations: Citation[]): string {
 }
 
 /* 调研维度胶囊；无维度名时退回计数文案 */
-function dimTagsHtml(r: Report): string {
+export function dimTagsHtml(r: Report): string {
   const dims = (r.dims || []).filter((d) => String(d).trim());
   if (dims.length) {
     return dims.map((d) => `<span class="dim-tag">${esc(d)}</span>`).join('');
@@ -823,7 +846,6 @@ function metaDashboardHtml(r: Report): string {
 export function fullReportHtml(r: Report, depth: ReportDepth): string {
   const sections = depth === 'deep' ? r.sections : r.sections.filter((s) => s.depth !== 'deep');
   const takeaways = r.takeaways?.length ? r.takeaways : deriveTakeaways(r);
-  const depthLabel = depth === 'deep' ? '深度' : '简版';
   // 图表按标题归属到对应章节，不再集中堆在报告头部
   const units = buildUnits(sections);
   const buckets = assignCharts(
@@ -835,10 +857,10 @@ export function fullReportHtml(r: Report, depth: ReportDepth): string {
     <div class="report">
       <div class="report-head">
         <div class="header-top">
-          <div class="report-kicker">deep research · ${esc(r.domain)} · ${depthLabel}报告</div>
-          <div class="report-updated">更新于 ${esc(r.updatedAt)}</div>
+          <div class="report-kicker">报告由AI生成，仅供参考，不构成任何建议或决策</div>
+        <div class="report-updated">更新于 ${esc(r.updatedAt)}</div>
         </div>
-        <h2 class="report-title">${esc(r.topic)}深度洞察</h2>
+        <h2 class="report-title">${esc(r.topic)}调研报告</h2>
         <div class="hero-rule"></div>
         ${metaDashboardHtml(r)}
         <div class="report-summary">${linkifySummary(r.summary)}</div>
@@ -846,16 +868,15 @@ export function fullReportHtml(r: Report, depth: ReportDepth): string {
       </div>
 
       ${takeaways.length ? `<div class="takeaways">
-        <div class="takeaways-kicker">KEY TAKEAWAYS</div>
         <div class="takeaways-title">核心结论</div>
         <ol>
           ${takeaways
-            .map(
-              (t) =>
-                `<li>${esc(t.text)}${
-                  t.refs?.length ? `<span class="trefs">[${t.refs.map((i) => i + 1).join(',')}]</span>` : ''
-                }</li>`,
-            )
+            .map((t) => {
+              const body = esc(cleanTakeawayText(t.text));
+              return `<li>${body}${
+                t.refs?.length ? `<span class="trefs">[${t.refs.map((i) => i + 1).join(',')}]</span>` : ''
+              }</li>`;
+            })
             .join('')}
         </ol>
       </div>` : ''}
@@ -1063,7 +1084,7 @@ export function reportMarkdown(r: Report, depth: ReportDepth): string {
         takeaways
           .map((t, i) => {
             const refs = t.refs?.length ? ` [${t.refs.map((x) => x + 1).join(',')}]` : '';
-            return `${i + 1}. ${t.text}（${STRENGTH_LABEL[t.strength]}${refs}）`;
+            return `${i + 1}. ${cleanTakeawayText(t.text)}（${STRENGTH_LABEL[t.strength]}${refs}）`;
           })
           .join('\n'),
     );

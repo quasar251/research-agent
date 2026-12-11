@@ -84,9 +84,10 @@ def _clean_structure():
     }
 
 
-def _run(structure=None, takeaways=None, body="<p>正文引用 [1] 来源A</p>", review_rounds=0):
+def _run(structure=None, takeaways=None, body="<p>正文引用 [1] 来源A</p>", review_rounds=0, depth="deep"):
     return {
         "run_id": "t",
+        "depth": depth,
         "review_rounds": review_rounds,
         "sources": [{"url": "https://a.com", "title": "来源A", "grade": "P1"}],
         "report": {
@@ -265,8 +266,9 @@ class TestReviewReport:
         r = asyncio.run(review_report(_run(takeaways=[{"text": "行业前景良好"}]), cfg=CFG, max_rounds=2))
         assert r["ok"] is True
         assert r["status"] == "pass"
-        assert r["fixable_count"] == 1
-        assert r["fixable"][0]["dim"] == "semantic"
+        # 语义 doubt 应进 fixable 且不产生 fatal；机械层可能另有 fixable，不假设总数精确为 1
+        assert any(f["dim"] == "semantic" and f.get("code") == "semantic_doubt" for f in r["fixable"])
+        assert r["fatal_count"] == 0
 
     def test_llm_failure_degrades_no_throw(self, fake_llm):
         def boom(**kw):
@@ -333,3 +335,92 @@ class TestCheckCharts:
 
     def test_no_charts_is_ok(self):
         assert reviewer._check_charts({"charts": []}) == {"total": 0, "invalid": [], "ok": True}
+
+
+# ---------------------------------------------------------------------------
+# 语义层 insufficient 的证据命中校验：避免框架性主张误判致命触发无效返工
+# ---------------------------------------------------------------------------
+
+
+class TestSemanticInsufficientEvidenceGuard:
+    """insufficient 承重主张：证据池有相关素材 → 降级 fixable 不返工；
+    证据池完全无命中（纯无中生有）→ 才判致命走补检索。"""
+
+    def test_framework_claim_with_evidence_not_fatal(self, fake_llm, monkeypatch):
+        # context 含框架主张的构成要素（肿瘤 / CGT / 出海授权），但无整句原话
+        monkeypatch.setattr(
+            "backend.stages.runner.load_context",
+            lambda rid: (
+                "肿瘤治疗领域2025年规模预计突破4800亿元，CGT渗透率不足5%，"
+                "2024年生物药License-out交易超300亿美元，国产替代提速。"
+            ),
+        )
+        findings = {"findings": [{
+            "claim": (
+                "中国生物医药行业未来五年将呈现总量稳增、结构剧变、格局分化三大特征，"
+                "肿瘤与CGT是增量主引擎，出海授权是估值胜负手"
+            ),
+            "verdict": "insufficient", "load_bearing": True, "confidence": "high",
+            "evidence": "", "conflict": False, "note": "证据池有零散素材但无整句原话",
+        }]}
+        fake_llm.set(lambda **kw: json.dumps(findings, ensure_ascii=False))
+        r = asyncio.run(review_report(
+            _run(takeaways=[{"text": "行业前景良好"}]), cfg=CFG, max_rounds=2
+        ))
+        # 有要素命中 → 不判致命 → 不返工
+        assert r["status"] == "pass"
+        assert r["fatal_count"] == 0
+        # 仍作为语义提醒出现在 fixable
+        assert any(f["dim"] == "semantic" for f in r["fixable"])
+
+    def test_claim_without_any_evidence_is_fatal(self, fake_llm, monkeypatch):
+        # context 与主张完全无关 → 无命中 → 致命，走补检索/返工
+        monkeypatch.setattr(
+            "backend.stages.runner.load_context",
+            lambda rid: "一段与主张毫无关联的素材内容",
+        )
+        findings = {"findings": [{
+            "claim": "量子计算拓扑比特纠错突破，将颠覆生物医药研发",
+            "verdict": "insufficient", "load_bearing": True, "confidence": "high",
+            "evidence": "", "conflict": False, "note": "",
+        }]}
+        fake_llm.set(lambda **kw: json.dumps(findings, ensure_ascii=False))
+        r = asyncio.run(review_report(
+            _run(takeaways=[{"text": "行业前景良好"}]), cfg=CFG, max_rounds=2
+        ))
+        assert r["status"] == "rework"
+        assert any(f["dim"] == "semantic" for f in r["fatal"])
+
+    def test_refute_still_fatal_regardless_of_evidence(self, fake_llm, monkeypatch):
+        # 被证据证伪（refute）永远致命，不受证据命中校验影响
+        monkeypatch.setattr(
+            "backend.stages.runner.load_context",
+            lambda rid: "肿瘤治疗领域规模约4800亿元",
+        )
+        findings = {"findings": [{
+            "claim": "肿瘤规模达10000亿元",
+            "verdict": "refute", "load_bearing": True, "confidence": "high",
+            "evidence": "来源显示4800亿", "conflict": True, "note": "数字矛盾",
+        }]}
+        fake_llm.set(lambda **kw: json.dumps(findings, ensure_ascii=False))
+        r = asyncio.run(review_report(
+            _run(takeaways=[{"text": "行业前景良好"}]), cfg=CFG, max_rounds=2
+        ))
+        assert r["status"] == "rework"
+        assert r["fatal_count"] >= 1
+        assert any(f.get("code") == "semantic_refute" for f in r["fatal"])
+
+    def test_empty_context_insufficient_is_fatal(self, fake_llm, monkeypatch):
+        # context 为空 → 证据池无任何素材 → insufficient 承重主张判致命
+        monkeypatch.setattr("backend.stages.runner.load_context", lambda rid: "")
+        findings = {"findings": [{
+            "claim": "市场规模将达万亿", "verdict": "insufficient",
+            "load_bearing": True, "confidence": "high",
+            "evidence": "", "conflict": False, "note": "",
+        }]}
+        fake_llm.set(lambda **kw: json.dumps(findings, ensure_ascii=False))
+        r = asyncio.run(review_report(
+            _run(takeaways=[{"text": "行业前景良好"}]), cfg=CFG, max_rounds=2
+        ))
+        assert r["status"] == "rework"
+        assert any(f["dim"] == "semantic" for f in r["fatal"])

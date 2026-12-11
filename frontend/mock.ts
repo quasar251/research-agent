@@ -21,7 +21,7 @@ export interface Citation {
   source: string;
   date: string;
   strength: EvidenceStrength;
-  /** 来源等级 P1-P5（P1/P2 权威，P3/P4 辅助）；demo 数据可为空 */
+  /** 来源等级（1/2/3 级，兼容历史 P1-P5）；demo 数据可为空 */
   grade?: string;
 }
 

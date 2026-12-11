@@ -1556,14 +1556,19 @@ function mergeLegacyReferences(sections: Section[]): Section[] {
   return out;
 }
 
-/** 头部指标用的调研计划：维度来自规划，时间范围来自维度/大纲里的年份区间 */
+/** 头部指标用的调研计划：维度来自规划，时间范围来自维度/大纲里的年份区间。
+ *  调研范围要求覆盖「过去 10 年 + 未来 5 年」：若正文年份区间不足，按当前年为基准
+ *  补足到 [当前-10, 当前+5]，避免只显示 1-2 年的窄区间误导读者。 */
 function timeRangeOf(texts: string[], fallbackYear: string): string {
   const years = (texts.join(' ').match(/(19|20)\d{2}/g) || [])
     .map((y) => parseInt(y, 10))
     .filter((y) => y >= 1990 && y <= 2100);
-  if (!years.length) return `${fallbackYear} 年`;
-  const min = Math.min(...years);
-  const max = Math.max(...years);
+  const now = parseInt(fallbackYear, 10);
+  const wantedStart = now - 10;
+  const wantedEnd = now + 5;
+  if (!years.length) return `${wantedStart}-${wantedEnd}`;
+  const min = Math.min(...years, wantedStart);
+  const max = Math.max(...years, wantedEnd);
   return min === max ? `${min} 年` : `${min}-${max}`;
 }
 

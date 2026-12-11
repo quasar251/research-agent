@@ -98,12 +98,13 @@
 }
 
 .welcome-kicker {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.24em;
   color: var(--accent);
   margin-bottom: 20px;
+  font-variant-numeric: tabular-nums;
 }
 
 .welcome-title {
@@ -263,13 +264,14 @@
 
 .edit-save,
 .edit-cancel {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 12px;
   padding: 4px 12px;
   border-radius: 6px;
   border: 1px solid var(--line-strong);
   color: var(--ink-dim);
   transition: all 0.15s;
+  font-variant-numeric: tabular-nums;
 }
 
 .edit-save {
@@ -348,15 +350,16 @@
 }
 
 .agent-domain {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10.5px;
   color: var(--ink-faint);
   margin-top: 2px;
 }
 
 .agent-time {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink-dim);
 }
 
@@ -474,9 +477,10 @@
 
 .updated {
   margin-left: auto;
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10.5px;
   color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
 }
 
 .swot-o .swot-cell-title, .ca-status.running {
@@ -540,16 +544,19 @@
 }
 
 .report-kicker {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 11px;
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
 
 .report-title {
   font-family: var(--serif);
-  font-size: clamp(28px, 3.4vw, 44px);
+  /* 下限须高于章节标题（核心结论 30px / 正文小节 27px），
+     否则窄视口与打印（vw 按纸张宽度折算）会退到下限导致层级倒置 */
+  font-size: clamp(32px, 3.4vw, 44px);
   font-weight: 400;
   line-height: 1.15;
   letter-spacing: -0.02em;
@@ -566,15 +573,16 @@
 }
 
 .report-updated {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10.5px;
   letter-spacing: 0.04em;
   color: var(--ink-faint);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .tag {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10.5px;
   letter-spacing: 0.06em;
   color: var(--ink-dim);
@@ -582,6 +590,7 @@
   border: 1px solid var(--line);
   padding: 3px 9px;
   border-radius: 4px;
+  font-variant-numeric: tabular-nums;
 }
 
 .report-summary {
@@ -657,11 +666,12 @@
 }
 
 .follow-title {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 11px;
   letter-spacing: 0.16em;
   color: var(--gold);
   margin-bottom: 14px;
+  font-variant-numeric: tabular-nums;
 }
 
 .takeaways ol {
@@ -703,7 +713,7 @@
 /* Evidence strength */
 .strength {
   display: inline-block;
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10px;
   letter-spacing: 0.04em;
   padding: 1px 6px;
@@ -711,6 +721,7 @@
   margin-left: 6px;
   vertical-align: 1px;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 /* 核心结论条目引用角标：对齐 report.html .cite（纯上标砖红文字，无底色块） */
@@ -741,7 +752,7 @@
 }
 
 .sec-index {
-  font-family: var(--serif);
+  font-family: var(--num);
   font-size: 28px;
   font-style: italic;
   font-weight: 400;
@@ -781,9 +792,30 @@
 .markdown-body a { color: var(--accent); text-decoration: none; border-bottom: 1px dashed var(--accent); }
 .markdown-body a:hover { opacity: 0.8; }
 .markdown-body strong { color: var(--ink); font-weight: 600; }
-.markdown-body table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; }
-.markdown-body th, .markdown-body td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; }
-.markdown-body th { background: var(--bg-elev); color: var(--ink); font-weight: 600; }
+/* 学术三线表：仅保留顶线、表头下线、底线三道横线，无竖线与格线 */
+.markdown-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 16px 0;
+  font-size: 13px;
+  border-top: 1.5px solid var(--ink, var(--border));
+  border-bottom: 1.5px solid var(--ink, var(--border));
+}
+.markdown-body th, .markdown-body td {
+  border: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  padding: 9px 12px;
+  text-align: left;
+}
+.markdown-body th {
+  background: transparent;
+  color: var(--ink);
+  font-weight: 600;
+  border-bottom: 1px solid var(--ink, var(--border));
+}
+.markdown-body tr:last-child td { border-bottom: none; }
+.markdown-body thead tr:first-child th:first-child,
+.markdown-body tbody tr > td:first-child { text-align: left; }
 .markdown-body blockquote { border-left: 3px solid var(--accent); margin: 12px 0; padding: 6px 14px; color: var(--ink-dim); }
 .markdown-body code { background: var(--bg-elev); padding: 2px 5px; border-radius: 3px; font-family: 'IBM Plex Mono', monospace; font-size: 13px; }
 .markdown-body pre { background: var(--bg-elev); padding: 12px; border-radius: 6px; overflow-x: auto; }
@@ -820,11 +852,12 @@
 }
 
 .markdown-body .ref-title {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10.5px;
   letter-spacing: 0.16em;
   color: var(--accent);
   margin-bottom: 10px;
+  font-variant-numeric: tabular-nums;
 }
 
 .markdown-body .ref-list ol {
@@ -846,16 +879,17 @@
 .markdown-body .ref-list li::before {
   counter-increment: refn;
   content: '[' counter(refn) ']';
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 11px;
   color: var(--accent);
   position: absolute;
   left: 0;
   top: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .markdown-body .ref-link {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10px;
   color: var(--ink-faint);
   text-decoration: none;
@@ -864,6 +898,7 @@
   padding: 1px 6px;
   margin-left: 6px;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .markdown-body .ref-link:hover {
@@ -872,11 +907,12 @@
 }
 
 .markdown-body .ref-date {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10.5px;
   color: var(--ink-faint);
   margin-left: 6px;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 /* 流式追问回答：段落排版（LLM 自带 1./2. 编号，不再叠加列表序号） */

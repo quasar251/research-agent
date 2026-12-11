@@ -41,15 +41,15 @@ description: 把 LLM 产出的 markdown 报告规范化为标准结构化报告�
 ## 解析步骤（固定流程，顺序不可乱）
 
 1. **剥标题序号**：模型常把 prompt 编号抄进标题（`## 3. 市场规模`），统一剥掉，序号交给排版层。**必须在抽取 takeaways / 参考文献之前做**，否则章节匹配会错位。
-2. **抽核心结论**：从「核心结论 / 关键结论 / 要点」类章节抽取 `takeaways`。
+2. **抽核心结论**：从「核心结论 / 关键结论 / 要点」类章节抽取 `takeaways`；列表项优先，整段文字先按「第X，」拆条，并剥掉「本章核心判断：」等误加的前缀标签（`_strip_takeaway_prefix`）。
 3. **剥离「参考资料」章**：把正文里的参考资料条目单独抽出（`ref_items`），稍后与后端解析的 `refs` 合并成一份清单，避免重复。
 4. **剥离重复章节**：正文里已由前端独立展示区（摘要卡片 / KEY TAKEAWAYS / REF 引用区）渲染的同名章节要剔除，避免内容重复。
-5. **剥离 chart-spec 围栏**：LLM 直出的 `chart-spec` / `charts` JSON 围栏已单独提取为 `charts`，留在正文会显示成原始 JSON，需剔除。
+5. **剥离 chart-spec 围栏**：LLM 直出的 `chart-spec` / `charts` JSON 围栏已单独提取为 `charts`，留在正文会显示成原始 JSON，需剔除；同一批图被模型重复输出到多个围栏时按「类型+标题+数据」去重，避免前端重复渲染。
 6. **markdown → HTML**：支持 tables / fenced_code。
-7. **角标链接化**：正文 `[n]` 角标按 `sources` 对齐到参考文献，生成可跳转链接（`_linkify_inline_citations`）。
+7. **角标链接化**：正文 `[n]` 角标按 `sources` 对齐到参考文献，生成可跳转链接（`_linkify_inline_citations`）；若正文没写「参考文献」章、`refs` 由 sources 兜底，则再用 `_linkify_plain_citation_numbers` 以兜底清单为编号基准补链接化，避免正文 `[n]` 残留纯文本。
 8. **参考文献兜底**：`refs` 为空但 `sources` 非空时，用 sources 生成参考文献清单，保证报告末尾有「参考资料」。
 9. **摘要数字编号化**：摘要里的引用替换为 `[n]`，与正文一致。
-10. **图表兜底**：无 charts 时从正文真实数值生成至少一张（不允许报告零图表）。
+10. **图表兜底**：无 chart-spec 时先把报告里每个数值清晰的表格各转成一张图（`_tables_to_charts`，疑似评分/文本列跳过），仍无则从正文真实数值按单位分桶补图（`_fallback_chart`）；保证报告不为零图表。
 11. **组装结构体检**：调用 schema-check 得到 `structure`，本 skill 只并入、不判 fatal、不改判定（见 `report-structure-schema-check`）。
 
 ## 判断原则
@@ -71,7 +71,7 @@ description: 把 LLM 产出的 markdown 报告规范化为标准结构化报告�
 
 - 实现主体：`backend/stages/report_mapper.py`
   - 主入口：`markdown_to_real_report(markdown_text, sources, query, context, depth)`（纯函数，无副作用）；
-  - 子步骤：`_strip_heading_numbers` / `_extract_takeaways` / `_extract_reference_items` / `_strip_sections` / `_strip_chart_blocks` / `_linkify_inline_citations` / `_refs_from_sources` / `_build_reference_section` / `_extract_summary` / `_extract_charts` / `_fallback_chart`；
+  - 子步骤：`_strip_heading_numbers` / `_extract_takeaways`（含 `_strip_takeaway_prefix`）/ `_extract_reference_items` / `_strip_sections` / `_strip_chart_blocks` / `_linkify_inline_citations`（兜底路径再接 `_linkify_plain_citation_numbers`）/ `_refs_from_sources` / `_build_reference_section` / `_extract_summary` / `_extract_charts` / `_tables_to_charts` / `_fallback_chart`；
   - 结构体检：`_check_structure(html, depth, ...)` 委托 `backend/report_spec.py` 的 `check_report`（见 `report-structure-schema-check`）。
 - 前端契约：`frontend/` 的 RealReport / `report.ts`（markdown 分支用 innerHTML 渲染 `kind=markdown` 的 section）。
 - 调用方：报告撰写完成、审查前置阶段（`backend/api/sse.py` 的 report 阶段）产出 `run.report`。

@@ -35,7 +35,7 @@
 }
 
 .sidebar-toggle {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 13px;
   line-height: 1;
   color: var(--ink-dim);
@@ -43,6 +43,7 @@
   border-radius: 8px;
   padding: 6px 9px;
   transition: all 0.2s;
+  font-variant-numeric: tabular-nums;
 }
 
 .sidebar-toggle:hover, .compare-btn:hover, .theme-btn:hover, .follow-chip:hover {
@@ -93,24 +94,26 @@
 }
 
 .brand-sub {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--ink-faint);
   margin-top: 3px;
+  font-variant-numeric: tabular-nums;
 }
 
 .demo-badge {
   margin-top: 16px;
   align-self: flex-start;
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10px;
   letter-spacing: 0.12em;
   color: var(--gold);
   border: 1px solid rgba(215, 164, 92, 0.4);
   padding: 4px 9px;
   border-radius: 3px;
+  font-variant-numeric: tabular-nums;
 }
 
 .new-btn {
@@ -134,8 +137,9 @@
 }
 
 .new-btn .plus {
-  font-family: var(--mono);
+  font-family: var(--num);
   color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
 
 .history {
@@ -146,7 +150,7 @@
 }
 
 .history-label {
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -154,6 +158,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* 「管理」入口：低调的文字按钮，靠右 */
@@ -161,11 +166,12 @@
   margin-left: auto;
   padding: 2px 6px;
   border-radius: 5px;
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 12px;
   letter-spacing: 0.1em;
   color: var(--ink-faint);
   transition: color 0.15s, background 0.15s;
+  font-variant-numeric: tabular-nums;
 }
 
 .batch-convs:hover {
@@ -237,7 +243,7 @@
 .history-item {
   position: relative;
   border-radius: 8px;
-  border: 1px solid transparent;
+  border: 1px solid var(--line);
   /* 默认自带一层半透明底色（悬停态的透明版），悬停时加深 */
   background: color-mix(in srgb, var(--bg-elev) 80%, transparent);
   transition: background 0.2s, border-color 0.2s;
@@ -249,6 +255,12 @@
 }
 
 .history-item.active {
+  /* 暗色（默认主题）：选中态填充与描边都加重，避免与默认卡片底色过于接近 */
+  background: rgba(196, 75, 60, 0.28);
+  border-color: rgba(196, 75, 60, 0.65);
+}
+/* 浅色模式：选中态回归柔和淡粉，保持原有克制观感 */
+[data-theme='light'] .history-item.active {
   background: var(--accent-soft);
   border-color: rgba(196, 75, 60, 0.35);
 }
@@ -315,13 +327,14 @@
   height: 18px;
   display: grid;
   place-items: center;
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 11px;
   line-height: 1;
   color: var(--ink-faint);
   border-radius: 5px;
   opacity: 0;
   transition: all 0.2s;
+  font-variant-numeric: tabular-nums;
 }
 
 .history-item:hover .hi-del, .ww-word {
@@ -344,9 +357,10 @@
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10px;
   color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
 }
 
 .sidebar-foot {
@@ -355,9 +369,10 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-family: var(--mono);
+  font-family: var(--serif);
   font-size: 10.5px;
   color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
 }
 
 .sidebar-foot .dot {
@@ -420,19 +435,144 @@
 }
 
 .crumb {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 11px;
   letter-spacing: 0.1em;
   color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.crumb:empty {
+  display: none;
+}
+
+/* ---------------- Topbar 中部装饰（Linear/Vercel 式克制：单一焦点 + 微动效） ---------------- */
+.topbar-decor {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 32px;
+  color: var(--ink-faint);
+  user-select: none;
+}
+
+/* 两侧渐隐细线：只作衬托，几乎不可见 */
+.topbar-decor .decor-line {
+  position: relative;
+  flex: 1;
+  max-width: 180px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.decor-line-l {
+  background: linear-gradient(90deg, transparent, var(--line-strong));
+}
+
+.decor-line-r {
+  background: linear-gradient(90deg, var(--line-strong), transparent);
+}
+
+/* 亮点一：细线上一缕金色流光缓缓掠过（约 7s 一轮，平时是安静的细线） */
+.decor-sweep {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 56px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  opacity: 0;
+  animation: decor-sweep 7s ease-in-out infinite;
+}
+
+.decor-sweep-l {
+  animation-delay: 0s;
+}
+
+.decor-sweep-r {
+  animation-delay: 0.4s;
+}
+
+@keyframes decor-sweep {
+  0% {
+    transform: translateX(-60px);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  46% {
+    transform: translateX(180px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(180px);
+    opacity: 0;
+  }
+}
+
+/* 焦点：lucide radar 图标（开源 MIT），金色圆心缓慢呼吸 */
+.decor-radar {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+
+.decor-radar .decor-core {
+  fill: var(--gold);
+  stroke: none;
+  animation: decor-breathe 3.2s ease-in-out infinite;
+}
+
+@keyframes decor-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* 字标：小号衬线大写，宽字距，编辑部气质（Mercury 式 editorial polish） */
+.decor-word {
+  font-family: var(--serif);
+  font-size: 10px;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  white-space: nowrap;
+  transform: translateX(0.16em); /* 补偿末字符字距，视觉居中 */
+}
+
+@media (max-width: 900px) {
+  .topbar-decor {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .decor-sweep {
+    animation: none;
+  }
+  .decor-radar .decor-core {
+    animation: none;
+    opacity: 0.8;
+  }
 }
 
 .status {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 11px;
   color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
 }
 
 .status-dot {
@@ -561,6 +701,12 @@
   /* 关闭吸顶/毛玻璃等屏幕专属效果，保留报告自身配色 */
   .report-page-bar {
     position: static !important;
+  }
+
+  /* 打印时 vw 按纸张宽度折算会让 clamp 退到下限，这里显式固化标题字号，
+     保证「报告标题 > 核心结论(30px) > 正文小节(27px)」的层级不倒置 */
+  .report-title {
+    font-size: 34px !important;
   }
 
   * {

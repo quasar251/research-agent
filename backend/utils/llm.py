@@ -8,7 +8,6 @@ from __future__ import annotations
 import logging
 import os
 from typing import Any
-import asyncio
 
 from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.prompts import PromptTemplate
@@ -116,50 +115,47 @@ async def create_chat_completion(
 
     provider = get_llm(llm_provider, **provider_kwargs)
     response = ""
-    # create response
+    # 重试 + 熔断（docs/fallback.md §3.1 / §4）：
+    # - 鉴权类 FATAL 立即失败，不再白等退避；
+    # - 瞬时类退避重试，连续失败触发熔断（熔断期内直接判失败，由上层走降级链）；
+    # - 流式 + websocket 场景不重试（连接已建立，重试无意义）。
+    from .resilience import _DEFAULT_BREAKER, with_retry
+
+    breaker_key = (llm_provider, model)
     max_attempts = 1 if (stream and websocket is not None) else 10
-    last_exception: Exception | None = None
-    for attempt in range(1, max_attempts + 1):
-        try:
-            response = await provider.get_chat_response(
-                messages, stream, websocket, **kwargs
-            )
-        except Exception as exc:
-            last_exception = exc
-            logging.getLogger(__name__).warning(
-                f"LLM request failed (attempt {attempt}/{max_attempts}): {exc}"
-            )
-            if attempt < max_attempts:
-                await asyncio.sleep(min(2 ** (attempt - 1), 8))
-                continue
-            break
 
-        if not response:
-            last_exception = RuntimeError("Empty response from LLM provider")
-            logging.getLogger(__name__).warning(
-                f"LLM returned empty response (attempt {attempt}/{max_attempts})"
-            )
-            if attempt < max_attempts:
-                await asyncio.sleep(min(2 ** (attempt - 1), 8))
-                continue
-            break
+    async def _call() -> str:
+        result = await provider.get_chat_response(messages, stream, websocket, **kwargs)
+        if not result:
+            # 空响应视为瞬时失败，交由重试处理（对齐原「空响应也重试」的行为）
+            raise RuntimeError("Empty response from LLM provider")
+        return result
 
-        if cost_callback:
-            llm_costs = calculate_llm_cost(
-                llm_provider=llm_provider,
-                model=model,
-                input_content=str(messages),
-                output_content=response,
-                response_metadata=provider.last_response_metadata,
-                usage_metadata=provider.last_usage_metadata,
-                request_options=provider_kwargs,
-            )
-            cost_callback(llm_costs)
+    try:
+        response = await with_retry(
+            _call,
+            breaker=_DEFAULT_BREAKER,
+            key=breaker_key,
+            max_retries=max_attempts - 1,
+            idempotent=True,
+        )
+    except Exception:
+        logging.getLogger(__name__).error(f"Failed to get response from {llm_provider} API")
+        raise RuntimeError(f"Failed to get response from {llm_provider} API")
 
-        return response
+    if cost_callback:
+        llm_costs = calculate_llm_cost(
+            llm_provider=llm_provider,
+            model=model,
+            input_content=str(messages),
+            output_content=response,
+            response_metadata=provider.last_response_metadata,
+            usage_metadata=provider.last_usage_metadata,
+            request_options=provider_kwargs,
+        )
+        cost_callback(llm_costs)
 
-    logging.error(f"Failed to get response from {llm_provider} API")
-    raise RuntimeError(f"Failed to get response from {llm_provider} API") from last_exception
+    return response
 
 
 async def construct_subtopics(

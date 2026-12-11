@@ -57,15 +57,15 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
         key="summary",
         title="执行摘要",
         scope="common",
-        form="核心指标 + 一段摘要（全文浓缩，供决策者快速阅读）",
-        form_brief="主题一句定性 + 市场规模 + 3年CAGR + 一句核心判断",
+        form="一段浓缩摘要，必须覆盖：当前市场规模 + 预测期 CAGR + 最大细分或头部玩家 + 一句核心判断",
+        form_brief="主题一句定性 + 市场规模 + 3年CAGR + 最大细分/头部 + 一句核心判断",
         keywords=("执行摘要", "摘要"),
     ),
     ChapterSpec(
         key="method",
-        title="研究方法与证据分级",
+        title="研究方法、证据分级与关键假设",
         scope="deep",
-        form="信源分级（1/2/3 级）+ 证据强度标注（实锤/推断/共识/分歧）",
+        form="信源三档分级（1 级权威可信 / 2 级参考辅助 / 3 级低质拒收，写清每档包含的来源类型）+ 关键预测假设与口径说明（基期、增速假设、口径、数据源）",
         keywords=("研究方法", "证据分级", "信源"),
         required=False,
         required_deep=True,  # 深报下缺失即进建议清单（可溯源承诺的前置）
@@ -74,8 +74,8 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
         key="takeaways",
         title="核心结论",
         scope="common",
-        form="3-4 条结论，每条标注证据强度与引用编号",
-        form_brief="3 条结论，每条标注证据强度与引用编号",
+        form="3-4 条结论，每条一行无序列表（- 开头）、独立成句、自带 [n] 引用，不写段落、不加前缀标签",
+        form_brief="3 条结论，每条一行无序列表（- 开头）、独立成句、自带 [n] 引用，不写段落、不加前缀标签",
         keywords=("核心结论", "关键结论", "核心要点", "要点"),
     ),
     ChapterSpec(
@@ -89,49 +89,67 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
     ),
     ChapterSpec(
         key="market",
-        title="市场规模与增长",
+        title="市场规模与增长预测",
         scope="common",
-        form="历年规模 + 预测 + CAGR + 供需 + 折线图",
-        form_brief="速览：当年规模 + 3年CAGR + 折线图 + 2-3 行说明（不展开供需/预测分项）",
+        form="历年规模 + 预测 + CAGR + 供需 + 趋势图（折线/柱状）",
+        title_brief="市场速览",
+        form_brief="速览：当年规模 + 3年CAGR + 最大细分 + 折线图 + 2-3 行说明（不展开供需/预测分项）",
         charts=("trend",),
-        keywords=("市场规模", "规模", "景气度"),
+        keywords=("市场规模", "规模", "景气度", "增长预测", "市场速览"),
     ),
     ChapterSpec(
         key="chain",
-        title="产业链图谱",
+        title="产业链图谱与价值分布",
         scope="deep",
-        form="要点清单（上中下游 + 价值分布 + 壁垒）",
-        keywords=("产业链",),
+        form="要点清单（上中下游 + 价值分布 + 壁垒环节）",
+        keywords=("产业链", "价值分布"),
         required=False,
         required_deep=False,  # 深报推荐：素材充分才出，缺失只提示未覆盖
     ),
     ChapterSpec(
         key="competition",
-        title="竞争格局",
+        title="竞争格局与进入壁垒",
         scope="common",
-        form="头部份额 + 集中度 + 波特五力 + 条形图",
+        form="头部份额 + 集中度 + 护城河/波特五力 + 条形图",
+        title_brief="竞争速览",
         form_brief="速览：头部 3-5 家份额 + 条形图 + 一句格局判断 + 2-3 行说明",
         charts=("compare",),
-        keywords=("竞争格局", "市场份额", "集中度"),
+        keywords=(
+            "竞争格局",
+            "市场份额",
+            "集中度",
+            "进入壁垒",
+            "护城河",
+            "竞争速览",
+        ),
     ),
     ChapterSpec(
         key="trend",
-        title="趋势研判",
+        title="趋势研判与结构性变化",
         scope="deep",
-        form="要点清单（演进方向 + 结构性变化）",
-        keywords=("趋势", "演进", "研判"),
+        form="要点清单（演进方向 + 结构性变化 + 技术路线）",
+        keywords=("趋势", "演进", "研判", "结构性变化"),
         required=False,
         required_deep=False,
     ),
     ChapterSpec(
+        key="assumptions",
+        title="关键假设与预测口径",
+        scope="deep",
+        form="基期 + 增速假设 + 统计口径 + 数据来源 + 敏感性分析（素材不足时可并入「研究方法」章）",
+        keywords=("关键假设", "预测口径", "假设", "敏感性"),
+        required=False,
+        required_deep=False,  # 深报推荐：弹性，可并入方法章
+    ),
+    ChapterSpec(
         key="risk",
-        title="风险提示",
+        title="风险提示与应对",
         scope="common",
-        form="要点清单 / 风险矩阵（关键风险 + 制约因素）",
+        form="风险（可能性/影响）+ 每条对应应对措施，可用风险矩阵或表格呈现",
         title_brief="风险与机会",
-        form_brief="双栏要点：关键风险 2-3 条 + 潜在机会 2-3 条",
+        form_brief="双栏要点：关键风险 2-3 条（含应对）+ 潜在机会 2-3 条",
         charts=("risk",),
-        keywords=("风险", "挑战", "机会"),
+        keywords=("风险", "挑战", "机会", "应对"),
         simple=True,  # 简报保留风险章（独立成「风险与机会」），简版共 7 章
     ),
     ChapterSpec(
@@ -145,12 +163,21 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
         required_deep=False,
     ),
     ChapterSpec(
+        key="catalysts",
+        title="跟踪指标与未来催化剂",
+        scope="deep",
+        form="先行指标 + 改变判断的催化剂（向上/向下）+ 需跟踪的数据节点",
+        keywords=("跟踪指标", "催化剂", "先行指标"),
+        required=False,
+        required_deep=False,  # 深报推荐：弹性
+    ),
+    ChapterSpec(
         key="conclusion",
-        title="结论与建议",
+        title="结论与行动建议",
         scope="common",
-        form="文字段落（结论 + 投资评级 + 可执行建议）",
-        form_brief="一句结论 + 2 条可执行建议 + 关键风险与机会各 1-2 条（并入风险提示）",
-        keywords=("结论与建议", "结论和建议", "结论及建议", "结论", "建议"),
+        form="结论浓缩 + 分优先级（立即 / 短期 / 中期）的可执行建议",
+        form_brief="一句结论 + 2 条优先建议（标立即/短期）",
+        keywords=("结论与建议", "结论和建议", "结论及建议", "结论与行动建议", "行动建议", "结论", "建议"),
     ),
     ChapterSpec(
         key="references",
@@ -179,16 +206,54 @@ CITATION_RULES = (
 )
 
 CHART_RULES = (
-    "- 报告必须至少包含 1 张图表；按数据形态选择最合适的图表类型：\n"
-    "  · 规模绝对值 + 增速/渗透率 → trend（折线/面积趋势，可含预测）；\n"
-    "  · 区域/渠道/客群 TopN 排名、头部对比 → compare（条形对比）；\n"
-    "  · 占比构成 → share（环形图）；阶段演进/路线 → timeline（路线图）；\n"
-    "  · 5-8 个维度的综合能力对比（企业与竞品评分） → radar（能力雷达）；\n"
-    "  · 层级逐级流失（转化、TAM-SAM-SOM） → funnel（漏斗图）；\n"
-    "  · 玩家份额 × 增速 × 体量三维对比 → bubble（竞争气泡图）。\n"
-    "- 图表数据必须来自正文中的真实数字，不要臆造；若正文缺少集中表格，也要把零散数值整理成一张图表呈现；\n"
-    "- 在报告正文之后、参考文献之前，用 ```chart-spec 代码块输出图表数据（JSON），前端据此渲染；"
-    "格式见下方示例。"
+    "- 图表数量是硬性要求：深度报告至少 4 张、简报至少 2 张；每个含数据的正文一级章节都要配图，"
+    "不要只在结尾放一张凑数。\n"
+    "- 市场规模/增长类 trend 图必须覆盖「过去 10 年（历史）+ 未来 5 年（预测）」的时间跨度，"
+    "即从当前年份往前至少 10 年到往后至少 5 年，历史段用真实数据、预测段标注为预测值；"
+    "不要把趋势图压缩到 1-2 年。\n"
+    "- 按章节对应配图（type 只能取下列之一）：\n"
+    "  · 市场规模与增长预测 / 市场速览 → trend（规模或增速趋势，可含预测）；\n"
+    "  · 细分结构、产品/渠道/客群占比 → share（环形占比）；\n"
+    "  · 竞争格局与进入壁垒 / 竞争速览 → compare（头部份额条形）或 bubble（份额×增速×体量）；\n"
+    "  · 产业链价值分布 → compare 或 share；多维度能力/管线对比 → radar（5-8 个 0-100 维度）；\n"
+    "  · 转化或逐级流失 → funnel；演进路线 → timeline。\n"
+    "- 风险矩阵、优劣势四象限用正文表格与文字呈现，不要放进 chart-spec（type 不支持这两类）。\n"
+    "- 图表数据必须来自正文中的真实数字，不要臆造；数值零散时先整理成图表再呈现；\n"
+    "- 在报告正文之后、参考文献之前，用 ```chart-spec 代码块集中输出所有图表（一个代码块可含多张，"
+    "JSON 结构见示例）；漏掉任何一张已规划的图都视为不合格。"
+)
+
+# 结构写作规则：对齐券商研报 / 咨询报告的专业范式（结论前置、每章有判断、风险配应对、建议分优先级）
+FORMAT_RULES = (
+    "- 调研时间范围是硬性要求：必须覆盖「过去 10 年 + 未来 5 年」，"
+    "即市场规模、增长趋势、政策与竞争等关键维度都要给出至少近 10 年的历史回顾，"
+    "并对未来 5 年作出预测（标注预测口径）；切忌只覆盖当前 1-2 年。\n"
+    "- 正文论证章节（## 一级章节，即除「执行摘要」「核心结论」之外的章节）开头先写一句加粗的本章核心判断，"
+    "直接用 **...** 包裹判断本身（如 **审核提速与医保控费将重塑竞争格局。**），"
+    "不要写「本章核心判断：」这类前缀标签；\n"
+    "- 「执行摘要」写成一段连贯摘要，不写 Action Title；\n"
+    "- 「核心结论」必须用 3-4 条无序列表（每条以 - 开头）给出彼此独立的结论句，每条自带 [n] 引用编号；"
+    "禁止写成整段文字、禁止「第一/第二」式行文、禁止加任何前缀标签或小标题；\n"
+    "- 「执行摘要」必须覆盖四个要素：当前市场规模、预测期 CAGR、最大细分或头部玩家、一句核心判断；\n"
+    "- 「风险」章：每条风险须配套一句应对措施（建议用表格：风险 | 可能性 | 影响 | 应对）；\n"
+    "- 「结论与行动建议」章：建议须按「立即 / 短期 / 中期」标注优先级；\n"
+    "- 原有规则不变：正文 [n] 编号引用、末尾编号参考文献、满足图表数量要求。"
+)
+
+FORMAT_RULES_EN = (
+    "- The research time horizon is a hard requirement: it MUST span 'the past 10 years + the next 5 years' — "
+    "give at least 10 years of historical review on market size, growth trends, policy and competition, "
+    "and forecast the next 5 years (label the forecast basis); never restrict coverage to the current 1-2 years;\n"
+    "- Each body argument section (## heading, i.e. every section except the executive summary and key takeaways) "
+    "must open with one bold sentence stating the chapter's key takeaway (Action Title), wrapped in **...** — "
+    "state the judgment directly, without a literal label such as 'Key takeaway:';\n"
+    "- The executive summary is one cohesive paragraph, with no Action Title;\n"
+    "- The key takeaways section MUST be 3-4 bullet points (each starting with -), each a self-contained conclusion "
+    "with its own [n] citation; do NOT write it as prose, no 'first/second' narrative, no prefix label or subheading;\n"
+    "- The executive summary must cover: current market size, forecast-period CAGR, the largest segment or leading player, and a one-sentence core judgment;\n"
+    "- In the risk chapter, each risk must be paired with one mitigation sentence (a table: risk | likelihood | impact | response is recommended);\n"
+    "- In the conclusion & recommendations chapter, recommendations must be tagged by priority (immediate / short-term / mid-term);\n"
+    "- Existing rules still apply: numeric [n] in-text citations, numbered reference list, required number of charts."
 )
 
 # chart-spec 代码块的 JSON 结构示例（与后端 report_mapper._extract_chart_spec / 前端 report.ts 对齐）
@@ -290,23 +355,29 @@ def spec_prompt_block(
     if (language or "").lower().startswith("ch"):
         return (
             "【报告格式规范（必须遵守，违反即不合格）】\n"
-            "★ 硬性要求：正文引用必须是 [n] 数字编号；参考文献必须是「[n] 机构/作者 (年份). 标题. [原文](url)」编号清单；报告至少含 1 张图表。\n"
+            "★ 硬性要求：正文引用必须是 [n] 数字编号；参考文献必须是「[n] 机构/作者 (年份). 标题. [原文](url)」编号清单；"
+            "深度报告至少 4 张图、简报至少 2 张图，统一用 ```chart-spec 输出；"
+            "调研时间范围必须覆盖「过去 10 年 + 未来 5 年」（近 10 年历史 + 未来 5 年预测）。\n"
             f"{skeleton_block}"
             f"{CITATION_RULES}\n"
             f"{CHART_RULES}\n"
+            f"{FORMAT_RULES}\n"
             f"chart-spec 示例：\n{CHART_SPEC_EXAMPLE}\n"
             "- 章节标题不要自带「1.」「2.」「一、」这类序号（序号由排版自动生成）；"
             "不要写目录；不要写与正文重复的摘要段落。"
         )
     return (
         "[REPORT FORMAT SPEC (must follow — violations fail)]\n"
-        "★ HARD REQUIREMENTS: in-text citations must be numeric [n]; the reference list must be a numbered 1. 2. 3. list; the report must include at least 1 chart.\n"
+        "★ HARD REQUIREMENTS: in-text citations must be numeric [n]; the reference list must be a numbered list; "
+        "the report must include at least 4 charts (deep) / 2 charts (simple), all emitted in a ```chart-spec block; "
+        "the research time horizon MUST span the past 10 years + the next 5 years (10-year history + 5-year forecast).\n"
         f"{skeleton_block_en}"
+        f"{FORMAT_RULES_EN}\n"
         "- Use numeric in-text citations like [1][2]; the same source keeps the same number.\n"
         "- Never write '(Publisher, Year)' or '（机构，年份）' inside the running text.\n"
         "- End the report with a 'References' chapter listing every cited source as a numbered list (1. 2. 3.), ordered by citation number; do NOT use bullet points.\n"
-        "- The report MUST contain at least one chart based on real numbers from the report body. Output chart data in a ```chart-spec fenced JSON block.\n"
-        "- Pick the chart type by data shape: absolute size + growth → trend; TopN ranking / head-to-head → compare; composition → share; staged evolution → timeline; multi-dimension capability scores (5-8 axes, 0-100) → radar; stage-by-stage attrition → funnel; share × growth × size → bubble.\n"
+        "- Charts are mandatory: at least 4 for a deep report / 2 for a simple report; add one chart to every data-bearing section. Output ALL chart data in ONE ```chart-spec fenced JSON block (it may hold multiple charts) — missing any planned chart fails.\n"
+        "- Pick the chart type by data shape / chapter: market size & growth → trend; segment/segment-share composition → share; competitive landscape → compare (share bars) or bubble; value-chain distribution → compare/share; multi-dimension capability (5-8 axes, 0-100) → radar; stage-by-stage attrition → funnel; staged evolution → timeline. Do NOT use chart spec for risk matrices or SWOT quadrants (render those as tables/text).\n"
         "- Do NOT prefix section headings with numbers like '1.' '2.' (numbering is generated by the layout); no table of contents; no duplicated summary paragraph."
     )
 
@@ -378,12 +449,17 @@ def check_report(
     has_takeaways: bool = False,
     has_references: bool = False,
     depth: str = "deep",
+    extra: Sequence[str] = (),
 ) -> dict:
     """体检一份报告：必需要素是否齐备 + 推荐主题覆盖度。
 
     必需要素（摘要 / 核心结论 / 参考文献）与主题无关，缺失即判定不通过；
     推荐主题（市场规模、竞争格局…）只是行业调研的常见骨架，任意主题的报告
     都可能用别的章节名，因此只统计覆盖度，不作为失败项。
+
+    Args:
+        extra: 正文之外单独渲染的区块标题（如「执行摘要」「核心结论」「参考文献」），
+            参与覆盖度统计，避免已存在的内容被误报为未覆盖。
 
     Returns:
         {"ok", "invariants", "missing", "suggested", "coverage", "matched", "depth"}
@@ -398,7 +474,7 @@ def check_report(
         for key, label in INVARIANTS
     ]
     missing = [i["label"] for i in invariants if not i["ok"]]
-    covered = match_chapters(headings, depth=depth)
+    covered = match_chapters(headings, depth=depth, extra=extra)
     return {
         "ok": not missing,
         "invariants": invariants,

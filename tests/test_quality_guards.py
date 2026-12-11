@@ -22,34 +22,33 @@ from backend.stages.quality_guards import (  # noqa: E402
 
 
 class TestGradeSource:
-    def test_p1_official(self):
+    def test_tier1_official(self):
         g = grade_source("https://www.miit.gov.cn/xxx", "工信部文件")
-        assert g["grade"] == "P1" and g["decision"] == "accept"
+        assert g["grade"] == "1" and g["decision"] == "accept"
 
-    def test_p1_filing_by_title(self):
+    def test_tier1_filing_by_title(self):
         g = grade_source("https://example.com/report.pdf", "宁德时代2025年年度报告")
-        assert g["grade"] == "P1"
+        assert g["grade"] == "1"
 
-    def test_p2_research(self):
+    def test_tier1_research(self):
         g = grade_source("https://arxiv.org/abs/2401.12345")
-        assert g["grade"] == "P2" and g["decision"] == "accept"
+        assert g["grade"] == "1" and g["decision"] == "accept"
 
-    def test_p3_media(self):
+    def test_tier2_media(self):
         g = grade_source("https://www.reuters.com/article/x")
-        assert g["grade"] == "P3" and g["decision"] == "accept"
+        assert g["grade"] == "2" and g["decision"] == "accept"
 
-    def test_p4_self_media_downgrade(self):
+    def test_tier2_self_media_accept(self):
         g = grade_source("https://mp.weixin.qq.com/s/abc")
-        assert g["grade"] == "P4" and g["decision"] == "downgrade"
+        assert g["grade"] == "2" and g["decision"] == "accept"
 
-    def test_p5_baike_reject(self):
+    def test_tier3_baike_reject(self):
         g = grade_source("https://baike.baidu.com/item/x")
-        assert g["grade"] == "P5" and g["decision"] == "reject"
+        assert g["grade"] == "3" and g["decision"] == "reject"
 
-    def test_unknown_downgrade_not_upgrade(self):
+    def test_unknown_defaults_to_tier2_not_rejected(self):
         g = grade_source("https://some-unknown-site.example.com/a")
-        assert g["grade"] == "P4" and g["decision"] == "downgrade"
-        assert "未识别" in g["reason"]
+        assert g["grade"] == "2" and g["decision"] == "accept"
 
     def test_grade_sources_split(self):
         kept, rejected = grade_sources(
@@ -58,8 +57,8 @@ class TestGradeSource:
                 {"url": "https://wenku.baidu.com/b", "title": "文档"},
             ]
         )
-        assert len(kept) == 1 and kept[0]["grade"] == "P1"
-        assert len(rejected) == 1 and rejected[0]["grade"] == "P5"
+        assert len(kept) == 1 and kept[0]["grade"] == "1"
+        assert len(rejected) == 1 and rejected[0]["grade"] == "3"
 
 
 # ---------------------------------------------------------------------------
@@ -122,10 +121,11 @@ class TestValidateReferenceFormat:
         out = validate_reference_format(refs)
         assert out["ok"] and out["issue_count"] == 0
 
-    def test_missing_bracket_prefix_fatal(self):
+    def test_numeric_prefix_stripped_not_fatal(self):
+        # 编号前缀由渲染层统一生成/重排，原始 label 自带 "1. " 不算错误
         refs = [{"label": "1. 中研普华 (2026). 行业全景. [原文](https://x.com/a)", "url": "https://x.com/a"}]
         out = validate_reference_format(refs)
-        assert not out["ok"] and out["fatal"][0]["issue"] == "编号前缀缺失"
+        assert out["ok"] and out["issue_count"] == 0
 
     def test_missing_url_fatal(self):
         refs = [{"label": "[1] 中研普华 (2026). 行业全景. 原文", "url": ""}]

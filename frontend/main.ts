@@ -144,8 +144,14 @@ function realItemHtml(r: (typeof realHistory)[number]): string {
   const label = REAL_STATUS_LABEL[r.status] ?? r.status;
   // 调研深度（后端记录 simple / deep）
   const depthLabel = r.depth === 'simple' ? '简版' : '深度';
+  // 选中态：当前路由正在查看该 run（调研过程卡 / 报告阅读页）时高亮砖红
+  const route = currentRoute();
+  const active =
+    (route.name === 'research' || route.name === 'report') && route.id === r.run_id
+      ? ' active'
+      : '';
   return `
-    <div class="history-item${batchClass(r.run_id)}" data-realrun="${r.run_id}">
+    <div class="history-item${active}${batchClass(r.run_id)}" data-realrun="${r.run_id}">
       ${checkHtml(r.run_id)}
       <button class="hi-body" data-realrun="${r.run_id}" title="点击载入此调研">
         <div class="hi-top">
@@ -337,7 +343,13 @@ function shell(): string {
         <header class="topbar">
           <div class="topbar-left">
             <button class="sidebar-toggle" id="sidebarToggle" title="收起左侧边栏">&lt;</button>
-            <div class="crumb">调研台 / 新建任务</div>
+            <div class="crumb"></div>
+          </div>
+          <div class="topbar-decor" aria-hidden="true">
+            <span class="decor-line decor-line-l"><span class="decor-sweep decor-sweep-l"></span></span>
+            <svg class="decor-radar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19.07 4.93A10 10 0 0 0 6.99 3.34"/><path d="M4 6h.01"/><path d="M2.29 9.62a10 10 0 1 0 19.02-1.27"/><path d="M16.29 7.71a6 6 0 1 0-8.01 8.87"/><path d="M12 18h.01"/><path d="M17.99 11.66a6 6 0 0 1-2.22 4.75"/><circle class="decor-core" cx="12" cy="12" r="2"/><path d="m13.41 10.59 5.66-5.66"/></svg>
+            <span class="decor-word">Deep Research</span>
+            <span class="decor-line decor-line-r"><span class="decor-sweep decor-sweep-r"></span></span>
           </div>
           <div class="topbar-right">
             <button class="compare-btn" id="compareBtn">⇄ 双行业对比</button>
@@ -689,6 +701,9 @@ async function boot(): Promise<void> {
   // 路由：先绑定 popstate 并订阅，再按模式准备数据（支持刷新直达 /console、/report/:id）
   startRouter();
   onRoute((r) => void applyRoute(r));
+  // 路由切换（点击历史卡片 / 报告页跳转 / 浏览器前进后退）时重绘侧栏，
+  // 让「当前查看的 run」选中态砖红高亮实时同步
+  onRoute(() => renderSidebar());
 
   // 真实模式：不依赖 mock 后端，直接进入可交互界面（send 走 /research）
   if (runMode.current === 'real') {

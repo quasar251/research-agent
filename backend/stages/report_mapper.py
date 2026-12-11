@@ -66,6 +66,8 @@ def markdown_to_real_report(
     # refs 仍为空时用检索 sources 兜底，保证报告末尾有参考资料清单
     if not refs and sources:
         refs = _refs_from_sources(sources)
+        # 此路径下正文 [n] 没有编号基准，需再按兜底清单把纯文本角标链接化
+        html = _linkify_plain_citation_numbers(html, refs)
 
     # 统一补全发布时间：用来源 URL 回查 sources 里的 published_at
     date_map = _build_date_map(sources)
@@ -105,6 +107,12 @@ def markdown_to_real_report(
         # 前端在 takeaways 为空时会从摘要回退生成核心结论，故摘要存在即视为满足
         has_takeaways=bool(takeaways) or bool(summary),
         has_references=bool(refs or ref_items),
+        # 这些章节在正文里被剥离、由前端独立区块渲染，计入覆盖度避免误报未覆盖
+        extra=_stripped_titles(
+            has_summary=bool(summary),
+            has_takeaways=bool(takeaways),
+            has_references=bool(refs or ref_items),
+        ),
     )
 
     # 质量守门（skills/citation-grounding-check + claim-verification 机械层）：
@@ -448,6 +456,42 @@ def _linkify_inline_citations(
     return html, refs
 
 
+def _linkify_plain_citation_numbers(
+    html: str, refs: Optional[list[dict[str, str]]] = None
+) -> str:
+    """把正文纯文本 [n] 角标转成跳到参考文献的可点击链接。
+
+    用于「正文没有「参考文献」章、参考资料由 sources 兜底生成」的场景：
+    此时 `_linkify_inline_citations` 没有编号基准，正文 [n] 会残留纯文本。
+    编号基准即传入 refs 的顺序（1..N），越界编号保持原样。
+    """
+    refs = refs or []
+    if not refs or "[" not in html:
+        return html
+
+    # 先摘掉已有链接，避免把 <a> 内的 [n] 二次链接化
+    saved: list[str] = []
+
+    def _protect(m: re.Match[str]) -> str:
+        saved.append(m.group(0))
+        return f"\x01{len(saved) - 1}\x01"
+
+    tmp = re.sub(r"<a\b[^>]*>.*?</a>", _protect, html, flags=re.S | re.I)
+
+    def _num(m: re.Match[str]) -> str:
+        n = int(m.group(1))
+        if not 1 <= n <= len(refs):
+            return m.group(0)
+        label = html_escape(refs[n - 1].get("label") or "")
+        return (
+            f'<a class="cite-ref" href="#ref-{n}" data-ai-ref="ref-{n}" '
+            f'title="{label}">[{n}]</a>'
+        )
+
+    tmp = re.sub(r"\[(\d{1,2})\]", _num, tmp)
+    return re.sub(r"\x01(\d+)\x01", lambda m: saved[int(m.group(1))], tmp)
+
+
 def _is_cite_label(text: str) -> bool:
     """判断链接文本是否为「机构名，日期」形式的引用标记。"""
     t = text.strip()
@@ -519,12 +563,27 @@ def _extract_headings(html: str) -> list[str]:
     return heads
 
 
+def _stripped_titles(
+    has_summary: bool, has_takeaways: bool, has_references: bool
+) -> list[str]:
+    """正文被剥离、前端独立渲染的区块标题（计入结构覆盖度）。"""
+    titles: list[str] = []
+    if has_summary:
+        titles.append("执行摘要")
+    if has_takeaways:
+        titles.append("核心结论")
+    if has_references:
+        titles.append("参考文献")
+    return titles
+
+
 def _check_structure(
     html: str,
     depth: str = "deep",
     has_summary: bool = False,
     has_takeaways: bool = False,
     has_references: bool = False,
+    extra: Optional[list[str]] = None,
 ) -> dict[str, Any]:
     """报告体检：必需要素（摘要/核心结论/参考文献）+ 推荐主题覆盖度。
 
@@ -549,6 +608,7 @@ def _check_structure(
         has_takeaways=has_takeaways,
         has_references=has_references,
         depth=depth,
+        extra=extra or (),
     )
     result["depth"] = depth
     return result
@@ -924,7 +984,7 @@ def _build_citations(sources: Optional[list[dict[str, Any]]]) -> list[dict[str, 
 
 
 def _grade_of(url: str, sources: Optional[list[dict[str, Any]]]) -> str:
-    """按 URL 回查来源等级（P1-P5），供前端展示权威/辅助来源占比。"""
+    """按 URL 回查来源等级（1/2/3 级，兼容历史 P1-P5），供前端展示权威/辅助来源占比。"""
     if not url or not sources:
         return ""
     for s in sources:
@@ -938,6 +998,15 @@ def _extract_takeaways(markdown: str) -> list[dict[str, Any]]:
     takeaways: list[dict[str, Any]] = []
     lines = markdown.split("\n")
     in_section = False
+
+    def _push(text: str) -> None:
+        cleaned = _strip_takeaway_prefix(_clean_inline_md(text))
+        if not cleaned or _is_lead_in(cleaned):
+            return
+        head = re.split(r"[。；;]", cleaned)[0].strip()
+        if len(head) >= 10 and not _is_lead_in(head):
+            takeaways.append({"text": head + "。", "strength": "inferred", "refs": []})
+
     for line in lines:
         stripped = line.strip()
         if re.match(r"^#{1,6}\s", stripped):
@@ -952,15 +1021,13 @@ def _extract_takeaways(markdown: str) -> list[dict[str, Any]]:
         if not in_section:
             continue
         if stripped.startswith("- ") or stripped.startswith("* "):
-            item = _clean_inline_md(stripped[2:].strip())
-            if item and not _is_lead_in(item):
-                takeaways.append({"text": item, "strength": "inferred", "refs": []})
+            _push(stripped[2:].strip())
         elif len(stripped) > 12:
-            # 结论段落：先清 markdown 标记，再取首句作为要点
-            cleaned = _clean_inline_md(stripped)
-            head = re.split(r"[。；;]", cleaned)[0].strip()
-            if len(head) >= 10 and not _is_lead_in(head):
-                takeaways.append({"text": head + "。", "strength": "inferred", "refs": []})
+            # 结论段落：模型可能把多条要点写成「第一，…第二，…」的整段文字，
+            # 先按「第X，」分段，逐条清洗后再取首句，避免整段被塞成一条结论。
+            for seg in _TAKEAWAY_SEGMENT_RE.split(stripped):
+                if seg.strip():
+                    _push(seg.strip())
         if len(takeaways) >= 4:
             break
 
@@ -975,7 +1042,7 @@ def _extract_takeaways(markdown: str) -> list[dict[str, Any]]:
                 takeaways.append({"text": item, "strength": "inferred", "refs": []})
             if len(takeaways) >= 4:
                 break
-    return takeaways
+    return takeaways[:4]
 
 
 _CHART_TYPES = {"trend", "compare", "share", "timeline", "radar", "funnel", "bubble"}
@@ -1034,12 +1101,11 @@ def _refs_from_sources(sources: list[dict[str, Any]]) -> list[dict[str, str]]:
 
 
 def _extract_charts(markdown: str) -> list[dict[str, Any]]:
-    """优先读取显式 chart-spec 代码块；没有则从第一张数值表格生成对比图。"""
+    """优先读取显式 chart-spec 代码块；没有则把报告里的数值表格转成图表（可多张）。"""
     spec = _extract_chart_spec(markdown)
     if spec:
         return spec
-    table_chart = _table_to_chart(markdown)
-    return [table_chart] if table_chart else []
+    return _tables_to_charts(markdown)
 
 
 def _extract_chart_spec(markdown: str) -> list[dict[str, Any]]:
@@ -1060,6 +1126,7 @@ def _extract_chart_spec(markdown: str) -> list[dict[str, Any]]:
         return []
 
     result: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()  # 去重：模型可能把同一批图重复输出到多个围栏
     for chart in charts:
         if not isinstance(chart, dict) or chart.get("type") not in _CHART_TYPES:
             continue
@@ -1085,6 +1152,15 @@ def _extract_chart_spec(markdown: str) -> list[dict[str, Any]]:
             val = chart.get(primary)
             if not isinstance(val, list) or not val:
                 continue
+        data_for_sig = chart.get(primary) if primary else chart.get("points")
+        sig = (
+            ctype,
+            str(chart.get("title") or "").strip(),
+            json.dumps(data_for_sig, sort_keys=True, ensure_ascii=False, default=str),
+        )
+        if sig in seen:
+            continue
+        seen.add(sig)
         result.append(chart)
     return result
 
@@ -1113,39 +1189,83 @@ def _normalize_radar(chart: dict[str, Any]) -> None:
                 chart.pop("points", None)
 
 
-def _table_to_chart(markdown: str) -> Optional[dict[str, Any]]:
+_NUMERIC_CELL_RE = re.compile(
+    r"^[\s约~～<>≥≤+\-]*([\d,]+(?:\.\d+)?)\s*"
+    r"(?:%|％|亿元|亿美元|万元|万亿|亿|倍|个|家|起|项|篇|人|名|座|款|分|年|/5)?"
+    r"[\s）)]*$"
+)
+
+# 评分/等级类列（风险可能性、影响打分等）虽是数字，但画成对比条形图没有信息量，跳过
+_SCORE_HEADER_RE = re.compile(r"可能性|影响|评分|得分|等级|强度|权重")
+
+
+def _numeric_cell_value(cell: str) -> Optional[float]:
+    """仅当单元格「基本就是一个数值（可带单位）」时返回值，否则返回 None。
+
+    用于筛掉「推进差异化管线…」这类含数字但实际是文字说明的单元格，
+    避免把文本列误当成数值列而生成语义错乱的图表。
+    """
+    if not isinstance(cell, str):
+        return None
+    match = _NUMERIC_CELL_RE.match(cell.strip())
+    if not match:
+        return None
+    try:
+        return float(match.group(1).replace(",", ""))
+    except ValueError:
+        return None
+
+
+def _tables_to_charts(markdown: str, limit: int = 3) -> list[dict[str, Any]]:
+    """把报告中所有「数值列清晰」的 markdown 表格各转成一张对比图（最多 limit 张）。
+
+    只取真正是数字的列（`_numeric_cell_value`），文本列不再误判；每张表取数值
+    最完整的一列出图，标题按列名去重，避免同一张表反复出图。
+    """
     lines = markdown.split("\n")
+    total = len(lines)
+    charts: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
     heading = ""
-    for i, line in enumerate(lines):
+    i = 0
+    while i < total and len(charts) < limit:
+        line = lines[i]
         head = re.match(r"^#{1,4}\s+(.*)$", line.strip())
         if head:
             heading = head.group(1).strip()
+            i += 1
             continue
-        if not line.strip().startswith("|") or i + 1 >= len(lines):
+        if not line.strip().startswith("|") or i + 1 >= total:
+            i += 1
             continue
         header = _split_md_row(line)
         sep = lines[i + 1].strip()
         if len(header) < 2 or "-" not in sep or not re.match(r"^\|?[\s:\-|]+\|?$", sep):
+            i += 1
             continue
 
         rows: list[list[str]] = []
-        for raw in lines[i + 2 :]:
-            if not raw.strip().startswith("|"):
-                break
-            cells = _split_md_row(raw)
+        j = i + 2
+        while j < total and lines[j].strip().startswith("|"):
+            cells = _split_md_row(lines[j])
             if len(cells) == len(header):
                 rows.append(cells)
-            if len(rows) >= 10:
+            if len(rows) >= 12:
                 break
+            j += 1
+        i = j if j > i else i + 1
+
         if len(rows) < 2:
             continue
 
         best_col: Optional[int] = None
         best_values: list[tuple[str, float, str]] = []
         for col in range(1, len(header)):
+            if _SCORE_HEADER_RE.search(header[col]):
+                continue
             values: list[tuple[str, float, str]] = []
             for row in rows:
-                number = _first_number(row[col])
+                number = _numeric_cell_value(row[col])
                 if number is not None:
                     values.append((row[0], number, row[col]))
             if len(values) >= 2 and len(values) > len(best_values):
@@ -1153,26 +1273,31 @@ def _table_to_chart(markdown: str) -> Optional[dict[str, Any]]:
         if best_col is None:
             continue
 
-        return {
+        title = f"{header[best_col]}对比"
+        if title in seen_titles:
+            continue
+        seen_titles.add(title)
+        unit = _guess_unit(best_values[0][2]) or _header_unit(header[best_col])
+        charts.append({
             "type": "compare",
-            "title": f"{header[best_col]}对比",
+            "title": title,
             "subtitle": "由报告中的数值表格自动生成",
             "section": heading,
-            "unit": _guess_unit(best_values[0][2]),
+            "unit": unit,
             "items": [{"label": label, "value": value} for label, value, _ in best_values],
             "note": f"数据来源：报告表格「{header[0]} / {header[best_col]}」。",
-        }
-    return None
+        })
+    return charts
 
 
 # 兜底图表：从正文中抽取「数值 + 单位」的真实数据，保证报告至少含一张图表
 _FALLBACK_UNIT_RE = re.compile(r"([\d,]+(?:\.\d+)?)\s*(%|％|倍|亿元|亿美元|万元|万亿|亿|万|个|家|起|项|篇|人|名|座|款)")
 
 
-def _fallback_chart(markdown: str) -> list[dict[str, Any]]:
-    """无 chart-spec / 数值表格时，从正文真实数值中兜底生成一张对比图。
+def _fallback_chart(markdown: str, limit: int = 3) -> list[dict[str, Any]]:
+    """无 chart-spec / 数值表格时，从正文真实数值中兜底生成对比图（按单位分桶，最多 limit 张）。
 
-    只使用报告原文中出现的真实数字，不臆造；按单位分桶，取数据点最多的单位出图。
+    只使用报告原文中出现的真实数字，不臆造；不同单位各出一张，避免整篇只有一张图。
     """
     text_lines: list[str] = []
     in_code = False
@@ -1202,33 +1327,30 @@ def _fallback_chart(markdown: str) -> list[dict[str, Any]]:
             label = f"指标{raw_val}"
         buckets.setdefault(unit, []).append((label, value))
 
+    charts: list[dict[str, Any]] = []
     for unit, points in sorted(buckets.items(), key=lambda kv: -len(kv[1])):
         seen: dict[str, float] = {}
         for label, value in points:
             seen.setdefault(label, value)
         items = [{"label": k, "value": v} for k, v in seen.items()]
-        if len(items) >= 2:
-            return [
-                {
-                    "type": "compare",
-                    "title": f"关键{unit}指标对比",
-                    "subtitle": "由正文真实数值自动生成",
-                    "section": "正文数据",
-                    "unit": unit,
-                    "items": items[:6],
-                    "note": "数据来源：报告正文（数值取自原文）。",
-                }
-            ]
-    return []
+        if len(items) < 2:
+            continue
+        charts.append({
+            "type": "compare",
+            "title": f"关键指标对比（{unit}）",
+            "subtitle": "由正文真实数值自动生成",
+            "section": "正文数据",
+            "unit": unit,
+            "items": items[:6],
+            "note": "数据来源：报告正文（数值取自原文）。",
+        })
+        if len(charts) >= limit:
+            break
+    return charts
 
 
 def _split_md_row(line: str) -> list[str]:
     return [cell.strip() for cell in line.strip().strip("|").split("|")]
-
-
-def _first_number(cell: str) -> Optional[float]:
-    match = re.search(r"-?\d+(?:\.\d+)?", cell.replace(",", ""))
-    return float(match.group()) if match else None
 
 
 def _guess_unit(cell: str) -> str:
@@ -1237,8 +1359,37 @@ def _guess_unit(cell: str) -> str:
     return cleaned[:12]
 
 
+def _header_unit(header: str) -> str:
+    """从表头括号里取单位，如「规模（亿元）」→「亿元」。"""
+    match = re.search(r"[（(]([^）)]{1,12})[）)]", header or "")
+    return match.group(1).strip() if match else ""
+
+
 # 引导语特征（如「综合以上分析，本报告作出以下判断：」），不作为核心结论
 _LEAD_IN_RE = re.compile(r"综上|综合|以下判断|如下|总而言之|换言之|总体来看|如上所述|具体而言")
+
+# 核心结论里模型会误加的章节式前缀标签（如「本章核心判断：」），以及「第一，」这类行文序号，
+# 抽取时都要剥掉，保证前端 KEY TAKEAWAYS 是干净的独立结论句。
+_TAKEAWAY_LABEL_RE = re.compile(
+    r"^\s*(?:本章核心判断|核心判断|本章要点|核心要点|本章结论|核心结论|本章小结|要点|结论)\s*[:：]\s*"
+)
+_TAKEAWAY_ORDINAL_RE = re.compile(r"^\s*第[一二三四五六七八九十]+[、,，.．]?\s*")
+# 段内残留的行文序号（「…主线。第一，结构分化：…」），主语序号后若紧跟「，」一律剥除
+_TAKEAWAY_INNER_ORDINAL_RE = re.compile(r"(?:^|(?<=[。；;，,、]))\s*第[一二三四五六七八九十]+[、,，.．]\s*")
+# 仅在句末标点后、紧接「第二，」这类序号处切分，避免把「排名第一，…」误切开
+_TAKEAWAY_SEGMENT_RE = re.compile(r"(?<=[。；;])\s*(?=第[一二三四五六七八九十]+[、,，.．])")
+
+
+def _strip_takeaway_prefix(text: str) -> str:
+    """剥掉结论条目开头的「本章核心判断：」「第一，」等标签/序号。
+
+    模型偶尔会把序号写在段内（「…三条主线。第一，结构分化：…」），
+    清洗后再扫一遍「第一，/第二、」这类行文序号，保证结论句干净。
+    """
+    text = _TAKEAWAY_LABEL_RE.sub("", text or "").strip()
+    text = _TAKEAWAY_ORDINAL_RE.sub("", text).strip()
+    text = _TAKEAWAY_INNER_ORDINAL_RE.sub("", text).strip()
+    return text
 
 
 def _is_lead_in(text: str) -> bool:

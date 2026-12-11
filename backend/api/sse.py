@@ -18,6 +18,7 @@ worker 与 SSE 解耦：SSE 断开不中断研究，跑完写 store；重新订�
   | {type:"error", message?} | {type:"progress", data}
 """
 import asyncio
+import os
 import time
 from typing import Any, Optional
 
@@ -41,6 +42,7 @@ from ..stages.event_emitter import (
     done_event,
     error_event,
     progress_event,
+    sanitize_error,
     stage_event,
 )
 from ..stages.stage_splitter import build_outline_stage_data, build_plan_stage_data
@@ -73,6 +75,14 @@ MAX_GAP_ROUNDS = 1
 
 # 触发回流的最小承重缺口数：少于该值直接改写（删主张 / 标推测），补检索不划算
 GAP_TRIGGER_MIN = 1
+
+# 任务级硬刹车（docs/fallback.md §3.5）：墙钟超时与 token 预算，防止任务无限拖长。
+# 墙钟从 worker 启动计时，超过即落检查点转 pending_review（有报告）或 failed(无报告）。
+RUN_WALL_CLOCK_SECONDS = int(os.environ.get("RESEARCH_WALL_CLOCK_SECONDS", "1800"))
+# token 预算：上游若在 run.tokens_used 埋点则生效；未埋点自然不触发，等价于不限。
+RUN_TOKEN_LIMIT = int(os.environ.get("RESEARCH_TOKEN_LIMIT", "300000"))
+# 跨阶段循环总上限（审查↔返工↔补检索互踢的全局刹车，独立于各阶段局部上限）
+RUN_MAX_STAGE_STEPS = int(os.environ.get("RESEARCH_MAX_STAGE_STEPS", "40"))
 
 # 正在运行的 worker：run_id -> 事件队列
 _runners: dict[str, asyncio.Queue] = {}
@@ -306,9 +316,72 @@ async def _run_worker(run_id: str, store, q: Optional[asyncio.Queue] = None) -> 
         _store_progress(store, run_id, detail)
 
     try:
+        steps = 0
         while True:
             run = store.get(run_id) or {}
             stage = run.get("stage") or "plan"
+
+            # ── 任务级硬刹车（docs/fallback.md §3.5）──────────────────────
+            # 1) 墙钟：从 worker 启动计时，超时即收敛（有报告→可操作审批态，无报告→失败）
+            # 2) token 预算：run.tokens_used 由上游埋点；未埋点则等价于不限
+            # 3) 跨阶段总步数：审查↔返工↔补检索互踢时兜底，防止无限循环
+            steps += 1
+            wall_exceeded = (
+                stage != "done" and (time.monotonic() - started) > RUN_WALL_CLOCK_SECONDS
+            )
+            token_exceeded = (
+                stage != "done"
+                and int(run.get("tokens_used") or 0) > int(run.get("token_limit") or RUN_TOKEN_LIMIT)
+            )
+            steps_exceeded = steps > RUN_MAX_STAGE_STEPS and stage != "done"
+
+            if wall_exceeded or token_exceeded or steps_exceeded:
+                code = (
+                    "wall_clock_timeout" if wall_exceeded
+                    else "token_budget_exceeded" if token_exceeded
+                    else "loop_guard"
+                )
+                degradations = list(run.get("degradations") or [])
+                degradations.append({
+                    "code": code,
+                    "stage": stage,
+                    "detail": (
+                        "任务超时，已收敛交付"
+                        if wall_exceeded
+                        else "token 预算超限，已收敛交付"
+                        if token_exceeded
+                        else "阶段步数超限，强制收敛"
+                    ),
+                })
+                has_report = bool(run.get("report"))
+                if has_report:
+                    # 有报告 → 停到审批态（可操作：接受/续跑/放弃），不判死
+                    store.update(
+                        run_id,
+                        status="waiting_approval",
+                        awaiting="done",
+                        degradations=degradations,
+                        partial=True,
+                        note="达到上限，已交付部分结果，待人工处置",
+                    )
+                    await put(done_event(degraded=True, partial=True, hint="达到上限，交付部分结果"))
+                else:
+                    store.update(
+                        run_id,
+                        status="failed",
+                        degradations=degradations,
+                        partial=True,
+                        error="任务超时或预算耗尽，未产出报告",
+                        note="无可用产物，任务终止",
+                    )
+                    await put(error_event("任务超时或预算耗尽，请稍后重试"))
+                return
+            # ─────────────────────────────────────────────────────────────
+
+            # 本轮迭代起点：elapsed 只累加「本轮迭代」的墙钟耗时，
+            # 避免返工循环（review→report→review 同 worker 内 continue）里
+            # started 不重置导致前几轮耗时被重复计入。
+            stage_started = time.monotonic()
             query = run.get("intent", "")
             depth = run.get("depth", "simple")
             model = run.get("model", "flash")
@@ -514,6 +587,8 @@ async def _run_worker(run_id: str, store, q: Optional[asyncio.Queue] = None) -> 
                 )
                 outline_data = build_outline_stage_data(outline, memory=run.get("memory"))
                 stage_seconds = _merge_stage_seconds(run, result.get("stage_seconds"))
+                degradations = list(run.get("degradations") or [])
+                degradations.extend(result.get("degradations") or [])
                 store.update(
                     run_id,
                     stage="report",
@@ -524,8 +599,9 @@ async def _run_worker(run_id: str, store, q: Optional[asyncio.Queue] = None) -> 
                     sources=merged_sources,
                     costs=result.get("costs", 0.0),
                     stage_seconds=stage_seconds,
+                    degradations=degradations,
                     elapsed_seconds=round(
-                        (run.get("elapsed_seconds") or 0) + (time.monotonic() - started), 1
+                        (run.get("elapsed_seconds") or 0) + (time.monotonic() - stage_started), 1
                     ),
                     note="检索与大纲生成完成，等待用户确认",
                 )
@@ -561,7 +637,7 @@ async def _run_worker(run_id: str, store, q: Optional[asyncio.Queue] = None) -> 
                     stage_data=outline_data,
                     outline=outline,
                     elapsed_seconds=round(
-                        (run.get("elapsed_seconds") or 0) + (time.monotonic() - started), 1
+                        (run.get("elapsed_seconds") or 0) + (time.monotonic() - stage_started), 1
                     ),
                     note="大纲按反馈重新生成，等待用户确认",
                 )
@@ -593,14 +669,17 @@ async def _run_worker(run_id: str, store, q: Optional[asyncio.Queue] = None) -> 
                 # （collect/align 原样保留、synthesize 跨轮累加），此处直接采用；
                 # 再调 _merge_stage_seconds 会把 collect 二次累加（基座与增量同源）。
                 metrics["elapsed_seconds"] = round(
-                    (run.get("elapsed_seconds") or 0) + (time.monotonic() - started), 1
+                    (run.get("elapsed_seconds") or 0) + (time.monotonic() - stage_started), 1
                 )
                 # 报告写完不直接 done：进入 review 阶段独立审查（致命则自动返工）
+                report_degs = list(run.get("degradations") or [])
+                report_degs.extend(report_result.get("degradations") or [])
                 store.update(
                     run_id,
                     stage="review",
                     report=report_result["report"],
                     metrics=metrics,
+                    degradations=report_degs,
                     note="报告撰写完成，进入审查",
                 )
                 report_payload = report_result["report"] or {}
@@ -710,11 +789,20 @@ async def _run_worker(run_id: str, store, q: Optional[asyncio.Queue] = None) -> 
                     review["feedback"] = ""
 
                 report_with_review = reviewer_skill.embed(run.get("report") or {}, review)
+                # 审查降级（机械层单跑兜底）→ 记入 run.degradations，使 done 徽标与记忆闸门生效
+                review_degs = list((store.get(run_id) or {}).get("degradations") or [])
+                if str(review.get("status") or "") == "degraded":
+                    review_degs.append({
+                        "code": "review_degraded",
+                        "stage": "review",
+                        "detail": "审查异常，已降级为机械层单跑结果（未完成完整语义核验）",
+                    })
                 store.update(
                     run_id,
                     review=review,
                     review_rounds=rounds,
                     report=report_with_review,
+                    degradations=review_degs,
                 )
                 store.register_artifact(
                     run_id, "review", "review", "review", "review",
@@ -737,6 +825,8 @@ async def _run_worker(run_id: str, store, q: Optional[asyncio.Queue] = None) -> 
                 )
 
                 if review.get("ok") or exceeded:
+                    final_run = store.get(run_id) or {}
+                    degradations = list(final_run.get("degradations") or [])
                     store.update(
                         run_id,
                         stage="done",
@@ -754,7 +844,14 @@ async def _run_worker(run_id: str, store, q: Optional[asyncio.Queue] = None) -> 
                     # 未通过的运行不外溢到记忆，并撤回同主题旧记忆，避免下一轮被误导
                     from ..stages.memory import persist_run_memory, topic_fingerprint
 
-                    accepted = bool(review.get("ok")) and str(review.get("status") or "") != "max_rounds_exceeded"
+                    # 记忆闸门（docs/fallback.md §6.6）：降级/超限产出默认不写长期记忆，
+                    # 须由用户显式接受后才持久化；此处 degraded 状态同样排除，避免污染记忆基座。
+                    review_status = str(review.get("status") or "")
+                    accepted = (
+                        bool(review.get("ok"))
+                        and review_status not in {"max_rounds_exceeded", "degraded"}
+                        and not (final_run.get("degradations"))
+                    )
                     if accepted:
                         if persist_run_memory(store.get(run_id) or {}, store):
                             await emit_progress({
@@ -776,7 +873,10 @@ async def _run_worker(run_id: str, store, q: Optional[asyncio.Queue] = None) -> 
                             else f"审查未通过（{review.get('fatal_count', 0)} 致命），达返工上限，交付当前版本"
                         ),
                     })
-                    await put(done_event())
+                    await put(done_event(
+                        degraded=bool(degradations),
+                        partial=str(review.get("status") or "") == "max_rounds_exceeded",
+                    ))
                     return
 
                 # 回流式重检索判定：致命问题里是否「只有证据不足、没有证伪/其他」，
@@ -851,7 +951,8 @@ async def _run_worker(run_id: str, store, q: Optional[asyncio.Queue] = None) -> 
         store.update(run_id, status="failed", error="研究被取消", note="研究被取消")
         raise
     except Exception as e:
-        store.update(run_id, status="failed", error=str(e), note=f"研究失败：{e}")
+        # 错误脱敏：落盘也在 error_event 内统一处理，避免把原始异常栈 / 连接串透传前端
+        store.update(run_id, status="failed", error=sanitize_error(str(e)), note="研究失败（详见脱敏错误）")
         try:
             await put(error_event(str(e)))
         except Exception:

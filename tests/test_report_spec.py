@@ -21,6 +21,9 @@ def test_depth_scopes_chapter_skeleton():
 
     assert "swot" in deep and "chain" in deep and "trend" in deep
     assert "swot" not in simple and "chain" not in simple and "trend" not in simple
+    # 深报专属章节（关键假设 / 跟踪催化剂）不出现在简版
+    assert "assumptions" in deep and "catalysts" in deep
+    assert "assumptions" not in simple and "catalysts" not in simple
     assert simple < deep
     # 公共章节两档都在
     for key in ("summary", "market", "competition", "risk", "conclusion", "references"):
@@ -66,7 +69,7 @@ def test_match_chapters_detects_missing():
     result = match_chapters(headings, depth="simple", extra=["执行摘要", "参考文献"])
 
     assert result["ok"] is False
-    assert "结论与建议" in result["missing"]
+    assert "结论与行动建议" in result["missing"]
     assert "市场规模与增长" not in result["missing"]
     assert result["coverage"] < 1
 

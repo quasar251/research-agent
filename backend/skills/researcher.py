@@ -826,6 +826,13 @@ class ResearchConductor:
                 
         except Exception as e:
             self.logger.error(f"Error in MCP research with {retriever_name}: {str(e)}")
+            degs = getattr(self.researcher, "degradations", None)
+            if isinstance(degs, list):
+                degs.append({
+                    "code": "mcp_research_failed",
+                    "stage": "research",
+                    "detail": f"MCP 检索失败（{retriever_name}）：{str(e)[:120]}",
+                })
             if self.researcher.verbose:
                 await stream_output(
                     "logs",
@@ -970,11 +977,14 @@ class ResearchConductor:
         # Initial results came from the first retriever only. Reuse its content
         # contract without issuing another search or attributing results to others.
         retrievers = self.researcher.retrievers if initial_results is None else self.researcher.retrievers[:1]
+        attempted = 0
+        failed = 0
         for retriever_class in retrievers:
             # Skip MCP retrievers as they don't provide URLs for scraping
             if "mcpretriever" in retriever_class.__name__.lower():
                 continue
 
+            attempted += 1
             try:
                 # Instantiate the retriever with the sub-query
                 retriever = retriever_class(query, query_domains=query_domains)
@@ -1041,7 +1051,18 @@ class ResearchConductor:
                     else:
                         new_search_urls.append(url)
             except Exception as e:
+                failed += 1
                 self.logger.error(f"Error searching with {retriever_class.__name__}: {e}")
+
+        # 所有（非 MCP）检索器都失败 → 记录降级，不再静默返回空（docs/fallback.md §3.2）
+        if attempted > 0 and failed == attempted:
+            degs = getattr(self.researcher, "degradations", None)
+            if isinstance(degs, list):
+                degs.append({
+                    "code": "retrieval_all_failed",
+                    "stage": "research",
+                    "detail": f"全部 {attempted} 个检索器均失败，无可用检索结果",
+                })
 
         # Get unique URLs
         new_search_urls, reused_pages = await self._get_new_urls(new_search_urls)

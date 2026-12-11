@@ -27,6 +27,7 @@ from typing import Any, Callable, List, Optional
 from .schema import (
     HITL_STAGE_LABELS,
     STAGE_LABELS,
+    add_history,
     make_artifact,
     new_artifacts,
     new_progress,
@@ -231,6 +232,8 @@ class RunStore:
             self.path = raw
         self._lock = threading.RLock()
         self._conn: Optional[sqlite3.Connection] = None
+        # 记忆主题列表进程内缓存（写少读多，save/delete 时失效）
+        self._memory_topics_cache: Optional[List[dict[str, str]]] = None
 
         parent = os.path.dirname(self.path) or "."
         os.makedirs(parent, exist_ok=True)
@@ -1072,6 +1075,7 @@ class RunStore:
                 (fp, topic or "", run_id or "", _dumps(payload), stamp, stamp),
             )
             conn.commit()
+            self._memory_topics_cache = None
 
     def load_memory(self, fp: str) -> Optional[dict[str, Any]]:
         """按主题指纹读取记忆（不存在返回 None）。"""
@@ -1095,6 +1099,7 @@ class RunStore:
             conn = self._conn_or_create()
             cur = conn.execute("DELETE FROM research_memory WHERE fp = ?", (fp,))
             conn.commit()
+            self._memory_topics_cache = None
             return bool(cur.rowcount)
 
     def all_memories(self) -> List[dict[str, Any]]:
@@ -1111,6 +1116,24 @@ class RunStore:
                     continue
                 out.append({"fp": row["fp"], "topic": row["topic"] or "", "payload": payload})
             return out
+
+    def all_memory_topics(self) -> List[dict[str, str]]:
+        """轻量读取全部记忆的 fp/topic（不含 payload），供词法匹配用。
+
+        匹配阶段只需要主题字符串，不加载大 payload，避免随记忆数增长的
+        JSON 解析开销（all_memories 会全量解析每条 payload，占耗时 90%+）。
+        进程内缓存：记忆写少读多，save_memory / delete_memory 时失效。
+        """
+        with self._lock:
+            if self._memory_topics_cache is None:
+                conn = self._conn_or_create()
+                rows = conn.execute(
+                    "SELECT fp, topic FROM research_memory ORDER BY updated_at DESC"
+                ).fetchall()
+                self._memory_topics_cache = [
+                    {"fp": row["fp"], "topic": row["topic"] or ""} for row in rows
+                ]
+            return list(self._memory_topics_cache)
 
 
 # 全局单例（由 main.py 创建后注入）

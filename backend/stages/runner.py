@@ -160,7 +160,7 @@ class StageTimer:
         if stage not in self._order:
             self._order.append(stage)
 
-    def emit(self, stage: Optional[str]) -> None:
+    async def emit(self, stage: Optional[str]) -> None:
         """记录一次阶段切换（同一阶段只记一次）。"""
         if not stage or stage in self._started:
             return
@@ -256,6 +256,8 @@ async def _run_single_agent(
     query: str,
     subtasks: Optional[list[str]],
     handler: "ResearchProgressHandler",
+    *,
+    degradations: Optional[list[dict[str, Any]]] = None,
 ) -> tuple[str, list[dict[str, Any]], float]:
     """兜底路径：单个 Researcher 承载全部子任务（内部并行检索）。"""
     from backend import Researcher
@@ -271,7 +273,10 @@ async def _run_single_agent(
     )
     await researcher.conduct_research()
 
-    context = backend.context or ""
+    if degradations is not None:
+        degradations.extend(getattr(researcher, "degradations", None) or [])
+
+    context = researcher.context or ""
     src_urls = researcher.get_source_urls() or []
     sources = [{"url": u, "title": u, "raw_url": u} for u in src_urls]
     return context, sources, float(researcher.get_costs() or 0.0)
@@ -311,6 +316,7 @@ async def _run_task_agents(
     shared_urls: Optional[set[str]] = None,
     shared_cache: Optional[dict[str, dict]] = None,
     label_offset: int = 0,
+    degradations: Optional[list[dict[str, Any]]] = None,
 ) -> tuple[str, list[dict[str, Any]], float]:
     """主路径：每个子任务派一个 Agent 并行检索，最后汇总素材与来源。
 
@@ -386,6 +392,8 @@ async def _run_task_agents(
                 }
             )
         costs += float(agent.get_costs() or 0.0)
+        if degradations is not None:
+            degradations.extend(getattr(agent, "degradations", None) or [])
         return has_content
 
     # 首轮汇总，同时记录哪些子任务「未找到相关内容」
@@ -477,12 +485,22 @@ async def run_stage_research(
     handler = ResearchProgressHandler(emit_once, emit_progress)
 
     task_list = [t for t in (subtasks or []) if str(t).strip()]
+    degradations: list[dict[str, Any]] = []
     if task_list:
         # 每个子任务一个 Agent，并行执行
-        context, sources, costs = await _run_task_agents(query, task_list, handler)
+        context, sources, costs = await _run_task_agents(
+            query, task_list, handler, degradations=degradations
+        )
         if not context.strip():
             # 所有 Agent 都失败（含空结果重试后仍空）→ 回退单 Agent 兜底，保证流程不中断
-            context, sources, costs = await _run_single_agent(query, task_list, handler)
+            context, sources, costs = await _run_single_agent(
+                query, task_list, handler, degradations=degradations
+            )
+            degradations.append({
+                "code": "research_fallback_single_agent",
+                "stage": "research",
+                "detail": "多 Agent 检索均无素材，已回退单 Agent 兜底",
+            })
         else:
             # 部分子任务重试后仍无素材：明确提示用户缺口项，避免素材残缺被静默放行
             filled = context.count("## 子任务 ")
@@ -494,8 +512,16 @@ async def run_stage_research(
                         "重试后仍未找到有效内容，将据现有素材生成，缺口维度标注为「信息不足」"
                     ),
                 })
+            if filled < len(task_list):
+                degradations.append({
+                    "code": "research_partial",
+                    "stage": "research",
+                    "detail": f"{len(task_list) - filled}/{len(task_list)} 个子任务无有效素材",
+                })
     else:
-        context, sources, costs = await _run_single_agent(query, None, handler)
+        context, sources, costs = await _run_single_agent(
+            query, None, handler, degradations=degradations
+        )
 
     save_context(run_id, context)
 
@@ -511,6 +537,7 @@ async def run_stage_research(
         "costs": costs,
         "stage_seconds": timer.close(),
         "markdown": "",
+        "degradations": degradations,
     }
 
 
@@ -712,6 +739,7 @@ async def run_stage_report(
         await timer.emit(stage)
 
     src_list = sources or []
+    report_degraded: list[dict[str, Any]] = []
 
     # 计时起点必须在 write_report 之前：synthesize 阶段的真实耗时 = 撰写报告的耗时。
     # 之前 emit 放在写完之后，timer.close() 得到 synthesize≈0，前端阶段三计时被覆盖成 00:00。
@@ -730,10 +758,20 @@ async def run_stage_report(
             context=context or None,
         )
         prompt = _outline_prompt(outline or [], depth, review_feedback=review_feedback)
-        if prompt:
-            report_md = await researcher.write_report(custom_prompt=prompt)
-        else:
-            report_md = await researcher.write_report()
+        try:
+            if prompt:
+                report_md = await researcher.write_report(custom_prompt=prompt)
+            else:
+                report_md = await researcher.write_report()
+        except Exception as exc:
+            # 撰写失败 → 素材摘要兜底（docs/fallback.md §3.4 / §6.5）：
+            # 不判死，用现有素材拼出 partial 报告，交由人审处置
+            report_md = _build_summary_fallback(query, outline or [], context)
+            report_degraded.append({
+                "code": "report_fallback",
+                "stage": "report",
+                "detail": f"报告撰写失败（{str(exc)[:120]}），已用素材摘要兜底为部分报告",
+            })
         src_urls = researcher.get_source_urls() or []
         if not src_list:
             src_list = [{"url": u, "title": u, "raw_url": u} for u in src_urls]
@@ -773,7 +811,39 @@ async def run_stage_report(
         "stage_seconds": merged_seconds,
     }
 
-    return {"report": report, "metrics": metrics, "sources": src_list}
+    return {"report": report, "metrics": metrics, "sources": src_list, "degradations": report_degraded}
+
+
+def _build_summary_fallback(
+    query: str,
+    outline: list[str],
+    context: str,
+) -> str:
+    """报告撰写失败时的素材摘要兜底：拼出可直接展示的 partial markdown。
+
+    不做 LLM 调用（避免二次失败），仅从已有素材中截取按章节的要点，
+    并显式标注「自动摘要·未完成完整撰写」，让用户知晓这是降级产物。
+    """
+    title = str(query or "研究报告").strip() or "研究报告"
+    parts = [f"# {title}\n", "> ⚠️ 本报告由系统自动摘要生成（原始撰写阶段失败），内容为部分素材，尚不完整，请人工复核。\n"]
+
+    ctx = (context or "").strip()
+    if outline:
+        for idx, section in enumerate(outline, start=1):
+            parts.append(f"\n## {idx}. {str(section).strip()}")
+            # 尝试从素材中定位该章节相关段落（粗粒度：整段截取前若干字符）
+            if ctx:
+                snippet = ctx[:400].strip()
+                if snippet:
+                    parts.append(f"{snippet}\n")
+
+    if not outline:
+        if ctx:
+            parts.append("\n## 素材摘要\n" + ctx[:2000].strip() + "\n")
+        else:
+            parts.append("\n## 素材摘要\n（无可用检索素材）\n")
+
+    return "\n".join(parts).strip()
 
 
 def merge_context(base: str, extra: str) -> str:

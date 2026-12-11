@@ -80,7 +80,11 @@ REVIEW_PROMPT = """请审查下面这份调研报告，逐条核验承重主张�
   即视为该主张有支撑，不得判 insufficient。
 - 只有在**通篇节选中确实找不到任何相关数据或论述**时，才判 insufficient。
 - 把「证据节选中没看到」与「证据池本来就没有」区分开：若某主张明显指向素材里的同一份数据表/榜单，
-  应判 supported 或 doubt，而非 insufficient。"""
+  应判 supported 或 doubt，而非 insufficient。
+- **框架性 / 归纳性 / 趋势判断类主张**（如「呈现三大特征」「增长逻辑从单轮驱动切换为三轮驱动」
+  「未来五年格局将分化」）是对分散证据的综合概括，素材里不会有整句原话。只要素材中存在
+  构成该判断的要素数据或论述（哪怕分散在不同段落），即判 supported 或 doubt，**严禁判 insufficient**；
+  只有在通篇素材完全找不到任何相关要素时，才判 insufficient。"""
 
 
 def _now() -> str:
@@ -138,6 +142,37 @@ def _tokens(text: str) -> set[str]:
     for word in re.findall(r"[A-Za-z]{2,}", text or ""):
         out.add(word.lower())
     return out
+
+
+# 通用无区分度词：几乎每份行业报告都会出现，不能作为「主张有证据支撑」的判据，
+# 否则任何框架性主张都能靠「行业/市场/中国」这类词误命中，校验失效。
+_CLAIM_STOP_TOKENS = {
+    "行业", "市场", "中国", "报告", "分析", "研究", "发展", "趋势", "规模",
+    "增长", "企业", "公司", "产品", "技术", "政策", "环境", "目前", "当前",
+    "未来", "近年", "年来", "我们", "可以", "需要", "进行", "通过", "以及",
+    "相关", "其中", "包括", "对于", "由于", "因此", "然而", "同时", "此外",
+    "整体", "产业", "领域", "方面", "问题", "情况", "过程", "阶段", "时期",
+}
+
+
+def _content_tokens(text: str) -> set[str]:
+    """提取有区分度的实义 token（剔除通用停用词），用于主张-证据池命中校验。"""
+    return {t for t in _tokens(text or "") if t not in _CLAIM_STOP_TOKENS}
+
+
+# 「证据池有相关素材」的判据：claim 的任意实义词在证据池中出现即视为有支撑线索。
+# 框架性/归纳性主张（如「三大特征」「三轮驱动切换」）在证据池里不会有整句原话，
+# 但只要存在构成该判断的要素数据，即视为有支撑，不应判 insufficient 致命
+# （否则会触发「补检索也补不出整句归纳」的无效返工循环，白烧 1~2 分钟）。
+# 只有当 claim 连一个相关实义词都找不到时（纯无中生有），才允许判致命走补检索。
+
+
+def _claim_has_evidence(claim: str, evidence_tokens: set[str]) -> bool:
+    """主张是否在证据池中找到任何相关素材（任意实义词命中即视为有支撑线索）。"""
+    toks = _content_tokens(claim)
+    if not toks or not evidence_tokens:
+        return False
+    return bool(toks & evidence_tokens)
 
 
 def _select_relevant_context(context: str, claims: list[str], budget: int = 14000) -> str:
@@ -323,6 +358,10 @@ async def _semantic_review(
     # 报告数据主张（市占率 / 企业排名 / 采购金额）往往埋在中后段素材里，
     # 取前缀会让审查员「看不到证据」而误判 insufficient。
     ctx_block = _select_relevant_context(context or "", claim_list, budget=14000) or "（无原始素材）"
+    # 证据池实义词全集（预计算一次）：用于给 insufficient 主张做机械层佐证校验。
+    # 审查员看不到整句原话时倾向判 insufficient，但框架性/归纳性主张本就没有整句原话，
+    # 只要证据池存在构成要素即视为有支撑，不应触发无效返工。
+    evidence_tokens = _content_tokens(context or "")
 
     prompt = REVIEW_PROMPT.format(claims=claims, body=body or "（无正文）", sources=src_block, context=ctx_block)
     model, provider = _pick_model(cfg)
@@ -387,19 +426,26 @@ async def _semantic_review(
             "note": str(f.get("note") or "")[:200],
         }
         result["findings"].append(item)
+        # 机械层佐证校验：insufficient 主张若在证据池里能找到相关实义素材，
+        # 说明只是「没有整句原话」（典型如框架性/归纳性判断），而非真的缺证据，
+        # 降级为 fixable，不判致命——否则会触发补检索也补不出整句归纳的无效返工。
+        has_evidence = _claim_has_evidence(item["claim_full"], evidence_tokens)
         # 致命门槛：
         # - refute（被证据直接证伪）永远致命，必须返工；
-        # - 承重主张 insufficient（素材节选中没找到支撑）仅在审查员给出 high 置信度时才致命，
-        #   否则降级为 fixable 提醒。证据节选是按相关度挑选的抽样，无法覆盖全部主张，
-        #   若无差别地把 insufficient 全判致命，会把整篇报告判死（返工也补不出证据，卡在达上限）。
+        # - 承重主张 insufficient 仅在证据池完全找不到任何相关素材时才致命（纯无中生有）；
+        #   框架性/归纳性主张本就无整句原话，只要有要素命中即降级为 fixable，
+        #   避免触发「补检索也补不出整句归纳」的无效返工循环。
+        #   （不再看 confidence：模型对框架主张常误给 high，该信号不可靠。）
         insufficient_fatal = (
             load_bearing
             and verdict in _SEMANTIC_LOAD_BEARING_FATAL
-            and item["confidence"] == "high"
+            and not has_evidence
         )
         if verdict in _SEMANTIC_FATAL or insufficient_fatal:
             result["fatal"].append(item)
         elif verdict in ("doubt", "insufficient") or item["confidence"] == "low":
+            if has_evidence and verdict in _SEMANTIC_LOAD_BEARING_FATAL:
+                item["note"] = (item["note"] + "（证据池存在相关素材，未找到整句原话支撑，已降为可修）").strip()
             result["fixable"].append(item)
     return result
 
@@ -618,10 +664,32 @@ async def review_report(
             )
         base["semantic"] = semantic
         fatal, fixable = _classify(mechanical, semantic)
-    except Exception as exc:  # 审查本身异常：不阻断交付，标记 error
-        base["status"] = "error"
-        base["ok"] = True  # 审查失败不阻断，只在前端标注「审查异常」
+    except Exception as exc:  # 审查本身异常：回退机械层单跑降级（docs/fallback.md §3.4）
+        # 不阻断交付，但也不把机械层成果一并丢弃：尽力只跑机械层，
+        # 补齐 fatal/fixable 等下游依赖字段，并标记为 degraded（可人工复核）。
+        base["status"] = "degraded"
+        base["ok"] = True  # 审查失败不阻断交付，前端据 status 标注「审查降级」
         base["semantic"]["raw_error"] = str(exc)
+        mechanical_solo: dict[str, Any] = {}
+        try:
+            from .runner import load_context
+
+            ctx = load_context(run_id)
+            mechanical_solo = _mechanical_review(report, sources, ctx)
+        except Exception:
+            mechanical_solo = {}
+        base["mechanical"] = mechanical_solo or base.get("mechanical") or {}
+        solo_fatal: list[dict[str, Any]] = []
+        solo_fixable: list[dict[str, Any]] = []
+        try:
+            solo_fatal, solo_fixable = _classify(base["mechanical"], base.get("semantic") or {})
+        except Exception:
+            solo_fatal, solo_fixable = [], []
+        base["fatal"] = solo_fatal
+        base["fixable"] = solo_fixable
+        base["fatal_count"] = len(solo_fatal)
+        base["fixable_count"] = len(solo_fixable)
+        base["feedback"] = ""
         return base
 
     base["fatal"] = fatal

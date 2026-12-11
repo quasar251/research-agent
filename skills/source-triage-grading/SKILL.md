@@ -1,6 +1,6 @@
 ---
 name: source-triage-grading
-description: 对调研候选来源执行准入与分级（P1-P5），拦截低质与宣传口径污染源。Use when 审核检索到的来源、给来源打分级标签、清理证据池、判断某来源能否支撑某子问题. Do not use for 主张核验（claim-verification）或引用校验（citation-grounding-check）.
+description: 对调研候选来源执行准入与分级（1/2/3 级），拦截低质与宣传口径污染源。Use when 审核检索到的来源、给来源打分级标签、清理证据池、判断某来源能否支撑某子问题. Do not use for 主张核验（claim-verification）或引用校验（citation-grounding-check）.
 ---
 
 # 来源准入与分级（Source Triage & Grading）
@@ -14,8 +14,8 @@ description: 对调研候选来源执行准入与分级（P1-P5），拦截低�
 
 **输出**（每个来源一条）：
 
-- `grade`：P1–P5 分级标签
-- `decision`：accept（接受）/ downgrade（降级使用）/ reject（拒收）
+- `grade`：1/2/3 级分级标签
+- `decision`：accept（接受入池）/ reject（拒收）
 - `reason`：一句话理由
 - `scope`：对哪个子问题适用（同一来源对 A 子问题可用、对 B 不可用，必须分开标注）
 
@@ -23,11 +23,9 @@ description: 对调研候选来源执行准入与分级（P1-P5），拦截低�
 
 | 级别 | 含义 | 典型形态 |
 |---|---|---|
-| P1 | 一手记录 | 官方公告、财报、招股书、专利、监管文件、庭审记录 |
-| P2 | 严谨二手 | 顶级行研机构报告、学术期刊、标准制定组织文件 |
-| P3 | 可信报道 | 主流财经/行业媒体署名报道（有明确信源引述） |
-| P4 | 归因观点 | 智库/分析师专栏、企业博客署名文章——观点须归因到人/机构 |
-| P5 | 无归因衍生 | 聚合站洗稿、匿名百科、论坛贴——默认拒收 |
+| 1 级 | 权威可信（事实与核心数据的直接依据） | 政府/监管官方文件与统计、上市公司公告/财报/招股书、行业标准与专利、顶级行研机构报告、学术期刊论文 |
+| 2 级 | 参考辅助（交叉验证后使用，观点须归因、不作独立事实） | 主流财经/行业媒体署名报道（带信源引述）、券商/分析师研报、智库/行业协会专栏、企业官方博客或发布会口径（归因到机构/个人） |
+| 3 级 | 低质拒收（不进入证据池） | 聚合站洗稿、匿名百科、论坛/社交贴、无归因营销软文、内容农场 |
 
 ## 判断原则
 
@@ -44,7 +42,7 @@ description: 对调研候选来源执行准入与分级（P1-P5），拦截低�
 
 ## 本项目接入点（已实现）
 
-- 机械规则层：`backend/stages/quality_guards.py` 的 grade_source / grade_sources（域名 + 标题规则表，P1-P5）；
-- 管线位置：`backend/stages/runner.py` run_stage_research——检索结果归一化后立即分级，P5 拒收（返回 sources_rejected），保留源附加 grade / grade_decision / grade_reason 字段；
-- 前端展示：来源列表的 P1-P5 标签（dialog.ts sourcesHtml + .src-grade）与「已拒收低质来源 N 条」计数；
+- 机械规则层：`backend/stages/quality_guards.py` 的 grade_source / grade_sources（域名 + 标题规则表，1/2/3 级；历史来源兼容旧 P1-P5 值）；
+- 管线位置：`backend/stages/runner.py` run_stage_research——检索结果归一化后立即分级，3 级拒收（返回 sources_rejected），保留源附加 grade / grade_decision / grade_reason 字段；
+- 前端展示：来源列表的 1/2/3 级标签（dialog.ts sourcesHtml + .src-grade）与「已拒收低质来源 N 条」计数；
 - 分级标签可与现有证据强度标注（EvidenceStrength / 证据分级章节）对齐。

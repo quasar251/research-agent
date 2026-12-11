@@ -179,6 +179,9 @@ class Researcher:
             self._process_mcp_configs(mcp_configs)
         
         self.retrievers = get_retrievers(self.headers, self.cfg)
+        # 本次 run 的降级记录（docs/fallback.md §3/§6）：检索全失败、报告兜底、
+        # 审查降级等都会追加于此，最终由 sse worker 合并进 run.degradations[]
+        self.degradations: list[dict] = []
         # Built on first use: with the Jev or no-op context filter a standard
         # research run never needs an embedding model, or its credentials.
         self._memory = None

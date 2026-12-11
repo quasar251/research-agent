@@ -13,6 +13,8 @@
   --green: #8ba36f;
   --serif: 'Georgia', 'Noto Serif SC', 'Songti SC', serif;
   --mono: 'IBM Plex Mono', 'SFMono-Regular', monospace;
+  /* 数字专用：无衬线直立字形（Georgia 等衬线字体的数字带斜笔与衬线，重量级加粗后更歪） */
+  --num: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', 'Helvetica Neue', Arial, sans-serif;
   /* AI 助手抽屉宽度：面板与主区域让位共用 */
   --ai-panel-w: 430px;
   /* 新建页卡片与控件 */

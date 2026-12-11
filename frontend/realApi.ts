@@ -80,7 +80,7 @@ export interface RealCitation {
   source?: string;
   date?: string;
   strength?: string;
-  /** 来源等级 P1-P5（P1/P2 权威，P3/P4 辅助）；可能为空 */
+  /** 来源等级（1/2/3 级，兼容历史 P1-P5）；可能为空 */
   grade?: string;
 }
 export interface RealReport {
@@ -103,7 +103,7 @@ export interface StageData {
   dims?: string[];
   subtasks?: { question?: string; company?: string; dim?: string; status?: string }[];
   sources?: { title?: string; url?: string; grade?: string; grade_reason?: string }[];
-  /** 被来源准入拒收的低质来源（P5），仅计数展示 */
+  /** 被来源准入拒收的低质来源（3 级），仅计数展示 */
   sources_rejected?: { title?: string; url?: string; grade?: string; grade_reason?: string }[];
   claims?: { text?: string; strength?: string }[];
   claims_count?: number;

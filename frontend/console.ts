@@ -62,8 +62,8 @@ const STAGE_LABEL: Record<string, string> = {
 };
 
 const MODEL_LABEL: Record<string, string> = {
-  flash: 'flash（快）',
-  pro: 'pro（强推理）',
+  flash: 'flash',
+  pro: 'pro',
 };
 
 function isToday(iso: string): boolean {
@@ -212,9 +212,6 @@ function consoleHtml(stats: RunStat[]): string {
           <h2 class="lp-head">调研行为分布</h2>
           ${distRow('深度调研', deep.length, total, deep.reduce((s, x) => s + x.cost, 0), palette[0])}
           ${distRow('简版调研', simple.length, total, simple.reduce((s, x) => s + x.cost, 0), palette[2])}
-          ${modelRows
-            .map(([name, d], i) => distRow(name, d.count, total, d.cost, palette[i % palette.length]))
-            .join('')}
         </section>
         <section class="ledger-panel">
           <h2 class="lp-head">成本构成</h2>
