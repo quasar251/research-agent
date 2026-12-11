@@ -161,7 +161,6 @@ research-agent/
 │   ├── actions/           # 查询拆解 / 抓取 / 报告生成 / Agent 选择
 │   └── config/ utils/ context/ memory/ vector_store/ mcp/ document/ llm_provider/
 │
-├── multi_agents/          # 旧 LangGraph 多 Agent 编排（当前不在运行时链路上）
 ├── evals/                 # 评估
 ├── docs/                  # 设计文档（架构 / 状态 / 调度 / 可观测性 / 评估 …）
 └── tests/                 # 后端测试（pytest）
@@ -186,18 +185,18 @@ research-agent/
 ## 🧪 测试
 
 ```bash
-# 全量（uv 自动准备依赖）
-uv run pytest test -q
+# 全量（离线，含网络熔断）
+GPTR_BLOCK_NETWORK=1 uv run pytest -q
 
-# 只跑离线端到端测试
-uv run pytest tests/ -q
+# 单个子系统
+uv run pytest tests/stages -q
 ```
 
-后端 LLM 层通过 `LLMClient` 协议抽象，测试时注入 Mock，**无需真实 API Key**。
+测试按被测子系统归档在 `tests/<子系统>/` 下，目录约定、命名规范、桩隔离规则见 [`tests/README.md`](tests/README.md)。
 
-离线测试位于 `tests/`（如 `tests/test_resume_gate.py` 覆盖审批门控与断点续跑、`tests/test_reviewer.py` 覆盖报告审查、`tests/test_quality_guards.py` 覆盖来源分级与引用校验），**无需真实 API Key**。
+后端 LLM 层通过 `LLMClient` 协议抽象，测试时注入 Mock，**无需真实 API Key**。例如 `tests/api/test_resume_gate.py` 覆盖审批门控与断点续跑、`tests/stages/test_reviewer.py` 覆盖报告审查、`tests/stages/test_quality_guards.py` 覆盖来源分级与引用校验。
 
-> 说明：`backend/llm/mock.py` 共享 Mock 与 `test/test_offline_e2e.py` 尚未落地，阶段 1（大纲）之外的研究链路需要配置真实 API Key。
+需要真实密钥的联网验证不在主套件里，放在 `tests/manual/` 下手动运行。
 
 ### 前后端同时启动
 

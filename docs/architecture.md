@@ -17,7 +17,7 @@
 | 检索 | tavily-python（`RETRIEVER=tavily`） | 网页搜索（工厂另注册 20 个可选后端） |
 | 抓取 | beautifulsoup4 + pymupdf（`SCRAPER=bs`） | 正文抓取 / PDF 解析 |
 
-主要依赖（`pyproject.toml`）：`fastapi`、`uvicorn`、`sse-starlette`、`langchain` / `langchain-openai` / `langchain-community`、`openai`、`litellm`、`tavily-python`、`duckduckgo-search`、`beautifulsoup4`、`lxml`、`pymupdf`、`json-repair`、`tiktoken`、`python-dotenv`、`mcp`、`sqlalchemy`；`langgraph` / `langgraph-checkpoint` 仅服务遗留目录 `multi_agents/`，不在 backend 运行链路上。
+主要依赖（`pyproject.toml`）：`fastapi`、`uvicorn`、`sse-starlette`、`langchain` / `langchain-openai` / `langchain-community`、`openai`、`litellm`、`tavily-python`、`duckduckgo-search`、`beautifulsoup4`、`lxml`、`pymupdf`、`json-repair`、`tiktoken`、`python-dotenv`、`mcp`、`sqlalchemy`；`langgraph` / `langgraph-checkpoint` 服务于 `backend/stages/graph.py` 的阶段编排图（可选开关，默认关闭）。
 
 > 历史勘误：旧版本文写「模型 SDK anthropic sdk、LangGraph StateGraph + SqliteSaver 检查点、SSE = LangGraph `astream`」——backend 代码中无 `import anthropic`、无 LangGraph 图与 checkpointer。LLM 走 langchain provider；断点恢复靠 run 行的 `stage` / `awaiting` 字段 + 订阅续跑，而非图检查点。
 
@@ -68,7 +68,6 @@ research-agent/
 │   ├── utils/                  # llm 调用 / resilience（分类+熔断+重试）/ costs / url_security …
 │   └── config/ mcp/ document/ vector_store/
 ├── skills/                     # 8 个质量 Skill 的 SKILL.md（设计真源，无代码加载）
-├── multi_agents/               # 遗留：gpt-researcher 原版 LangGraph 编排（backend 不引用）
 ├── evals/                      # 评估：quality_eval / hallucination_eval / simple_evals / context_filter
 ├── tests/                      # pytest 单元/流程测试
 └── data/                       # research.db（SQLite 单文件）
@@ -89,7 +88,7 @@ tests/  ──import──▶  backend  ◀──import──  evals/
 - `backend`：唯一核心包——HTTP 层（REST + SSE 状态机）、阶段编排、能力（检索/抓取/写作）与存储都在这里。`api/sse.py` 是唯一执行入口，`stages/*` 提供阶段执行体，`skills/*` 提供能力类。
 - `tests/`：测状态机、阶段逻辑、检索/抓取器边界，用 stub + mock，不调真实 LLM / 网络。
 - `evals/`：复用 `backend`（`Researcher` / `backend.storage` / `backend.config`）做报告质量、幻觉、事实性评估。
-- `multi_agents/` 与顶层 `skills/` 不被 backend import：前者是遗留 LangGraph 编排（仅 `evals/quality_eval/benchmark.py` 与个别测试引用），后者是质量 Skill 的设计真源文档。
+- 顶层 `skills/` 不被 backend import：它是质量 Skill 的设计真源文档。
 
 ---
 
