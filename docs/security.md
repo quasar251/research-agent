@@ -1,6 +1,5 @@
 # 安全 Security
 
-> 本文对应《扩展设计》`agent-extended.md` 的 §5 安全模块。
 > Security **横切**在状态写入与上下文编译的边界上，而非事后过滤。
 
 ---
@@ -12,6 +11,8 @@
 ---
 
 ## 2. 三条边界
+
+> 以下为目标设计。当前实现落点见本节末「实现现状」：仅**边界三的部分溯源**与 **SSRF/本地文件防护**已落地，注入扫描、隐私脱敏尚未实现。
 
 **边界一 · 输入侧（注入防护）**
 
@@ -28,6 +29,15 @@
 - 每条关键结论可追溯到：哪个 Agent、什么上下文、基于哪个来源、以什么证据强度。
 - 上下文快照、状态检查点、来源台账在**同一审计语义**下对齐。
 
+**实现现状**：
+
+| 设计项 | 落地 | 证据 |
+|---|---|---|
+| 边界一 注入扫描 | **未实现**：无独立注入扫描模块/规则集；外部内容直接进上下文 | 全仓无 injection 扫描实现 |
+| 边界二 隐私脱敏（mask/hash/remove） | **部分**：`sanitize_error` 剥离错误文案里的密钥/连接串/堆栈（正则替换为 `[已隐藏]`），但仅用于对外错误事件，非用户私有数据三档脱敏 | `backend/stages/event_emitter.py:72-97,100-102` |
+| 边界三 可审计溯源 | **部分**：SSRF/本地文件防护 `validate_url`（scheme 白名单 + 私有地址拒绝）已落地并在抓取处调用；结论级"哪个 Agent/上下文/来源/证据强度"四要素溯源链**未实现**（无 trace，仅 `run_id` 关联） | `backend/utils/url_security.py:60-94`、`backend/scraper/scraper.py:201`、`backend/document/online_document.py:40` |
+| 危险 URL 拦截 | 已实现：仅允许 http/https，拒绝内网/回环/云 metadata/本地文件 | `backend/utils/url_security.py:81-94`、`_private_urls_allowed`（`ALLOW_PRIVATE_URLS` env 控制） |
+
 ---
 
 ## 3. 安全的组织方式
@@ -36,12 +46,16 @@
 - **审计事件**：事件类型（上下文编译 / 状态写入 / 工具调用 / Skill 加载 / 派发 / 注入扫描 / 隐私脱敏）、主体、已脱敏载荷、溯源链、时间。
 - **权限要求**：所需 Tool 列表、作用范围。
 
+> **实现现状**：独立的审计事件表 / 隐私三档处理 / 权限要求声明均未实现。RunStore 的 8 张表（`backend/storage/schema.py`）中无 audit 表；对外可见的"事件"是 SSE 流事件（stage/progress/approval/error 等，见 `api.md`），非结构化审计记录。
+
 ---
 
 ## 4. PermissionGate 归属
 
 - 权限判定（PermissionGate）归属安全模块，横切所有 Tool 调用（Tool 定义见 `tool.md`）。
 - 工具侧只保留 Tool Registry，不做权限判定（Registry 与权限分离）。
+
+> **未实现**：当前无 PermissionGate，工具调用不做权限判定；审批门（plan / outline）是 HITL 内容确认，非工具权限控制（见 `orchestration.md` / `api.md`）。
 
 ---
 
@@ -64,7 +78,11 @@
 - 审计事件只追加（append-only）、不可篡改。
 - 审计日志与状态检查点、上下文快照在**同一审计语义**下对齐（边界三）。
 
+> **未实现**：无审计事件实体（见 §3 实现现状），append-only 语义无从落地。
+
 ### 6.3 注入规则集
 
 - 注入扫描规则集可扩展：默认规则 + 自定义规则。
 - 命中注入 → 立即失败（不可重试，见 `reliability.md` §1），记审计事件。
+
+> **未实现**：无注入扫描规则集；错误分类里的 FATAL（401/403/鉴权）已实现立即失败不重试（`backend/utils/resilience.py:61-70`），但"注入命中"这一类别无对应代码。

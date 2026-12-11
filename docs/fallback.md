@@ -72,7 +72,7 @@
 | 结构化输出非法 | JSON / schema 解析失败 | ① `json_repair` 修复 → ② 换采样参数重试 → ③ 降级为默认结构 | 重试 2 次 | `llm_schema` |
 | **熔断触发** | 同一 `(provider, model)` 连续 5 次失败 | 冷却 30s，冷却期内**不发真实请求**，直接走模型降级链 | 冷却 30s | `llm_circuit_open` |
 
-> 现状对齐：现有 `backend/utils/llm.py` 的 `create_chat_completion` 只有"指数退避重试 ≤10 次"，**对 401 也会白等 10 轮退避**；且无熔断、无模型降级链。改造点见 §7-P0/P1。
+> 现状对齐（2026-12）：`backend/utils/resilience.py` 已落地错误分类器 `classify`（TRANSIENT / RECOVERABLE / FATAL，401/403 立即失败）+ `CircuitBreaker`（连续 5 次失败熔断、冷却 30s、按 `(provider, model)` 分桶）+ `with_retry`（指数退避封顶 8s，仅幂等调用）。`utils/llm.py::create_chat_completion` 已接入 `with_retry` + `_DEFAULT_BREAKER`（最多 10 次尝试；流式+websocket 场景不重试）。**尚未实现**：熔断开启后自动跳「模型降级链下一档」（当前熔断期内直接判失败，交上层兜底）、预算感知的降级链跳档（§5 尾注）。
 
 ### 3.2 L2 · 工具层（检索 / 抓取）
 
@@ -121,7 +121,7 @@
 | **token 预算超限** | `tokens_used > token_limit` | 强制收敛到 `synthesize` / `review`，停止进一步检索；完成后转 `pending_review` |
 | 未知阶段 | `stage` 不在枚举内 | 标 `done` + `status=completed`（现有），记降级 |
 
-> 现状缺口：`backend/api/sse.py` 的 `_run_worker` 是 `while True` + 阶段内计数，**没有墙钟刹车、没有 token 预算刹车**。`reliability.md` §5 与 `orchestration.md` §8.4 声明的"三重停止"在代码中只落实了"反思轮次上限"一重。
+> 现状对齐（2026-12）：`_run_worker` 循环顶部已实现**三重硬刹车**（`sse.py:328-378`）——墙钟 `RESEARCH_WALL_CLOCK_SECONDS=1800`、token 预算 `RESEARCH_TOKEN_LIMIT=300000`（读 `run.tokens_used`，上游未埋点则等价不限）、跨阶段总步数 `RESEARCH_MAX_STAGE_STEPS=40`（loop_guard）。触发后：有报告 → `waiting_approval + awaiting="done"` + `partial=true` + `degradations[wall_clock_timeout|token_budget_exceeded|loop_guard]`；无报告 → `failed`。即 §6.5 的"pending_review 概念态"已按 §6.5 尾注映射落地为 `waiting_approval + awaiting="done"`。
 
 ---
 
@@ -172,6 +172,16 @@ CLOSED ──连续 N 次失败──▶ OPEN ──冷却 T 秒──▶ HALF_O
 
 > **降级链的预算感知（防止兜底加速预算耗尽）**：一次"重试 3 次 + 模型降级 2 档"最坏要 5~6 次 LLM 调用；若剩余 token 预算不足，兜底本身会**加速预算耗尽**。因此降级链必须读取 `budget.remaining`：剩余 > 50% 时允许完整链路；剩余 ≤ 20% 时**跳过模型降级档，直接返回 `partial`**，把预算留给收尾综合而非无效重试。
 
+**实现现状（运行时切备链）**：上表的**有序降级链目前大多停留在设计层**，实际运行时行为如下——
+
+- **模型降级链**：`with_fallback` 执行器已在 `backend/utils/resilience.py:187-225` 实现（逐档 `with_retry` + 记录 `model_fallback`），但**全仓无任何调用点**——`backend/utils/llm.py` 只接了 `with_retry` + `_DEFAULT_BREAKER`（重试+熔断），**未接 `with_fallback`**。即：单模型重试耗尽或熔断开后直接抛错，交由上层走 `partial` 收敛，**没有自动切到 fast 档再试**。`FAST_LLM`/`SMART_LLM` 三档虽都配置（且当前默认同为 `deepseek:deepseek-chat`），但不构成运行时降级链。
+- **检索器降级链**：**未实现**。主检索器失败不切换备用检索器，而是走 `_broaden_task` 放宽查询重试（见 §7-P1-2）；`get_retrievers` 支持配置多检索器，但无"按可用性逐级降级"的运行时逻辑。
+- **抓取降级链**：**未实现**。`browser` 备用抓取器存在（`backend/scraper/browser/nodriver_scraper.py`），但无"首选失败→切 browser→摘要→拒收"的编排。
+- **报告降级链**：已实现"完整撰写失败→素材摘要版 `partial`"这一档（`report_fallback`，见 §7-P1-3）。
+- **审查降级链**：已实现"语义层崩溃→机械层单跑"（`review_degraded`，见 §7-P1-4）。
+
+> 结论：**只有"报告""审查"两维的降级真正落地为运行时行为；模型/检索器/抓取三维的有序切备链仍是 `with_fallback` 待接入的设计**（对应 §7 的 P1-1 / P1-2）。
+
 ---
 
 ## 6. 缺口语义（unresolved）
@@ -214,23 +224,23 @@ CLOSED ──连续 N 次失败──▶ OPEN ──冷却 T 秒──▶ HALF_O
 
 ## 7. 落地改造清单（代码映射）
 
-按优先级排序，P0 是"改动最小、收益最大且不破坏现有流程"的三项。
+> 状态更新（2026-12）：P0 三项与多数 P1/P2 已落地，下表「状态」列以代码为准；未落地项保留为待办。
 
-| 优先级 | 改造 | 目标文件 | 说明 |
+| 优先级 | 改造 | 目标文件 | 状态 |
 |---|---|---|---|
-| **P0-1** | 新建 `resilience.py`：错误分类器 + `CircuitBreaker` + `with_fallback` | `backend/utils/resilience.py`（新建） | 统一 §3.1 的 L1 层；被 `llm.py` / `planner.py` 复用 |
-| **P0-2** | `_run_worker` 循环顶部加墙钟 + token 预算刹车 | `backend/api/sse.py`（`_run_worker`） | 落实 §3.5"三重停止"缺的两重 |
-| **P0-3** | `error_event` 脱敏：不透传原始异常串 | `backend/stages/event_emitter.py` | 落实 P3 + `security.md` §6.1，防泄露 |
-| **P1-1** | `create_chat_completion` 接入 `with_fallback` + 熔断 + 模型降级链 | `backend/utils/llm.py` | §3.1 / §4 / §5 模型链 |
-| **P1-2** | 检索器**运行时**主备降级（复用现有 `get_retrievers` 多检索器装配） | `backend/actions/retriever.py` | §3.2 `retriever_fallback`（非"从零建多检索器"） |
-| **P1-3** | 报告撰写异常 → 素材摘要版 `partial` 报告 | `backend/stages/runner.py`（`run_stage_report`） | §3.4 `report_fallback` |
-| **P1-4** | 审查崩溃 → 机械层单跑降级 | `backend/stages/reviewer.py` | §3.4 `review_degraded` |
-| **P2-1** | `done_event` 增加可选标记参数（`degraded` / `partial`） | `backend/stages/event_emitter.py` | 现为无参 `done_event()`，需扩展签名（见 §8） |
-| **P2-2** | `record_degradation` + 前端降级徽标 | `backend/storage/runs.py` + 前端 | §1 降级产出契约、§8 可视化 |
-| **P2-3** | 降级终态接入人审：`pending_review` + 处置选项 | `backend/api/sse.py`（`_run_worker`）+ 前端审批流 | §6.5 人审闭环 |
-| **P2-4** | 降级 run 记忆写入闸门 | `backend/stages/memory.py` | §6.6 记忆污染约束 |
-| **P2-5** | 跨阶段全局循环计数刹车 | `backend/api/sse.py` | §3.4 `loop_guard` |
-| **P3** | 本文与 `reliability.md` 交叉引用同步 | `docs/reliability.md` §6 关系表 | 文档一致性 |
+| **P0-1** | 错误分类器 + `CircuitBreaker` + `with_retry` / `with_fallback` | `backend/utils/resilience.py` | ✅ 已落地 |
+| **P0-2** | `_run_worker` 循环顶部加墙钟 + token 预算 + 步数刹车 | `backend/api/sse.py` | ✅ 已落地（常量见 `sse.py:79-85`，判定见 328-378） |
+| **P0-3** | `error_event` 脱敏：不透传原始异常串 | `backend/stages/event_emitter.py` | ✅ 已落地（`sanitize_error`，含密钥/连接串/堆栈剥离；`run.error` 落库前同样脱敏） |
+| **P1-1** | `create_chat_completion` 接入重试 + 熔断 + 模型降级链 | `backend/utils/llm.py` | ⚠️ 部分：重试 + 熔断已接（`with_retry` + `_DEFAULT_BREAKER`）；**熔断后自动切下一档模型未实现** |
+| **P1-2** | 检索器**运行时**主备降级 | `backend/actions/retriever.py` | ❌ 未实现（主检索器失败仍走 `_broaden_task` 放宽重试，无备检索器切换；全失败标 unresolved 逻辑在 `runner.py` 已有） |
+| **P1-3** | 报告撰写异常 → 素材摘要版 `partial` 报告 | `backend/stages/runner.py` | ✅ 已落地（`report_fallback` 降级记录 + 素材摘要兜底 `runner.py:768/822`） |
+| **P1-4** | 审查崩溃 → 机械层单跑降级 | `backend/stages/reviewer.py` | ✅ 已落地（except → `status="degraded"` 尽力机械层单跑；`sse.py:792` 记 `review_degraded`） |
+| **P2-1** | `done_event` 携带终态标记 | `backend/stages/event_emitter.py` | ✅ 已落地（`done_event(degraded, partial, hint)`，健康路径保持最小载荷） |
+| **P2-2** | `record_degradation` + 前端降级徽标 | `backend/storage/runs.py` + 前端 | ⚠️ 部分：`degradations[]` 经 `store.update` 落库（`extra` 列兜底）、SSE `done` 带标记；**`progress kind="degradation"` 事件未实现，前端降级徽标未渲染**（`degradations` 未透出到 GET 详情的消费 UI） |
+| **P2-3** | 降级终态接入人审 | `backend/api/sse.py` | ✅ 已落地（映射为 `waiting_approval + awaiting="done"`，见 §3.5 注；confirm=接受续跑。注意 `action retry` 在 `awaiting=done` 时会落到 outline 分支，属边界缺陷） |
+| **P2-4** | 降级 run 记忆写入闸门 | `backend/api/sse.py` + `stages/memory.py` | ✅ 已落地（`sse.py:846-853`：`ok` 且非 `max_rounds_exceeded/degraded` 且 `degradations` 为空才 `persist_run_memory`，否则撤回同主题记忆） |
+| **P2-5** | 跨阶段全局循环计数刹车 | `backend/api/sse.py` | ✅ 已落地（`RUN_MAX_STAGE_STEPS=40` → `loop_guard`） |
+| **P3** | 文档交叉引用同步 | docs | ✅ 本次修订完成 |
 
 ---
 
@@ -238,14 +248,14 @@ CLOSED ──连续 N 次失败──▶ OPEN ──冷却 T 秒──▶ HALF_O
 
 兜底若不可见，等于给用户"假装的完整"。降级必须进入可观测体系（对接 `observability.md`）：
 
-- **数据落点**：`run.degradations[]`，每条含 `{ code, stage, detail, at }`。
-- **实时推送**：`progress` 事件新增 `kind="degradation"`，前端实时提示"已切换备用检索器"等。
-- **终态标记**：`done` 事件需**扩展签名**携带终态标记——由当前无参 `done_event()` 改为支持可选标记（`done_event(degraded=False, partial=False)` 或等价载荷字段），前端报告页据此渲染降级徽标；`pending_review` 态的 run 同样在 `done` 事件体现该终态，便于前端区分"可操作待人工处置"与"彻底失败"。此项代码改动见 §7-P2-1。
-- **指标**：
+- **数据落点**：`run.degradations[]`，每条含 `{ code, stage, detail, at }`。（已实现，经 `store.update` 落库）
+- **实时推送**：设计意图为 `progress` 事件加 `kind="degradation"` 实时提示——**未实现**；当前降级信息只在终态 `done` 事件与 run 记录中体现。
+- **终态标记**：`done_event(degraded, partial, hint)` 已扩展签名（健康路径保持最小载荷 `{"type":"done"}` 不破坏前端契约）；`awaiting="done"` 收敛态同样经 done 事件（带 hint）送达。**前端现状**：`realApi.ts` 类型已含 `partial?`，但报告页未渲染"降级/不完整"徽标（见 §7-P2-2）。
+- **指标**（设计目标，Prometheus 式采集未实现；同口径数据以 run 台账 `metrics` 落 SQLite）：
   - `fallback_trigger_total{code}`（counter）：各类降级触发次数，供告警。
   - `circuit_open_total{target}`（counter）：熔断开启次数。
   - `degraded_run_ratio`（gauge）：降级运行占比，超过阈值（建议 10%）告警（见 `operations.md` §4）。
-- **审计**：所有降级路径记审计事件（`security.md` §3 事件类型），append-only。
+- **审计**：降级记录随 run 持久化（追加式合并）；独立审计事件流未实现（见 `security.md` §6.2 现状）。
 
 ---
 

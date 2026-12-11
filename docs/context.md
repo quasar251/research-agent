@@ -1,6 +1,5 @@
 # 上下文 Context
 
-> 本文对应《扩展设计》`agent-extended.md` 的 §1 上下文模块。
 > Context 是「状态 → 视图」的按角色编译，回答"这个 Agent 此刻能看到什么"。
 
 ---
@@ -49,12 +48,21 @@
 
 ## 5. 生产级关注点
 
-### 5.1 预算压缩阈值
+### 5.1 预算压缩阈值（实际实现）
 
-- 预算上限取模型上下文窗口的 **80%**（预留生成空间），可配置。
-- 超过阈值触发压缩，降级链见 `reliability.md` §2（压缩是降级手段之一，不丢来源指针）。
+实现落点 `backend/context/`（`select.py` + `compression.py`），入口是 `skills/context_manager.py`（import `compression` / `lexical` / `select`）。
 
-### 5.2 token 计量
+- 上下文筛选器由 `CONTEXT_FILTER` 选择（`variables/default.py` 默认 `auto`）：`auto`（有 `TYPESAFE_API_KEY` 走 jev，否则 keyword）/ `jev` / `keyword`（BM25，本地无模型无 embedding）/ `embeddings`（需 embedding provider）/ `none`（全文不过滤）。任何一档失败都降级到 `keyword`，保证 run 不致无上下文。
+- 压缩触发是**字符阈值**而非"上下文窗口 80%"：`ContextCompressor` 在 `COMPRESSION_THRESHOLD`（默认 8000 字符）或文档数超 `max_results` 时才做 embedding 相似度过滤（`SIMILARITY_THRESHOLD` 默认 0.42/回退 0.35）；小上下文直接原样返回，不触发压缩、不建 embedding。
+- 关键词模式保留比例阈值 `KEYWORD_RELATIVE_THRESHOLD`（默认 0.5）+ 上限 `KEYWORD_MAX_RESULTS`（默认 25），由 `evals/context_filter` 基准选定。
+- 压缩不丢来源指针：压缩段仍以来源 URL / 标题标注（`compression.py` 维护 source url 关联）。
 
-- 每次编译记录 `token 数` + `预算余量` 到上下文快照。
-- 超预算时先压缩、再降级，绝不让模型静默截断上下文。
+### 5.2 token 计量（现状）
+
+- 未实现"每次编译落 token 数 + 预算余量到上下文快照"——当前无独立上下文快照表；研究 context 全文存 `contexts` 表，token 估算在报告阶段末尾按 tiktoken 一次性算进 `metrics.input_tokens`（见 `state.md`）。
+- 超预算处理由任务级 token 刹车兜底（`RESEARCH_TOKEN_LIMIT`，见 `fallback.md` §3.5），而非逐次编译截断。
+
+### 5.3 与设计的差异（勘误）
+
+- 概念层的"按 Agent 角色编译不同视图 + 上下文快照"未逐角色实现：当前是单一研究 context（子任务分段拼接），report/review/followup 各阶段按需 `load_context(run_id)` 读取同一份，未做角色隔离视图。
+- 概念层的"上下文预算 80% 窗口"改为字符阈值触发（见 5.1）。

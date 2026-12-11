@@ -1,6 +1,5 @@
 # Skill 设计
 
-> 本文对应《扩展设计》`agent-extended.md` 的 §3 Skill 模块。
 > Skill 是上下文的**受控注入**，教 Agent 如何组合已获准的能力；核心机制是**渐进式披露**。
 
 ---
@@ -61,3 +60,26 @@ Skill 注入的是**长文本流程知识**，直接吃上下文窗口，因此�
 
 - 升级不改变已运行任务的活跃 Skill 集合（快照锁定）。
 - 旧版本保留到无引用后再下线，避免历史任务回溯失败。
+
+---
+
+## 7. 实现落点（当前代码）
+
+本项目的 Skill 分两层，**均无运行时加载器 / 无版本管理 / 无冲突裁决 / 无渐进式披露路由**（§2-§3、§6 是概念目标，代码尚未实现）：
+
+1. **设计真源层**：顶层 `skills/` 8 个目录各含一份 `SKILL.md`，定义质量规则；无代码读取它们，仅以"设计真源"身份在注释里映射到运行时实现。
+
+   | SKILL.md | 运行时实现 |
+   | --- | --- |
+   | `source-triage-grading` | `stages/quality_guards.py::grade_source(s)` + `skills/source_trier.py`（`runner.py` 主检索/补检索后调用） |
+   | `citation-grounding-check` | `stages/quality_guards.py::validate_citations` + `validate_reference_format`（`report_mapper.py` 写 `structure.quality`、`reviewer.py` 机械层重算） |
+   | `claim-verification` | `quality_guards.verify_numeric_claims`（机械层）+ `stages/reviewer.py` 语义层 |
+   | `report-review` | `stages/reviewer.py::review_report`（机械层 + LLM 语义层）经 `skills/report_reviewer.py` 薄封装 |
+   | `report-markdown-normalizer` | `stages/report_mapper.py`（markdown → RealReport 解析规范化） |
+   | `report-structure-schema-check` | `backend/report_spec.py`（骨架定义 + `check_structure`），校验在 `report_mapper.py` |
+   | `sub-question-planning` | `stages/planner.py::generate_plan`（无注释映射，逻辑对应） |
+   | `industry-chart-builder` | `report_spec.py::CHART_RULES` + `report_mapper.py` 图表解析（无注释映射） |
+
+2. **能力类层**：`backend/skills/*.py` 是被 `agent.py` / `stages/` 真实 import 的运行时能力（`ResearchConductor` / `ReportGenerator` / `ContextManager` / `BrowserManager` / `SourceCurator` / `SourceTriageSkill` / `ReportReviewerSkill` / `ImageGenerator` / `DeepResearchSkill`）。其中 `curator`（默认 `CURATE_SOURCES=False`）、`deep_research`（仅 `report_type=="deep"`，stages 从不传）、`image_generator`（默认 `IMAGE_GENERATION_ENABLED=False`）当前流水线不触发。
+
+> 结论：概念层的"Skill 路由 / 活跃集合 / 版本快照"是待建设项；当前 Skill 等价于"写死在 stages/report_spec 里的规则 + 文档化的 SKILL.md 蓝图"，绑定阶段靠代码调用点而非路由机制。

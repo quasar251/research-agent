@@ -17,8 +17,10 @@ python backend/serve.py
   并为 History 路由（`/report/:id`、`/research/:id`）提供 SPA fallback；`/api/*` 优先
 - 联调自检：`python backend/smoke_test.py`
 
-配置在 `.env`（密钥不进仓库）：`API_KEY`、`BASE_URL`、`MODEL_ID`、`EMBEDDING_*`、`DB_PATH` 等，
-由 `backend/config/settings.py` 加载并桥接给能力层。
+配置在 `.env`（密钥不进仓库），由 `backend/config/settings.py` 加载并桥接给能力层。
+实际生效的变量：`API_KEY`（DeepSeek key，桥接为 `DEEPSEEK_API_KEY`）、`EMBEDDING_API_KEY` / `EMBEDDING_BASE_URL` / `EMBEDDING_MODEL`（桥接为 `custom:BAAI/bge-m3`）、`TAVILY_API_KEY`（检索）、`REPORT_STORE_PATH`（SQLite 路径，默认 `data/research.db`）、`USD_TO_CNY`、`RESEARCH_WALL_CLOCK_SECONDS` / `RESEARCH_TOKEN_LIMIT` / `RESEARCH_MAX_STAGE_STEPS`（硬刹车）。
+LLM 端点与模型在桥接层钉死为 DeepSeek（`FAST_LLM`/`SMART_LLM`/`STRATEGIC_LLM` 默认 `deepseek:deepseek-chat`，可用同名环境变量显式覆盖）。
+> 勘误：`BASE_URL` / `MODEL_ID` / `DB_PATH` 已无代码读取点（legacy 变量），不要再写进部署说明。
 
 ---
 
@@ -27,7 +29,7 @@ python backend/serve.py
 | 归属 | 职责 |
 | --- | --- |
 | **前端** | 路由（History 模式）、渲染、DOM 交互、动画、UI 状态、事件绑定 |
-| **后端** | 阶段编排（plan/research/outline/report）、检索与写作、证据分级、报告映射、成本计量 |
+| **后端** | 阶段状态机（plan/research/outline/report/review + research_gap 回流）、检索与写作、证据分级、报告映射、成本计量 |
 
 原则：**前端只「播放」后端真实的调研过程，不自己「演」调研。**
 
@@ -38,12 +40,14 @@ python backend/serve.py
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | POST | `/api/v1/research` | 创建会话：`{intent, depth?, model?}` → `{run_id, status, created_at}`，**run_id 由后端生成** |
-| GET | `/api/v1/research?limit=N` | 会话列表（侧栏历史 / 控制台） |
-| GET | `/api/v1/research/{run_id}` | 单次会话详情（report / metrics / stage_data / status） |
+| GET | `/api/v1/research?limit=N` | 会话列表（侧栏历史 / 控制台台账），顺带对 running/pending 会话自动续跑 |
+| GET | `/api/v1/research/{run_id}` | 单次会话详情（report / metrics / stage_data / status），running/pending 自动续跑 |
 | GET | `/api/v1/research/{run_id}/state` | 结构化全局状态（阶段 / 进度 / 产物注册表 / `next_action`） |
 | GET | `/api/v1/research/{run_id}/artifacts/{name}` | 中间产物下载（plan / outline / report / sources / context / metrics / review） |
 | DELETE | `/api/v1/research/{run_id}` | 删除会话 |
+| POST | `/api/v1/research/batch-delete` | 批量删除：`{run_ids}` → `{deleted, count, missing}` |
 | POST | `/api/v1/research/{run_id}/action` | HITL 审批（confirm / retry）；**只改状态、不执行阶段**，响应带 `next_action` |
+| POST | `/api/v1/research/{run_id}/rating` | 报告评价：`{rating: good|normal|bad}`，覆盖写入 |
 | POST | `/api/v1/research/{run_id}/follow` | 追问（非流式，保留兼容 / 调试） |
 | POST | `/api/v1/research/{run_id}/follow/stream` | 追问（SSE 流式，主 UI 使用） |
 | DELETE | `/api/v1/research/{run_id}/follow/{index}` | 删除指定追问 |
@@ -57,7 +61,7 @@ POST /api/v1/research
 ```
 
 ```json
-{ "run_id": "3f2a9c1d", "status": "pending", "created_at": 1799... }
+{ "run_id": "3f2a9c1d", "status": "pending", "created_at": "2026-12-11T10:00:00" }
 ```
 
 - `depth`：`simple` | `deep`（deep 子任务更多、检索更深）
@@ -71,7 +75,7 @@ POST /api/v1/research
 GET /api/v1/research/{run_id}
 ```
 
-- 未完成：`{run_id, status, stage, progress}`，`waiting_approval` 时带 `awaiting: "plan"|"outline"`
+- 未完成：`{run_id, status, stage, progress}`，`waiting_approval` 时带 `awaiting: "plan"|"outline"|"done"`
 - 已完成：额外 `report`（topic / summary / takeaways / citations / coverage）、`metrics`、`stage_data`
 - 不存在 → `404`
 
@@ -82,7 +86,7 @@ GET /api/v1/research/{run_id}/events              # 首次订阅：从 plan 开�
 GET /api/v1/research/{run_id}/events?resume=true  # 审批后 / 断线重连：按 run.stage 续跑
 ```
 
-事件类型：`stage` / `approval` / `progress` / `done` / `error`。
+事件类型：`stage` / `approval` / `progress` / `review` / `done` / `error`（详见 `api.md` §3.3）。
 run 不存在 → 直接返回 `error` 事件（`run not found`），不再支持「订阅即创建」。
 
 > `EventSource` 只能 GET、不能带自定义 header；若后续需要 header 认证，改用
@@ -99,7 +103,7 @@ POST /api/v1/research/{run_id}/action
 - 只写状态与审批事件，**不执行阶段**
 - 响应：`{run_id, status, stage, next_action}`；`next_action == "resume"` 时前端订阅
   `GET .../events?resume=true` 继续推进
-- 非 `waiting_approval` 状态 → `409`；非法 action → `400`
+- 非法 action → `400`；run 不存在 → `404`（非 `waiting_approval` 状态不报 409，只幂等改状态）
 
 ### 2.5 中间产物
 
@@ -118,9 +122,9 @@ POST /api/v1/research/{run_id}/follow
 { "question": "头部厂商的护城河是什么？" }
 ```
 
-基于已产出报告回答（复用调研结论，不重新检索）。可选字段：`replace_index`（编辑回填）、
+基于已产出报告回答（复用报告正文 + 检索 context 作证据，不重新检索）。可选字段：`replace_index`（编辑回填）、
 `context`（继续追问时注入的历史问答）、`thread`（会话分组）。
-流式版本 `POST /follow/stream` 逐块推 `{delta}`，末尾推 `{done, ok}`。
+流式版本 `POST /follow/stream` 逐块推 `{delta}`，异常推 `{delta:"", error}`，末尾推 `{done, ok}`；成功生成的回答自动落库（新增或按 `replace_index` 替换）。
 
 ---
 
@@ -130,18 +134,22 @@ POST /api/v1/research/{run_id}/follow
 
 | 字段 | 说明 |
 | --- | --- |
-| `run_id` / `intent` / `depth` / `model` | 会话元数据（`run_id` 服务端生成） |
-| `stage` | 当前阶段：`plan` / `research` / `outline` / `report` / `review` / `done` |
+| `run_id` / `intent` / `depth` / `model` | 会话元数据（`run_id` 服务端生成；`model` 当前仅透传存档，不影响实际模型） |
+| `stage` | 当前阶段：`plan` / `research` / `outline` / `report` / `review` / `research_gap` / `done` |
 | `status` | `pending` / `running` / `waiting_approval` / `completed` / `failed` |
-| `awaiting` | 待审批节点：`plan` / `outline` / 空 |
-| `plan` / `outline` / `report` / `sources` / `metrics` | 阶段产物（`report` 为结构化 `RealReport`） |
-| `artifacts` | 产物注册表：`name → {kind, stage, ref}` |
-| `hitl_events` | 审批审计（阶段 / 动作 / 输入内容） |
+| `awaiting` | 待审批节点：`plan` / `outline` / `done`（预算·超时收敛）/ 空 |
+| `plan` / `outline` / `report` / `sources` / `metrics` | 阶段产物（`report` 为结构化 `RealReport`；`metrics` 含 cost/cost_usd/token 估算/coverage/stage_seconds） |
+| `stage_data` | 当前阶段的前端视图数据（待审内容随 `approval` 事件同帧下发） |
+| `artifacts` | 产物注册表：`name → {kind, stage, ref, created_at}` |
+| `hitl_events` | 审批审计（阶段 / 动作 / 输入内容），多轮反馈的权威累积源 |
 | `followups` | 追问记录（按 `thread` 分组） |
-| `progress` / `stage_seconds` / `costs` | 进度百分比 / 阶段耗时 / 成本 |
+| `review` / `review_rounds` / `gap_rounds` / `gap_targets` | 审查结果 / 返工轮次 / 补检索轮次与缺口目标 |
+| `degradations` / `partial` | 降级记录 `{code, stage, detail, at}` / 结果不完整标记（见 `fallback.md`） |
+| `progress` / `stage_seconds` / `costs` | 进度（stage/phase/percent/history）/ 阶段耗时 / 成本 |
+| `memory` / `rating` / `error` | 命中的调研记忆摘要 / 报告评价 / 脱敏错误 |
 
-`GET /api/v1/research/{run_id}/state` 返回派生视图（阶段、进度、产物列表、`next_action`），
-与 `action` 端点的 `next_action` 同源，避免两处判定漂移。
+`GET /api/v1/research/{run_id}/state` 返回派生视图（阶段、进度、产物列表、`feedback`、`hitl_events`、`next_action`），
+与 `action` 端点的 `next_action` 同源（均出自 `state_view()`），避免两处判定漂移。
 
 ---
 
@@ -156,20 +164,22 @@ POST /api/v1/research/{run_id}/follow
 | 追问 | `POST .../follow/stream` |
 
 前端 API 层集中在 `frontend/realApi.ts`：`createResearch` / `startRealResearch` /
-`resumeRealResearch` / `realAction` / `streamRealFollow`，前缀常量 `API_BASE`。
+`resumeRealResearch` / `realAction` / `rateRealRun` / `realFollow` / `streamRealFollow` /
+`deleteRealRun` / `deleteRealRuns`，前缀常量 `REAL_BASE` + `API_BASE`（`http://127.0.0.1:8000/api/v1`）。
 
 ---
 
 ## 5. 阶段映射
 
-后端内部阶段 → 前端展示阶段（`backend/api/sse.py` 的 `_STAGE_TO_DISPLAY`）：
+后端内部阶段 → SSE 展示阶段（`backend/api/sse.py` 的 `_STAGE_TO_DISPLAY`），真实模式前端固定三张阶段卡（`dialog.ts::REAL_STAGE_INDEX = {align:0, collect:1, synthesize:2}`）：
 
-| 后端阶段 | 前端深度（5 阶段视觉） | 前端简版（3 阶段） |
-| --- | --- | --- |
-| plan | 任务拆解 | 规划与检索 |
-| research | 数据检索 + 深度分析 | 规划与检索 + 速览分析 |
-| outline | 交叉审查 | 核验与报告 |
-| report / review | 生成报告 | 核验与报告 |
+| 后端阶段 | SSE 展示阶段 | 真实模式卡片标题 | mock 演示（仅 Mock 模式） |
+| --- | --- | --- | --- |
+| plan | align | 规划与检索 | 任务拆解 |
+| research / research_gap | collect | 数据检索 | 数据检索 + 深度分析 |
+| outline / report / review / done | synthesize | 核验与报告 | 交叉审查 / 生成报告 |
+
+> 五阶段视觉只存在于 mock 编排（`frontend/stages.ts`）；真实后端把大纲、撰写、审查全部收敛进第三张卡（审查耗时并入 synthesize 计时）。
 
 ---
 

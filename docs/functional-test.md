@@ -1,7 +1,9 @@
 # 核心流程功能测试 Functional Test
 
-> 本文定义研小报**核心主线**的功能测试规格，覆盖 `agent-core.md` §6 的运行时视图（align → collect → verify → synthesize）。
+> 本文定义研小报**核心主线**的功能测试规格，覆盖 align → collect → verify → synthesize 的概念运行时视图。
 > 目标是验证 State 状态机 + Orchestration 派发/缺口的正确性，不含对扩展模块（Context/Memory/Skill/Tool/Security）的深度测试。
+
+> **现状对齐（2026-12 修订）**：本文 §1–§4 是围绕"研究矩阵 + unresolved"的**概念设计**。当前后端**没有研究矩阵与 unresolved 态**：实际流程为 `plan → research → outline → report → review → done`（含 `research_gap` 缺口回补），断点续跑以阶段边界（`run.stage`）为粒度（见 `state.md` / `orchestration.md` / `reliability.md` §5 实现现状）。已落地测试与概念的映射见 §3 表。
 
 ---
 
@@ -48,6 +50,18 @@
 | 断点续跑 | 第 3 步崩溃后恢复 | 从第 3 步检查点续跑，结果与不中断一致 |
 | HITL 审批 | align 阶段等审批 | 通过则继续，打回则重跑 align |
 
+**实现现状**：以上场景为概念设计；实际流水线阶段是 `plan → research → outline → report → review → done`（加 `research_gap` 回补态），缺口用 `research_gap` 而非 `unresolved`（见 `orchestration.md` / `state.md` 现状）。对应的已落地测试：
+
+| 概念场景 | 实际测试 | 证据 |
+|---|---|---|
+| 状态机流转（run 生命周期 / status / stage / awaiting） | `tests/test_session_state.py` | RunStore 状态断言 |
+| 断点续跑 / resume 闸门 | `tests/test_resume_gate.py`（用 TestClient 打 HTTP 层） | 恢复语义 |
+| HITL 审批（plan / outline 两门） | `tests/test_resume_gate.py`、`tests/test_batch_delete.py` | 审批 action 只改状态 + resume 推进 |
+| 报告结构规范（章节不变量 / coverage 计算） | `tests/test_report_spec.py` | `backend/report_spec.py` |
+| 质量闸门（引用保真 / 来源治理） | `tests/test_quality_guards.py`、`tests/test_quality_metrics.py` | `backend/stages/quality_guards.py` |
+| 审查阶段（机械层 / 语义层 / `_parse_json` 容错） | `tests/test_reviewer.py`、`tests/test_reviewer_guidelines_guard.py` | `backend/stages/reviewer.py` |
+| 正常流端到端（四阶段全走通） | **无**——无 LangGraph 图流程测试，真实全链路依赖 LLM/网络，仅靠 evals 脚本手工验证 | — |
+
 ---
 
 ## 4. 测试数据与 mock 依赖
@@ -76,11 +90,21 @@
 | 集成测试 | `test_flow` / `test_api` | 图流程、接口 |
 | 端到端冒烟 | 真实 LLM（可选） | CI 不强制，发布前手动 |
 
+**实现现状**：`tests/` 实际有约 137 个测试文件，但分布与上表不符——
+
+- 表中 `test_state` / `test_orchestration` / `test_flow` / `test_api` / `test_crosscutting` **均不存在**（无 LangGraph 图流程测试）。
+- 实际构成：绝大多数是**检索器/抓取器边界防御单测**（`test_bing_*`、`test_brave_*`、`test_bocha_*`、`test_bs_*`、`test_firecrawl_*`、`tests/retrievers/`、`tests/skills/` 等，配合 `test_*_json_repair.py` 系列）；核心流水线单测为上文 §3 表所列 6 个文件；HTTP 层用 `TestClient`（`test_batch_delete.py`、`test_resume_gate.py`）。
+- pytest 配置（`pyproject.toml:73-77`）：`asyncio_mode = "auto"`、`testpaths = ["tests"]`，可离线跑（MockModel / monkeypatch，无需 API key）。
+
 ### 6.2 覆盖率目标
 
 - 核心模块（state / orchestration / agents）覆盖率 ≥ 80%。
+
+> **现状**：pytest 配置未启用 `--cov`，无覆盖率门禁；ruff 的 `where`/`include` 覆盖 `backend*` / `multi_agents*` / `evals*`（`pyproject.toml:70-71`）但仅用于 lint。
 
 ### 6.3 CI 集成
 
 - PR 触发 pytest + 覆盖率门禁（见 `operations.md` §6）。
 - 失败阻断合并。
+
+> **未实现**：仓库无 CI 配置（无 `.github/workflows/` 等），测试为本地手动 `pytest` 执行，无自动阻断。

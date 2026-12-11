@@ -164,9 +164,7 @@ research-agent/
 ├── multi_agents/          # 旧 LangGraph 多 Agent 编排（当前不在运行时链路上）
 ├── evals/                 # 评估
 ├── docs/                  # 设计文档（架构 / 状态 / 调度 / 可观测性 / 评估 …）
-├── tests/                 # 后端测试（pytest）
-├── agent-core.md          # 核心设计（可执行最小主线）
-└── agent-extended.md      # 扩展设计（记忆 / 技能 / 安全 / 自进化）
+└── tests/                 # 后端测试（pytest）
 ```
 
 ---
@@ -175,8 +173,6 @@ research-agent/
 
 | 文档 | 内容 |
 | --- | --- |
-| [`agent-core.md`](agent-core.md) | 核心设计 ToC：State + Orchestration 主线 |
-| [`agent-extended.md`](agent-extended.md) | 扩展设计：Context / Memory / Skill / Tool / Security |
 | [`docs/architecture.md`](docs/architecture.md) | 总体架构 |
 | [`docs/state.md`](docs/state.md) | 状态与检查点 |
 | [`docs/orchestration.md`](docs/orchestration.md) | 多 Agent 调度 |

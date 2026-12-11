@@ -6,7 +6,7 @@
 - 每章的呈现形式与建议图表类型
 - 行内编号引用（[n]）与末尾参考文献规范
 
-设计文档里的「报告结构」表（agent-core.md / docs/research-workflow）以本文件为准。
+设计文档里的「报告结构」表（docs/，如 state.md / orchestration.md）以本文件为准。
 """
 from __future__ import annotations
 
