@@ -30,9 +30,10 @@ where autonomous research needs more:
   even uses the field's standard three-way support scale (supported / inferred /
   unsupported), matching ALCE-style *full / partial / no support*.
 - **Citation** ← aligns with **ALCE citation precision** (of the references it
-  lists, how many are actually used). Current implementation is *structural*; a
-  *semantic* version (does the citation truly support its claim, NLI-style) is on
-  the roadmap.
+  lists, how many are actually used). Handles both the `[n]` numbering scheme the
+  writer emits and legacy URL-per-entry reports; see `citation_mode` in the
+  breakdown. A *semantic* version (does the citation truly support its claim,
+  NLI-style) is on the roadmap.
 - **Source Quality** ← a deliberate **extension**. RAG-oriented frameworks assume
   the context is *given*, so they have no notion of "source quality". A research
   agent finds its own sources, so authority and diversity of those sources become
@@ -99,8 +100,10 @@ for r in results:
   NLI/LLM-judge) → promote the `Citation` group to a full `Precision` family.
 - **True answer relevancy** (on-topic-ness), complementing `subtopic_coverage`'s
   completeness view.
-- **Component-level evaluation** of the multi-agent pipeline (planner / researcher
+- **Component-level evaluation** of the staged pipeline (planner / researcher
   / writer / reviewer) to locate bottlenecks — the natural next phase.
 
 Dependencies: `langchain-openai`, `python-dotenv` (+ `judges` for the optional
-hallucination check). Env: `OPENAI_API_KEY`, `TAVILY_API_KEY`.
+hallucination check). Env: `TAVILY_API_KEY`, plus the DeepSeek settings already
+in `.env` (`API_KEY`, `MODEL_ID`, `BASE_URL`) — the grader model resolves through
+`evals/grader.py`; override it with `EVAL_GRADER_MODEL`.

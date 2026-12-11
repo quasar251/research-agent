@@ -33,11 +33,15 @@ class CitationFaithfulnessMetric(BaseMetric):
     async def measure(self, sample: EvalSample, grader_model=None) -> MetricResult:
         raw   = m.citation_faithfulness(sample.report, sample.sources, context=sample.context)
         score = raw.get("citation_faithfulness")
+        listed_only = raw.get("listed_only_domains") or []
+        total       = raw.get("listed_ref_count") or 0
+        mode        = raw.get("citation_mode", "domain")
         return MetricResult(
             name=self.name, group=self.group, aligned_with=self.aligned_with,
             score=score,
-            reason=("no References section to compare against" if score is None
-                    else f"{len(raw['listed_only_domains'])} listed-only (decorative) refs"),
+            reason=("no references section to compare against" if score is None
+                    else f"{len(listed_only)} of {total} listed refs never cited "
+                         f"({mode} citations)"),
             breakdown=raw,
         )
 

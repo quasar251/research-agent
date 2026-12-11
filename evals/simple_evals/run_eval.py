@@ -13,13 +13,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, List, TypeVar
 from tqdm import tqdm
-from dotenv import load_dotenv
 from backend.agent import Researcher
 from backend.utils.enum import ReportType, ReportSource, Tone
+from evals.grader import describe_grader, grader_config, load_eval_env, make_grader_model
 from evals.simple_evals.simpleqa_eval import SimpleQAEval
-from langchain_openai import ChatOpenAI
 
-GRADER_MODEL_NAME = "gpt-4-turbo"
 LOGS_DIR = Path(__file__).parent / "logs"
 
 
@@ -44,9 +42,12 @@ def map_with_progress(fn: Callable[[T], R], items: List[T]) -> List[R]:
 
 def _check_env_vars():
     """Verify required environment variables are set. Called inside main() so --help works."""
-    load_dotenv()
-    required = ["OPENAI_API_KEY", "TAVILY_API_KEY"]
-    missing = [v for v in required if not os.getenv(v)]
+    load_eval_env()
+    missing = []
+    if not os.getenv("TAVILY_API_KEY"):
+        missing.append("TAVILY_API_KEY")
+    if not grader_config()[2]:
+        missing.append("EVAL_GRADER_API_KEY (or OPENAI_API_KEY)")
     if missing:
         raise ValueError(f"Missing required environment variables: {', '.join(missing)}")
     if not os.getenv("LANGCHAIN_API_KEY"):
@@ -114,17 +115,14 @@ async def main(num_examples: int):
 
     try:
         # initiate evaluator
-        grader_model = ChatOpenAI(
-            temperature=0,
-            model_name=GRADER_MODEL_NAME,
-            openai_api_key=os.getenv("OPENAI_API_KEY")
-        )
+        grader_model = make_grader_model()
         evaluator = SimpleQAEval(grader_model=grader_model, num_examples=num_examples)
         
         if not evaluator.examples:
             raise ValueError("No examples loaded in evaluator")
         
         print(f"Starting Researcher evaluation with {num_examples} test queries...")
+        print(f"Grader: {describe_grader()}")
         
         # get evaluation for each example
         results = []
@@ -216,7 +214,7 @@ async def main(num_examples: int):
                 run_metadata = {
                     "timestamp": run_timestamp,
                     "git_commit": get_git_commit(),
-                    "grader_model": GRADER_MODEL_NAME,
+                    "grader_model": grader_config()[0],
                     "researcher_model": os.getenv("SMART_LLM", "openai:gpt-4.1"),
                     "num_examples": num_examples,
                     "total_duration_seconds": round(time.perf_counter() - run_start, 2),

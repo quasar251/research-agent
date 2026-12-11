@@ -38,6 +38,25 @@ def _extract_domains_from_text(text: str) -> set[str]:
     return _extract_domains(urls)
 
 
+# References chapter heading. Covers English and Chinese synonyms (the writer
+# produces Chinese reports by default), bold pseudo-headings (**参考文献**), and
+# numbered headings (## 12. 信息来源).
+_REF_TITLE_RE = re.compile(
+    r"(?im)^[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*|__)?[ \t]*"
+    r"(?:\d{1,2}[ \t]*[.)、．][ \t]*)?"
+    r"(?:参考文献|參考文獻|参考资料|參考資料|资料来源|資料來源|信息来源|信息來源"
+    r"|references|bibliography|sources|citations)"
+    r"(?:[ \t]+[A-Za-z]+)?[ \t]*(?:\*\*|__)?[ \t]*:?[ \t]*$"
+)
+
+# A numbered reference entry: "[1] ...", "1. ...", "1、...", "1) ...".
+_REF_ENTRY_RE = re.compile(r"^\s*(?:\[(\d{1,3})\]|(\d{1,3})[.)、．])\s*(.+?)\s*$")
+
+# An in-text numeric citation "[n]". The negative lookahead skips markdown
+# links "[1](url)" — those are link text, not citation numbers.
+_NUM_CITE_RE = re.compile(r"\[(\d{1,3})\](?!\()")
+
+
 def _parse_json(text: str):
     """Parse JSON from an LLM response, tolerating markdown code fences."""
     text = text.strip()
@@ -50,12 +69,18 @@ def _parse_json(text: str):
 def _split_at_references(report: str) -> tuple[str, str]:
     """Split a report into (body, references_section).
 
-    Both single- and multi-agent reports end with a `## References` (or
-    Sources/Citations/Bibliography) section listing every source. That list is
-    not evidence the body was written from those sources, so citation metrics
-    should look at the body only. Returns (body, refs); refs is "" if absent.
+    Both single- and multi-agent reports end with a references chapter. That
+    list is not evidence the body was written from those sources, so citation
+    metrics must look at the body only. Returns (body, refs); refs is "" if
+    absent.
+
+    Heading synonyms cover English and Chinese: the researcher writes Chinese
+    reports by default (``LANGUAGE=chinese`` in backend/config/settings.py), so
+    a English-only pattern silently missed every real report and made
+    citation_faithfulness return None. Bold pseudo-headings (**参考文献**) and
+    numbered headings (## 12. 信息来源) are accepted too.
     """
-    m = re.search(r'(?im)^#+\s*(references|sources|citations|bibliography)\s*$', report)
+    m = _REF_TITLE_RE.search(report)
     if m:
         return report[:m.start()], report[m.start():]
     return report, ""
@@ -65,18 +90,123 @@ def _split_at_references(report: str) -> tuple[str, str]:
 # 1. Citation Faithfulness  (Writing Behavior)
 # ---------------------------------------------------------------------------
 
+def _strip_code_fences(text: str) -> str:
+    """Drop ``` fenced blocks so chart-spec JSON isn't read as prose citations."""
+    return re.sub(r"```[\s\S]*?```", "", text or "")
+
+
+def _body_citation_numbers(body: str) -> set[int]:
+    """Numbers cited in the prose via ``[n]``.
+
+    ``[1](url)`` is a markdown link, not a citation number, so it's excluded.
+    Fenced code blocks are stripped first to avoid matching JSON arrays.
+    """
+    return {int(n) for n in _NUM_CITE_RE.findall(_strip_code_fences(body))}
+
+
+def _parse_reference_entries(refs_section: str) -> list[dict]:
+    """Parse the references chapter into ``[{n, text, urls}]``.
+
+    Entry markers accepted: ``[1] ...`` (what the writer emits), ``1. ...``,
+    ``1、...``, ``1) ...``. Unnumbered bullets fall back to their position so a
+    plain list still yields a usable denominator.
+    """
+    entries: list[dict] = []
+    for line in _strip_code_fences(refs_section).splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        m = _REF_ENTRY_RE.match(line)
+        if m:
+            number = int(m.group(1) or m.group(2))
+            text = m.group(3).strip()
+        elif line.startswith(("-", "*", "+")):
+            number = len(entries) + 1
+            text = line.lstrip("-*+ ").strip()
+        else:
+            continue  # heading or prose, not an entry
+        urls = re.findall(r"https?://[^\s\)\]\,\"'<>]+", text)
+        entries.append({"n": number, "text": text, "urls": urls})
+    return entries
+
+
+def _numeric_citation_faithfulness(body: str, refs: str) -> dict | None:
+    """Faithfulness under a ``[n]`` numbering scheme; None if not applicable.
+
+    This is the regime the writer actually produces (``[1]`` in the prose,
+    ``[1] ...`` entries in 参考文献). Comparing *domains* is meaningless here —
+    the prose carries numbers, not URLs — so compare entry numbers instead.
+    """
+    entries = _parse_reference_entries(refs)
+    if not entries:
+        return None
+    cited = _body_citation_numbers(body)
+    if not cited:
+        return None  # no numeric citations in the prose → not a numbered report
+
+    ref_numbers = {e["n"] for e in entries}
+    aligned = cited & ref_numbers
+    uncited = [e for e in entries if e["n"] not in cited]
+
+    return {
+        "citation_faithfulness": round(len(aligned) / len(ref_numbers), 3),
+        "citation_mode":         "numeric",
+        "listed_ref_count":      len(ref_numbers),
+        "cited_number_count":    len(aligned),
+        "listed_only_domains":   sorted({
+            urlparse(u).netloc.lower().removeprefix("www.")
+            for e in uncited for u in e["urls"] if u
+        }),
+        "listed_only_refs":      [e["text"][:120] for e in uncited],
+        "cited_ref_urls":        sorted({u for e in entries if e["n"] in cited for u in e["urls"]}),
+    }
+
+
+def _legacy_domain_faithfulness(body: str, refs: str) -> dict:
+    """Domain-based alignment for link-style reports (``[name](url)`` refs)."""
+    cited_domains  = _extract_domains_from_text(body)
+    listed_domains = _extract_domains_from_text(refs)
+
+    if listed_domains:
+        aligned      = cited_domains & listed_domains
+        faithfulness = round(len(aligned) / len(listed_domains), 3)
+        listed_only  = sorted(listed_domains - cited_domains)
+    else:
+        faithfulness = None        # no references section → not applicable
+        listed_only  = []
+
+    return {
+        "citation_faithfulness": faithfulness,
+        "citation_mode":         "domain",
+        "listed_ref_count":      len(listed_domains),
+        "cited_number_count":    len(cited_domains),
+        "listed_only_domains":   listed_only,
+        "listed_only_refs":      [],
+        "cited_domains":         sorted(cited_domains),
+    }
+
+
 def citation_faithfulness(report: str, source_urls: list[str], context=None) -> dict:
     """
     Alignment between the sources a report CLAIMS to use and the sources it
     actually cites in the prose.
 
-        citation_faithfulness = |cited_in_body ∩ listed_in_refs| / |listed_in_refs|
+        citation_faithfulness = (refs actually cited in the body) / (refs listed)
 
-      1.0  = every source in the trailing `## References` list is actually
-             referenced somewhere in the body
-      low  = many sources are listed as references but never cited in the prose
+      1.0  = every entry in the trailing references chapter is cited somewhere
+             in the body
+      low  = many references are listed but never cited in the prose
              (decorative / unused citations — a self-consistency failure)
-      None = the report has no References section to compare against
+      None = the report has no references chapter to compare against
+
+    Two citation regimes are handled, detected from the report itself:
+
+    - **numeric** — the writer emits ``[1]`` in the prose and ``[1] ...`` in
+      the 参考文献 chapter. Entries are matched by number. This is what the
+      researcher actually produces, and it's why a domain-based comparison
+      returned None/0 for real reports: their prose carries numbers, not URLs.
+    - **domain** — link-style reports that put a URL in the prose and a URL in
+      the reference list. Entries are matched by domain (legacy behaviour).
 
     This measures the LLM's citation discipline (does it use what it claims to
     use?), NOT whether the content is correct — that is unsupported_claim's job.
@@ -95,20 +225,18 @@ def citation_faithfulness(report: str, source_urls: list[str], context=None) -> 
     """
     source_domains = _extract_domains(source_urls)
 
-    body, refs     = _split_at_references(report)
-    cited_domains  = _extract_domains_from_text(body)   # in-text citations only
-    listed_domains = _extract_domains_from_text(refs)   # end-of-report list only
+    body, refs = _split_at_references(report)
 
-    # --- Faithfulness: of what is listed as references, how much is cited in body ---
-    if listed_domains:
-        aligned      = cited_domains & listed_domains
-        faithfulness = round(len(aligned) / len(listed_domains), 3)
-        listed_only  = sorted(listed_domains - cited_domains)
-    else:
-        faithfulness = None        # no references section → not applicable
-        listed_only  = []
+    numeric = _numeric_citation_faithfulness(body, refs)
+    core    = numeric or _legacy_domain_faithfulness(body, refs)
 
     # --- Coverage (descriptive only) ---
+    if numeric:
+        # Numbers resolve to ref URLs; compare the domains of cited refs.
+        cited_domains = _extract_domains(numeric.pop("cited_ref_urls"))
+    else:
+        cited_domains = _extract_domains_from_text(body)
+
     if context:
         context_text = context if isinstance(context, str) else json.dumps(context)
         used_domains = _extract_domains_from_text(context_text) & source_domains
@@ -118,10 +246,7 @@ def citation_faithfulness(report: str, source_urls: list[str], context=None) -> 
     coverage = round(len(covered) / len(used_domains), 3) if used_domains else None
 
     return {
-        "citation_faithfulness": faithfulness,
-        "listed_ref_domains":    len(listed_domains),
-        "cited_body_domains":    len(cited_domains),
-        "listed_only_domains":   listed_only,    # listed as ref but never cited in body
+        **core,
         "citation_coverage":     coverage,       # descriptive, NOT a quality score
         "uncited_used_domains":  sorted(used_domains - cited_domains),
     }

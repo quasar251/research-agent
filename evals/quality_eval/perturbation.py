@@ -30,6 +30,7 @@ import re
 import sys
 from pathlib import Path
 
+from evals.grader import load_eval_env, make_grader_model
 from evals.quality_eval import metrics
 
 FIXTURES  = Path(__file__).parent / "fixtures" / "perturbation_fixtures.json"
@@ -74,19 +75,30 @@ _DECOY_WORDS = [
 # ---------------------------------------------------------------------------
 
 def degrade_citations(report: str, fraction: float) -> str:
-    """Remove `fraction` of inline [text](url) links from the BODY only.
+    """Remove `fraction` of inline citations from the BODY only.
 
-    The trailing `## References` list is preserved, and each removed link is
-    replaced by its anchor text so the prose stays readable. Expected effect:
-    citation_faithfulness drops (sources stay listed in References but are no
-    longer cited in the body).
+    The trailing references chapter is preserved, so every removed citation
+    becomes a listed-but-uncited entry. Expected effect: citation_faithfulness
+    drops. Two citation styles are handled:
+
+    - ``[1](url)`` markdown links — replaced by their anchor text.
+    - bare ``[n]`` numeric tags (what the researcher actually writes) — deleted.
     """
     body, refs = metrics._split_at_references(report)
+
+    # Numeric tags first: they're the live format. Work back-to-front so the
+    # offsets of earlier matches stay valid as the body shrinks.
+    num_matches = list(metrics._NUM_CITE_RE.finditer(body))
+    n_num = round(len(num_matches) * fraction)
+    for m in reversed(num_matches[len(num_matches) - n_num:] if n_num else []):
+        body = body[:m.start()] + body[m.end():]
+
+    # Then markdown links, replaced by their anchor text.
     links = list(re.finditer(r'\[([^\]]+)\]\((https?://[^\)]+)\)', body))
     n = round(len(links) * fraction)
-    # Remove the last n links back-to-front so earlier offsets stay valid.
     for m in sorted(links[len(links) - n:], key=lambda x: -x.start()):
         body = body[:m.start()] + m.group(1) + body[m.end():]
+
     return body + refs
 
 
@@ -230,9 +242,7 @@ async def main():
         print(_row(fx["topic"], vals))
 
     # --- source_authority: swap to low-authority (LLM-scored) ---
-    from langchain_openai import ChatOpenAI
-    grader = ChatOpenAI(temperature=0, model_name="gpt-4-turbo",
-                        openai_api_key=os.environ["OPENAI_API_KEY"])
+    grader = make_grader_model()
     print("\n=== source_authority  (swap to low-authority, LLM-scored) ===")
     print(_header())
     for fx in fixtures:
@@ -275,9 +285,5 @@ async def main():
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    # Load API key from file if not already set (needed for source_authority).
-    if not os.getenv("OPENAI_API_KEY"):
-        kp = Path("D:/chenh/api_keys/gpt_api_key.txt")
-        if kp.exists():
-            os.environ["OPENAI_API_KEY"] = kp.read_text().strip()
+    load_eval_env()
     asyncio.run(main())

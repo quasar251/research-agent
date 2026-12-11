@@ -5,8 +5,9 @@ import logging
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from dotenv import load_dotenv
 from judges.classifiers.hallucination import HaluEvalDocumentSummaryNonFactual
+
+from evals.grader import judge_config
 
 # Configure logging
 logging.basicConfig(
@@ -18,9 +19,15 @@ logger = logging.getLogger(__name__)
 class HallucinationEvaluator:
     """Evaluates model outputs for hallucination using the judges library."""
     
-    def __init__(self, model: str = "openai/gpt-4o"):
-        """Initialize the hallucination evaluator."""
-            
+    def __init__(self, model: Optional[str] = None):
+        """Initialize the hallucination evaluator.
+
+        ``model`` is an ``instructor`` provider string such as
+        ``openai/gpt-4o``. Defaults to ``EVAL_JUDGE_MODEL`` (see evals/grader.py).
+        """
+        if model is None:
+            model, _, _ = judge_config()
+
         self.summary_judge = HaluEvalDocumentSummaryNonFactual(model=model)
         
     def evaluate_response(self, model_output: str, source_text: str) -> Dict:

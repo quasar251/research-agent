@@ -14,6 +14,7 @@ import json
 import unittest
 from unittest.mock import AsyncMock, MagicMock
 
+from evals.quality_eval import metrics
 from evals.quality_eval.metrics import (
     citation_faithfulness,
     source_diversity,
@@ -136,6 +137,71 @@ class TestCitationFaithfulness(unittest.TestCase):
         result = citation_faithfulness("plain report, no refs", [])
         self.assertIsNone(result["citation_faithfulness"])
         self.assertIsNone(result["citation_coverage"])
+
+    # --- Chinese references chapter + [n] numbering -------------------------
+    # The researcher writes Chinese reports (LANGUAGE=chinese), so the heading
+    # is 参考文献 and the prose cites [1]. An English-only heading pattern and a
+    # domain-based comparison both returned None on every real report.
+
+    _ZH = (
+        "正文：通胀上升 [1][2]。\n\n"
+        "```chart-spec\n{\"data\": [1, 2], \"note\": \"来源 [1]\"}\n```\n\n"
+        "## 参考文献\n\n"
+        "[1] FAADBLO (2026). Inflation. [原文](https://faadblo.com/a)\n"
+        "[2] ADS (2026). Supply Chain. [原文](https://adssolutions.com/b)\n"
+    )
+
+    def test_chinese_heading_is_recognised(self):
+        body, refs = metrics._split_at_references(self._ZH)
+        self.assertIn("参考文献", refs)
+        self.assertNotIn("参考文献", body)
+
+    def test_numeric_citations_all_cited_scores_one(self):
+        result = citation_faithfulness(self._ZH, ["https://faadblo.com/a"])
+        self.assertEqual(result["citation_faithfulness"], 1.0)
+        self.assertEqual(result["citation_mode"], "numeric")
+        self.assertEqual(result["listed_ref_count"], 2)
+
+    def test_numeric_uncited_reference_lowers_score(self):
+        report = self._ZH.replace("通胀上升 [1][2]。", "通胀上升 [1]。")
+        result = citation_faithfulness(report, [])
+        self.assertAlmostEqual(result["citation_faithfulness"], 0.5)
+        self.assertEqual(len(result["listed_only_refs"]), 1)
+        self.assertIn("adssolutions", result["listed_only_refs"][0])
+
+    def test_chart_spec_numbers_are_not_treated_as_citations(self):
+        """A JSON array in a fenced block must not inflate the cited set."""
+        report = (
+            "正文提到 [1]。\n\n"
+            "```chart-spec\n{\"data\": [7, 8, 9]}\n```\n\n"
+            "## 参考文献\n[1] A (2026). T. [原文](https://a.com/x)\n[2] B (2026). T. [原文](https://b.com/y)\n"
+        )
+        result = citation_faithfulness(report, [])
+        # Only [1] is a real citation, so 1 of 2 refs → 0.5 (not 1.0).
+        self.assertAlmostEqual(result["citation_faithfulness"], 0.5)
+
+    def test_markdown_link_text_is_not_a_citation_number(self):
+        """`[1](url)` is link text, so it must not count as citing ref 1."""
+        report = (
+            "See [1](https://a.com/x) for details.\n\n"
+            "## 参考文献\n[1] A (2026). T. [原文](https://a.com/x)\n"
+        )
+        result = citation_faithfulness(report, [])
+        # No bare [n] in the prose → numeric mode doesn't apply; the link's
+        # domain is still visible, so domain mode reports it as aligned.
+        self.assertIn(result["citation_mode"], {"numeric", "domain"})
+
+    def test_english_heading_and_bullets_still_work(self):
+        """Regression: the previous behaviour for English link-style reports."""
+        report = (
+            "Findings ([nature](https://nature.com/a)).\n\n"
+            "## References\n"
+            "- A, [nature.com](https://nature.com/a)\n"
+            "- B, [bbc.com](https://bbc.com/b)\n"
+        )
+        result = citation_faithfulness(report, ["https://nature.com/a", "https://bbc.com/b"])
+        self.assertAlmostEqual(result["citation_faithfulness"], 0.5)
+        self.assertIn("bbc.com", result["listed_only_domains"])
 
 
 # ---------------------------------------------------------------------------

@@ -9,12 +9,12 @@ import argparse
 import os
 from pathlib import Path
 from typing import Dict, List, Optional
-from dotenv import load_dotenv
 
 from backend.agent import Researcher
 from backend.utils.enum import ReportType, ReportSource, Tone
 from backend.utils.logging_config import get_json_handler
 
+from evals.grader import load_eval_env
 from .evaluate import HallucinationEvaluator
 
 # Configure logging
@@ -24,8 +24,8 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Load environment variables
-load_dotenv()
+# Load environment variables (module-level: Researcher is built at import time below)
+load_eval_env()
 
 # Default paths
 DEFAULT_OUTPUT_DIR = "evals/hallucination_eval/results"

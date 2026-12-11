@@ -19,6 +19,7 @@ Quality signals, from most to least objective:
 import argparse
 import asyncio
 import json
+import os
 import re
 import statistics
 from collections import defaultdict
@@ -26,15 +27,25 @@ from pathlib import Path
 
 from openai import AsyncOpenAI
 
+from evals.grader import load_eval_env
 from evals.simple_evals.simpleqa_eval import GRADER_TEMPLATE
 
-client = AsyncOpenAI(max_retries=6, timeout=300)
 SEM = asyncio.Semaphore(8)
+_client: AsyncOpenAI | None = None
+
+
+def client() -> AsyncOpenAI:
+    """Build the judge client lazily, so importing this module needs no API key."""
+    global _client
+    if _client is None:
+        load_eval_env()
+        _client = AsyncOpenAI(max_retries=6, timeout=300)
+    return _client
 
 
 async def ask(model: str, prompt: str) -> str:
     async with SEM:
-        response = await client.chat.completions.create(
+        response = await client().chat.completions.create(
             model=model, messages=[{"role": "user", "content": prompt}])
     return response.choices[0].message.content.strip()
 
@@ -99,8 +110,8 @@ async def pairwise(model: str, r: dict, base: dict) -> str:
 async def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--results", type=Path, required=True)
-    parser.add_argument("--judge-model", default="gpt-5.4")
-    parser.add_argument("--precision-model", default="gpt-5.4-mini")
+    parser.add_argument("--judge-model", default=os.getenv("EVAL_JUDGE_MODEL", "gpt-5.4"))
+    parser.add_argument("--precision-model", default=os.getenv("EVAL_PRECISION_MODEL", "gpt-5.4-mini"))
     parser.add_argument("--baseline", default="embeddings", help="strategy the pairwise judge compares against")
     parser.add_argument("--only", nargs="*", help="score only these strategies (the baseline is still loaded)")
     args = parser.parse_args()

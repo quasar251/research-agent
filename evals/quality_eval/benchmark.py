@@ -1,21 +1,19 @@
 """
 Benchmark Runner
 ----------------
-Compares 4 Researcher configurations across 8 research topics using
+Compares Researcher configurations across 8 research topics using
 the quality_eval metric suite.
 
 Configurations:
   single-gpt4o       — Researcher    + gpt-4o
   single-gpt4o-mini  — Researcher    + gpt-4o-mini
-  multi-gpt4o        — ChiefEditorAgent + gpt-4o
-  multi-gpt4o-mini   — ChiefEditorAgent + gpt-4o-mini
 
 Topics span high-authority domains (medical, legal, science) and
 low-authority domains (AI/tech, finance) to validate metric discrimination.
 
 Usage:
     python -m evals.quality_eval.benchmark
-    python -m evals.quality_eval.benchmark --configs single-gpt4o multi-gpt4o
+    python -m evals.quality_eval.benchmark --configs single-gpt4o single-gpt4o-mini
     python -m evals.quality_eval.benchmark --no-llm-metrics
     python -m evals.quality_eval.benchmark --summary-only
     python -m evals.quality_eval.benchmark --compare LOG_A LOG_B [--detail]
@@ -28,13 +26,10 @@ import os
 import subprocess
 import sys
 import time
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
-
+from evals.grader import grader_config, load_eval_env, make_grader_model
 from evals.quality_eval.metrics import evaluate_report, is_skipped as _is_skipped
 
 # ---------------------------------------------------------------------------
@@ -55,11 +50,8 @@ QUERIES = {
 CONFIGS = [
     {"name": "single-gpt4o",      "arch": "single", "model": "gpt-4o"},
     {"name": "single-gpt4o-mini", "arch": "single", "model": "gpt-4o-mini"},
-    {"name": "multi-gpt4o",       "arch": "multi",  "model": "gpt-4o"},
-    {"name": "multi-gpt4o-mini",  "arch": "multi",  "model": "gpt-4o-mini"},
 ]
 
-GRADER_MODEL_NAME = "gpt-4-turbo"
 LOGS_DIR = Path(__file__).parent / "logs"
 
 # High-authority topics — tagged HIGH in the per-topic summary (others shown "low").
@@ -112,61 +104,6 @@ async def _run_single_agent(query: str, model: str):
     return report, sources, context, cost
 
 
-async def _run_multi_agent(query: str, model: str):
-    """Run ChiefEditorAgent and return (report, sources, context).
-
-    The multi-agent workflow only surfaces LLM-formatted markdown citations
-    in its final state (already filtered to "used" sources), which makes
-    citation/diversity incomparable to the single-agent path. To recover the
-    raw visited URLs — the same denominator the single-agent uses — we hook
-    Researcher.conduct_research and collect every sub-researcher's
-    visited_urls and context. This patches only the test process, not the
-    upstream library.
-    """
-    os.environ["SMART_LLM"]     = f"openai:{model}"
-    os.environ["STRATEGIC_LLM"] = f"openai:{model}"
-    _set_token_limit(model)
-
-    from multi_agents.agents.orchestrator import ChiefEditorAgent
-    from backend import Researcher
-
-    collected_urls: list[str] = []
-    collected_ctx:  list[str] = []
-    _orig = Researcher.conduct_research
-
-    async def _patched(self, *a, **k):
-        res = await _orig(self, *a, **k)
-        try:
-            collected_urls.extend(self.visited_urls)
-            collected_ctx.append(str(res))
-        except Exception:
-            pass
-        return res
-
-    task = {
-        "query":                query,
-        "model":                model,
-        "max_sections":         3,
-        "max_plan_revisions":   1,
-        "include_human_feedback": False,
-        "follow_guidelines":    False,
-        "publish_formats":      {"markdown": True},
-        "verbose":              False,
-    }
-
-    Researcher.conduct_research = _patched
-    try:
-        chief  = ChiefEditorAgent(task)
-        result = await chief.run_research_task(task_id=uuid.uuid4())
-    finally:
-        Researcher.conduct_research = _orig
-
-    report  = result.get("report", "")
-    sources = list(dict.fromkeys(collected_urls))          # dedup, preserve order
-    context = "\n\n".join(collected_ctx) or result.get("initial_research", "")
-    return report, sources, context, None   # multi-agent cost not easily tracked
-
-
 # ---------------------------------------------------------------------------
 # Per-query evaluation
 # ---------------------------------------------------------------------------
@@ -185,10 +122,9 @@ async def _evaluate_query(
     t0 = time.perf_counter()
 
     try:
-        if arch == "single":
-            report, sources, context, cost = await _run_single_agent(query, model)
-        else:
-            report, sources, context, cost = await _run_multi_agent(query, model)
+        if arch != "single":
+            raise ValueError(f"unknown arch {arch!r}; only 'single' is supported")
+        report, sources, context, cost = await _run_single_agent(query, model)
     except Exception as e:
         print(f"      [ERROR] researcher failed: {e}")
         return {"topic": topic, "query": query, "error": str(e)}
@@ -313,7 +249,7 @@ async def run_config(config: dict, grader_model, run_llm_metrics: bool, max_topi
             "config_name":        name,
             "arch":               config["arch"],
             "researcher_model":   config["model"],
-            "grader_model":       GRADER_MODEL_NAME,
+            "grader_model":       grader_config()[0],
             "llm_metrics_enabled": run_llm_metrics,
             "num_topics":         len(QUERIES),
             "total_duration_seconds": round(time.perf_counter() - t_start, 2),
@@ -491,24 +427,15 @@ async def main(
     summary_only: bool,
     max_topics: int | None = None,
 ):
-    load_dotenv()
-    openai_key  = os.getenv("OPENAI_API_KEY")
-    tavily_key  = os.getenv("TAVILY_API_KEY")
-
-    if not openai_key:
-        raise ValueError("OPENAI_API_KEY not set")
-    if not tavily_key:
+    load_eval_env()
+    if not grader_config()[2]:
+        raise ValueError("No grader credentials. Set EVAL_GRADER_API_KEY (or OPENAI_API_KEY).")
+    if not os.getenv("TAVILY_API_KEY"):
         raise ValueError("TAVILY_API_KEY not set")
 
-    os.environ["OPENAI_API_KEY"]  = openai_key
-    os.environ["TAVILY_API_KEY"]  = tavily_key
     os.environ["RETRIEVER"]       = "tavily"
 
-    grader_model = ChatOpenAI(
-        temperature=0,
-        model_name=GRADER_MODEL_NAME,
-        openai_api_key=openai_key,
-    )
+    grader_model = make_grader_model()
 
     selected = [c for c in CONFIGS if c["name"] in config_names]
 
@@ -543,12 +470,14 @@ async def main(
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-    parser = argparse.ArgumentParser(description="Benchmark 4 Researcher configs × 8 topics")
+    parser = argparse.ArgumentParser(
+        description=f"Benchmark {len(CONFIGS)} Researcher configs × 8 topics"
+    )
     parser.add_argument(
         "--configs", nargs="+",
         default=[c["name"] for c in CONFIGS],
         choices=[c["name"] for c in CONFIGS],
-        help="Which configs to run (default: all 4)",
+        help=f"Which configs to run (default: all {len(CONFIGS)})",
     )
     parser.add_argument(
         "--no-llm-metrics", action="store_true",

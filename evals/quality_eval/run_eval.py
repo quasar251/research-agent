@@ -28,12 +28,10 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
-
 from backend.agent import Researcher
 from backend.utils.enum import ReportType, ReportSource, Tone
 
+from evals.grader import describe_grader, grader_config, load_eval_env, make_grader_model
 from evals.quality_eval.metrics import evaluate_report, skipped as _skipped, is_skipped as _is_skipped
 
 try:
@@ -42,7 +40,6 @@ try:
 except ImportError:
     _HALLUCINATION_AVAILABLE = False
 
-GRADER_MODEL_NAME = "gpt-4-turbo"
 LOGS_DIR = Path(__file__).parent / "logs"
 QUERIES_FILE = Path(__file__).parent.parent / "hallucination_eval" / "inputs" / "search_queries.jsonl"
 
@@ -68,8 +65,13 @@ def _load_queries(n: int) -> list[str]:
 
 
 def _check_env():
-    load_dotenv()
-    missing = [v for v in ["OPENAI_API_KEY", "TAVILY_API_KEY"] if not os.getenv(v)]
+    load_eval_env()
+    grader_model, base_url, api_key = grader_config()
+    missing = []
+    if not os.getenv("TAVILY_API_KEY"):
+        missing.append("TAVILY_API_KEY")
+    if not api_key:
+        missing.append("EVAL_GRADER_API_KEY (or OPENAI_API_KEY)")
     if missing:
         raise ValueError(f"Missing environment variables: {', '.join(missing)}")
 
@@ -156,7 +158,8 @@ async def evaluate_single_query(
         print(f"   citation_faithful:       "
               + (f"{v['citation_faithfulness']:.2f}"
                  if v.get('citation_faithfulness') is not None else 'n/a')
-              + f"  ({len(v['listed_only_domains'])} listed-only)"))
+              + f"  ({len(v.get('listed_only_domains') or [])} listed-only, "
+              + f"{v.get('citation_mode', 'domain')})"))
     _fmt_metric("diversity_ratio:", diversity, lambda v:
         print(f"   diversity_ratio:         {v['diversity_ratio']:.2f}  "
               f"entropy={v['domain_entropy']:.2f}"))
@@ -190,18 +193,14 @@ async def main(num_examples: int, run_subtopic: bool, run_hallucination: bool, r
 
     run_start     = time.perf_counter()
     run_timestamp = datetime.now(timezone.utc).isoformat()
-    grader_model  = ChatOpenAI(
-        temperature=0,
-        model_name=GRADER_MODEL_NAME,
-        openai_api_key=os.getenv("OPENAI_API_KEY"),
-    )
+    grader_model  = make_grader_model()
 
     if run_hallucination and not _HALLUCINATION_AVAILABLE:
         print("Warning: judges library not installed — hallucination metric will be skipped.")
         print("         Install with: pip install judges\n")
 
     queries = _load_queries(num_examples)
-    print(f"Quality eval: {len(queries)} queries  "
+    print(f"Quality eval: {len(queries)} queries  grader={describe_grader()}  "
           f"subtopic={'on' if run_subtopic else 'off'}  "
           f"hallucination={'on' if run_hallucination else 'off'}  "
           f"unsupported_claim={'on' if run_unsupported_claim else 'off'}\n")
@@ -277,7 +276,7 @@ async def main(num_examples: int, run_subtopic: bool, run_hallucination: bool, r
         "run_metadata": {
             "timestamp":            run_timestamp,
             "git_commit":           _get_git_commit(),
-            "grader_model":         GRADER_MODEL_NAME,
+            "grader_model":         grader_config()[0],
             "researcher_model":     os.getenv("SMART_LLM", "openai:gpt-4.1"),
             "num_examples":         num_examples,
             "subtopic_enabled":       run_subtopic,

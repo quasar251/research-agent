@@ -8,8 +8,14 @@ import re
 import json
 import pandas
 import random
+from pathlib import Path
 from typing import Dict, List, Any
 from langchain_openai import ChatOpenAI
+
+# Local mirror of OpenAI's SimpleQA test set, kept in version control so the
+# benchmark cannot drift when the upstream blob changes.
+LOCAL_TEST_SET = Path(__file__).parent / "problems" / "Simple QA Test Set.csv"
+REMOTE_TEST_SET = "https://openaipublic.blob.core.windows.net/simple-evals/simple_qa_test_set.csv"
 
 GRADER_TEMPLATE = """
 Your job is to look at a question, a gold target, and a predicted answer, and then assign a grade of either ["CORRECT", "INCORRECT", "NOT_ATTEMPTED"].
@@ -98,14 +104,40 @@ CHOICE_STRINGS = ["CORRECT", "INCORRECT", "NOT_ATTEMPTED"]
 CHOICE_LETTER_TO_STRING = dict(zip(CHOICE_LETTERS, CHOICE_STRINGS))
 
 
+def parse_grade(response_text: str) -> str:
+    """Map a grader reply ("A" / "CORRECT" / free text) onto a SimpleQA grade."""
+    response_text = (response_text or "").strip()
+    if response_text in CHOICE_LETTERS:
+        return CHOICE_LETTER_TO_STRING[response_text]
+    for grade in CHOICE_STRINGS:
+        if grade in response_text:
+            return grade
+    return "NOT_ATTEMPTED"  # Default if no grade found
+
+
+def grade_answer(grader_model, question: str, target: str, predicted: str) -> str:
+    """Grade one question/answer pair with the SimpleQA rubric.
+
+    Standalone counterpart to ``SimpleQAEval.grade_response`` for callers that
+    already hold a ground-truth answer and don't want to load the CSV test set.
+    """
+    prompt = GRADER_TEMPLATE.format(
+        question=question, target=target, predicted_answer=predicted)
+    response = grader_model.invoke([{"role": "user", "content": prompt}])
+    return parse_grade(response.content)
+
+
 class SimpleQAEval:
-    def __init__(self, grader_model, num_examples=1):
+    def __init__(self, grader_model, num_examples=1, test_set: str | Path | None = None):
         """Initialize the evaluator with a grader model and number of examples."""
         self.grader_model = grader_model
-        
-        # Load all examples from CSV
-        csv_url = "https://openaipublic.blob.core.windows.net/simple-evals/simple_qa_test_set.csv"
-        df = pandas.read_csv(csv_url)
+
+        # Prefer the local CSV; fall back to the upstream copy only if it is absent.
+        csv_path = Path(test_set) if test_set else LOCAL_TEST_SET
+        if not csv_path.exists():
+            print(f"Local test set missing ({csv_path}); downloading {REMOTE_TEST_SET}")
+            csv_path = REMOTE_TEST_SET
+        df = pandas.read_csv(csv_path)
         all_examples = df.to_dict('records')
         
         # Randomly select num_examples without replacement
@@ -147,26 +179,7 @@ class SimpleQAEval:
         print(f"Question: {question}")
         print(f"Gold target: {correct_answer}")
         print(f"Predicted answer: {model_answer}")
-        
-        prompt = GRADER_TEMPLATE.format(
-            question=question,
-            target=correct_answer,
-            predicted_answer=model_answer
-        )
-        
-        messages = [{"role": "user", "content": prompt}]
-        response = self.grader_model.invoke(messages)
-        response_text = response.content.strip()
-        
-        # Convert letter response to grade string
-        if response_text in CHOICE_LETTERS:
-            grade = CHOICE_LETTER_TO_STRING[response_text]
-        else:
-            # Fallback for direct string responses
-            for grade in CHOICE_STRINGS:
-                if grade in response_text:
-                    return grade
-            grade = "NOT_ATTEMPTED"  # Default if no grade found
-            
+
+        grade = grade_answer(self.grader_model, question, correct_answer, model_answer)
         print(f"\nGrade: {grade}")
         return grade 
