@@ -40,7 +40,12 @@ def test_search_normalizes_dict_hits():
         ]
     }
     with patch.object(s, "_search", return_value=payload):
-        assert s.search() == [
-            {"href": "https://a.example", "body": "body-a"},
-            {"href": "https://b.example", "body": "body-b"},
+        # ``published_date`` is always present (empty when the hit has none);
+        # compare it explicitly rather than pinning the whole dict shape, so
+        # adding another propagated field later does not fail this test.
+        results = s.search()
+        assert [(r["href"], r["body"]) for r in results] == [
+            ("https://a.example", "body-a"),
+            ("https://b.example", "body-b"),
         ]
+        assert all(r["published_date"] == "" for r in results)

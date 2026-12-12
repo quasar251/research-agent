@@ -16,44 +16,56 @@ _PATH = (
 
 
 def _load_module():
+    """Import report_generation.py against a private stub module tree.
+
+    The stubs used to be merged into the *real* ``sys.modules`` with
+    ``setdefault`` and then patched in place (``Config = object`` on
+    ``backend.config.config``). In a full run that entry is the real module,
+    so the mutation outlived this test: every later
+    ``from backend.config.config import Config`` got ``object`` and
+    ``Config().parse_retrievers(...)`` crashed with AttributeError
+    (tests/test_retriever_plugins.py was the visible casualty). The whole
+    window is now a ``patch.dict`` with freshly built stand-ins, so nothing
+    real is ever mutated.
+    """
     pkg = types.ModuleType("backend")
     pkg.__path__ = [str(_PATH.parent.parent)]
-    sys.modules.setdefault("backend", pkg)
     actions = types.ModuleType("backend.actions")
     actions.__path__ = [str(_PATH.parent)]
-    sys.modules.setdefault("backend.actions", actions)
 
-    for name in [
-        "backend.config",
-        "backend.config.config",
-        "backend.utils",
-        "backend.utils.llm",
-        "backend.utils.logger",
-        "backend.prompts",
-        "backend.utils.enum",
-    ]:
-        if name not in sys.modules:
-            sys.modules[name] = types.ModuleType(name)
-
-    sys.modules["backend.utils.logger"].get_formatted_logger = lambda: __import__(
+    stubs = {
+        name: types.ModuleType(name)
+        for name in [
+            "backend.config",
+            "backend.config.config",
+            "backend.utils",
+            "backend.utils.llm",
+            "backend.utils.logger",
+            "backend.prompts",
+            "backend.utils.enum",
+        ]
+    }
+    stubs["backend.utils.logger"].get_formatted_logger = lambda: __import__(
         "logging"
     ).getLogger("t")
-    sys.modules["backend.prompts"].PromptFamily = object
-    sys.modules["backend.prompts"].get_prompt_by_report_type = lambda *a, **k: (
+    stubs["backend.prompts"].PromptFamily = object
+    stubs["backend.prompts"].get_prompt_by_report_type = lambda *a, **k: (
         lambda *args, **kwargs: "PROMPT"
     )
-    sys.modules["backend.utils.enum"].Tone = SimpleNamespace
-    sys.modules["backend.config.config"].Config = object
-    sys.modules["backend.utils.llm"].create_chat_completion = AsyncMock(
-        return_value="REPORT"
-    )
+    stubs["backend.utils.enum"].Tone = SimpleNamespace
+    stubs["backend.config.config"].Config = object
+    stubs["backend.utils.llm"].create_chat_completion = AsyncMock(return_value="REPORT")
 
-    # Avoid double-load running olderbodies
-    mod_name = "backend.actions.report_generation_under_test2"
-    spec = importlib.util.spec_from_file_location(mod_name, _PATH)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[mod_name] = mod
-    spec.loader.exec_module(mod)
+    with patch.dict(
+        sys.modules,
+        {"backend": pkg, "backend.actions": actions, **stubs},
+    ):
+        # Avoid double-load running olderbodies
+        mod_name = "backend.actions.report_generation_under_test2"
+        spec = importlib.util.spec_from_file_location(mod_name, _PATH)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[mod_name] = mod
+        spec.loader.exec_module(mod)
     return mod
 
 

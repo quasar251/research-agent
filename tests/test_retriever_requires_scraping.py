@@ -70,7 +70,12 @@ def test_declared_content_is_used_without_scraping():
               requires_scraping=False)
     urls, prefetched = _run(_conductor([R]))
     assert urls == []
-    assert prefetched == [{"url": "https://example.com/b", "raw_content": "real article text"}]
+    # ``published_at`` is carried alongside the content (empty when the
+    # retriever declares no date), so compare the fields under test.
+    assert [(p["url"], p["raw_content"]) for p in prefetched] == [
+        ("https://example.com/b", "real article text")
+    ]
+    assert prefetched[0]["published_at"] == ""
 
 
 def test_declared_content_falls_back_to_scraping_when_empty():

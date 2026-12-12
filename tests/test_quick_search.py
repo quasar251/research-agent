@@ -59,7 +59,7 @@ class TestQuickSearch(unittest.TestCase):
 
         researcher = Researcher(query="test query")
         # Force two retrievers regardless of env configuration.
-        backend.retrievers = [MagicMock(__name__='R1'), MagicMock(__name__='R2')]
+        researcher.retrievers = [MagicMock(__name__='R1'), MagicMock(__name__='R2')]
 
         results = asyncio.run(
             researcher.quick_search("test query", all_retrievers=True)
@@ -80,7 +80,7 @@ class TestQuickSearch(unittest.TestCase):
         ]
 
         researcher = Researcher(query="test query")
-        backend.retrievers = [MagicMock(__name__='R1'), MagicMock(__name__='R2')]
+        researcher.retrievers = [MagicMock(__name__='R1'), MagicMock(__name__='R2')]
 
         results = asyncio.run(
             researcher.quick_search("test query", all_retrievers=True)
@@ -96,7 +96,7 @@ class TestQuickSearch(unittest.TestCase):
         mock_search.return_value = [{'title': 'Test', 'body': 'x', 'href': 'http://test.com'}]
 
         researcher = Researcher(query="test query")
-        backend.retrievers = [MagicMock(__name__='R1')]
+        researcher.retrievers = [MagicMock(__name__='R1')]
 
         results = asyncio.run(
             researcher.quick_search("test query", all_retrievers=True)

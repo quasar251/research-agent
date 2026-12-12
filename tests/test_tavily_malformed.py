@@ -32,8 +32,11 @@ def test_tavily_skips_sources_missing_url_or_non_dict():
     ):
         out = searcher.search(max_results=10)
 
-    assert out == [
-        {"href": "https://a.example", "body": "ok"},
-        {"href": "https://b.example", "body": "from snippet"},
-        {"href": "https://c.example", "body": ""},
+    # ``published_date`` is always present (empty when the hit has none);
+    # assert the fields this test is about rather than the whole dict shape.
+    assert [(r["href"], r["body"]) for r in out] == [
+        ("https://a.example", "ok"),
+        ("https://b.example", "from snippet"),
+        ("https://c.example", ""),
     ]
+    assert all(r["published_date"] == "" for r in out)

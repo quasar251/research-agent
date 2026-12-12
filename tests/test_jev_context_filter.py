@@ -199,5 +199,7 @@ def test_embeddings_are_built_only_when_used(monkeypatch):
     monkeypatch.setattr(agent, "Memory", CountingMemory)
     researcher = agent.Researcher(query="q")
     assert built == [], "constructing a researcher must not build an embedding model"
-    first = backend.memory
-    assert backend.memory is first and len(built) == 1
+    # ``Researcher.memory`` is a lazy cached property (backend/agent.py:292):
+    # the first read builds the model, later reads return the same instance.
+    first = researcher.memory
+    assert researcher.memory is first and len(built) == 1

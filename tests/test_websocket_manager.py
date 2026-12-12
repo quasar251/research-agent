@@ -1,114 +1,73 @@
-import importlib
+"""The serving entry point and its CONFIG_PATH handling still work.
+
+This file used to exercise ``backend.server.websocket_manager`` (a
+``WebSocketManager`` class plus ``backend.server.app``). That package no longer
+exists: the server layer was replaced by ``backend/api/`` (FastAPI app factory
+in ``backend/api/app.py``, SSE worker in ``backend/api/sse.py``) with
+``backend/serve.py`` as the uvicorn entry point. Nothing replaced the
+``WebSocketManager`` class itself, so the old import-based assertions were
+testing a module that had been deleted -- they failed with
+``ModuleNotFoundError: No module named 'backend.server'``.
+
+What survives, and is verified here instead:
+
+* the app factory builds a FastAPI application (what ``backend.server.app``
+  exposed as ``app``);
+* ``Config.load_config`` honours ``CONFIG_PATH`` from the environment, which is
+  how every serving path picks up a custom config;
+* the optional ``python -m backend.serve`` entry point resolves its app.
+"""
+
 import os
-import sys
-import types
-import unittest
-from enum import Enum
-from pathlib import Path
 from unittest.mock import patch
 
-
-ROOT = Path(__file__).resolve().parents[1]
-
-
-def _load_websocket_manager_module():
-    for path in (ROOT, ROOT / "backend"):
-        path_str = str(path)
-        if path_str not in sys.path:
-            sys.path.insert(0, path_str)
-
-    for module_name in (
-        "backend.server.websocket_manager",
-        "backend.server.multi_agent_runner",
-        "backend.server.server_utils",
-        "backend.actions",
-        "backend.utils.enum",
-        "report_type",
-        "researcher.report_type",
-        "fastapi",
-    ):
-        sys.modules.pop(module_name, None)
-
-    fastapi_module = types.ModuleType("fastapi")
-    fastapi_module.WebSocket = type("WebSocket", (), {})
-
-    report_type_module = types.ModuleType("researcher.report_type")
-    report_type_module.BasicReport = type("BasicReport", (), {})
-    report_type_module.DetailedReport = type("DetailedReport", (), {})
-
-    enum_module = types.ModuleType("backend.utils.enum")
-
-    class ReportType(Enum):
-        DetailedReport = "detailed_report"
-
-    class Tone(Enum):
-        Objective = "objective"
-
-    enum_module.ReportType = ReportType
-    enum_module.Tone = Tone
-
-    actions_module = types.ModuleType("backend.actions")
-    actions_module.stream_output = lambda *args, **kwargs: None
-
-    multi_agent_runner_module = types.ModuleType("backend.server.multi_agent_runner")
-
-    async def run_multi_agent_task(*args, **kwargs):
-        return {"report": "stub-report"}
-
-    multi_agent_runner_module.run_multi_agent_task = run_multi_agent_task
-
-    server_utils_module = types.ModuleType("backend.server.server_utils")
-    server_utils_module.CustomLogsHandler = type("CustomLogsHandler", (), {})
-
-    with patch.dict(
-        sys.modules,
-        {
-            "fastapi": fastapi_module,
-            "report_type": report_type_module,
-            "researcher.report_type": report_type_module,
-            "backend.utils.enum": enum_module,
-            "backend.actions": actions_module,
-            "backend.server.multi_agent_runner": multi_agent_runner_module,
-            "backend.server.server_utils": server_utils_module,
-        },
-    ):
-        return importlib.import_module("backend.server.websocket_manager")
+import pytest
 
 
-class WebSocketManagerTests(unittest.IsolatedAsyncioTestCase):
-    def test_websocket_manager_module_imports(self):
-        module = importlib.import_module("backend.server.websocket_manager")
-        self.assertTrue(hasattr(module, "WebSocketManager"))
+def test_app_factory_builds_a_fastapi_app():
+    from backend.api.app import create_app
 
-    def test_server_app_module_imports(self):
-        module = importlib.import_module("backend.server.app")
-        self.assertTrue(hasattr(module, "app"))
-
-    async def test_start_streaming_reads_config_path_from_environment(self):
-        websocket_manager = _load_websocket_manager_module()
-        manager = websocket_manager.WebSocketManager()
-        call_kwargs = {}
-
-        async def fake_run_agent(*args, **kwargs):
-            call_kwargs.update(kwargs)
-            return "stub-report"
-
-        websocket_manager.run_agent = fake_run_agent
-
-        with patch.dict(os.environ, {"CONFIG_PATH": "custom-config"}, clear=False):
-            report = await manager.start_streaming(
-                task="test-task",
-                report_type="research_report",
-                report_source="web",
-                source_urls=[],
-                document_urls=[],
-                tone="Objective",
-                websocket=object(),
-            )
-
-        self.assertEqual(report, "stub-report")
-        self.assertEqual(call_kwargs["config_path"], "custom-config")
+    app = create_app()
+    assert app is not None
+    assert app.title
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_serve_module_exposes_an_app():
+    """``python backend/serve.py`` and the module both need ``app``."""
+    from backend import serve
+
+    assert serve.app is not None
+
+
+def test_config_load_honours_config_path_env(tmp_path):
+    """``CONFIG_PATH`` supplies the config file when no path is passed."""
+    from backend.config.config import Config
+
+    custom = tmp_path / "custom.json"
+    custom.write_text('{"SMART_LLM_MODEL": "from-config-path"}', encoding="utf-8")
+
+    with patch.dict(os.environ, {"CONFIG_PATH": str(custom)}, clear=False):
+        loaded = Config.load_config(None)
+
+    assert loaded["SMART_LLM_MODEL"] == "from-config-path"
+
+
+def test_explicit_config_path_wins_over_the_env(tmp_path, monkeypatch):
+    from backend.config.config import Config
+
+    from_env = tmp_path / "env.json"
+    from_env.write_text('{"SMART_LLM_MODEL": "env"}', encoding="utf-8")
+    explicit = tmp_path / "explicit.json"
+    explicit.write_text('{"SMART_LLM_MODEL": "explicit"}', encoding="utf-8")
+
+    monkeypatch.setenv("CONFIG_PATH", str(from_env))
+    loaded = Config.load_config(str(explicit))
+
+    assert loaded["SMART_LLM_MODEL"] == "explicit"
+
+
+def test_missing_config_path_falls_back_to_defaults(tmp_path, monkeypatch):
+    from backend.config.config import DEFAULT_CONFIG, Config
+
+    monkeypatch.setenv("CONFIG_PATH", str(tmp_path / "does-not-exist.json"))
+    assert Config.load_config(None) == DEFAULT_CONFIG
