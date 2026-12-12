@@ -72,6 +72,9 @@ class SourceCurator:
                 temperature=0.2,
                 max_tokens=8000,
                 llm_provider=self.researcher.cfg.smart_llm_provider,
+                # Ranking/filtering a candidate list: mechanical, so skip
+                # DeepSeek's chain-of-thought to save tokens and latency.
+                thinking=False,
                 llm_kwargs=self.researcher.cfg.llm_kwargs,
                 cost_callback=self.researcher.add_costs,
             )

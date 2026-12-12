@@ -289,6 +289,9 @@ class DeepResearchSkill:
             llm_provider=self.researcher.cfg.strategic_llm_provider,
             model=self.researcher.cfg.strategic_llm_model,
             reasoning_effort=self.researcher.cfg.reasoning_effort,
+            # Rewriting the prompt into a flat JSON list of queries: no
+            # multi-step reasoning to pay for.
+            thinking=False,
             temperature=0.4,
             llm_kwargs=self.researcher.cfg.llm_kwargs
         )

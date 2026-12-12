@@ -23,6 +23,25 @@ from .costs import calculate_llm_cost
 from .validators import Subtopics
 
 
+def supports_thinking_toggle(llm_provider: str | None, model: str | None) -> bool:
+    """Whether this model accepts DeepSeek's ``thinking`` request field.
+
+    ``thinking`` is DeepSeek-specific: sending it to another provider is either
+    rejected or silently ignored, so the switch is only injected for DeepSeek.
+    The one exception is ``deepseek-reasoner`` — thinking is that model's whole
+    point (it cannot be turned off), so a request carrying the field would at
+    best be meaningless and at worst be rejected.
+
+    Matched on provider name *or* model name, because a DeepSeek model can also
+    be reached through an OpenAI-compatible proxy (``openai``/``openrouter``
+    with a ``deepseek/...`` model id).
+    """
+    name = (model or "").lower()
+    if "reasoner" in name:
+        return False
+    return llm_provider == "deepseek" or "deepseek" in name
+
+
 def get_llm(llm_provider: str, **kwargs):
     """Get an LLM provider instance.
 
@@ -48,6 +67,7 @@ async def create_chat_completion(
         llm_kwargs: dict[str, Any] | None = None,
         cost_callback: callable = None,
         reasoning_effort: str | None = ReasoningEfforts.Medium.value,
+        thinking: bool | None = None,
         **kwargs
 ) -> str:
     """Create a chat completion using the OpenAI API
@@ -62,6 +82,11 @@ async def create_chat_completion(
         llm_kwargs (dict[str, Any], optional): Additional LLM keyword arguments. Defaults to None.
         cost_callback: Callback function for updating cost.
         reasoning_effort (str, optional): Reasoning effort for OpenAI's reasoning models. Defaults to 'low'.
+        thinking (bool, optional): DeepSeek only. ``False`` disables the model's
+            chain-of-thought for this call, ``True`` requests it, ``None`` leaves
+            the provider default (thinking on for ``deepseek-flash``). Ignored for
+            every non-DeepSeek model and for ``deepseek-reasoner``; see
+            :func:`supports_thinking_toggle`.
         **kwargs: Additional keyword arguments.
     Returns:
         str: The response from the chat completion.
@@ -94,6 +119,16 @@ async def create_chat_completion(
         # covers reasoning tokens too, so budgets need extra headroom.
         provider_kwargs['temperature'] = None
     provider_kwargs['max_tokens'] = max_tokens
+
+    # DeepSeek thinking switch. ``deepseek-flash`` thinks by default, and those
+    # reasoning tokens are billed and add latency, so mechanical calls (JSON
+    # extraction, source filtering, "is this enough") opt out while writing and
+    # planning keep it. ``None`` = do not touch the request at all, preserving
+    # the previous behaviour for every caller that does not ask.
+    if thinking is not None and supports_thinking_toggle(llm_provider, model):
+        provider_kwargs['extra_body'] = {
+            "thinking": {"type": "enabled" if thinking else "disabled"}
+        }
 
     # Caller/env overrides win over the computed defaults above. Applied last on purpose: before this the
     # unconditional ``provider_kwargs['temperature'] = ...`` clobbered a temperature passed through

@@ -150,6 +150,9 @@ class MCPToolSelector:
                 messages=messages,
                 temperature=0.0,  # Low temperature for consistent tool selection
                 llm_provider=self.cfg.strategic_llm_provider,
+                # Picking tool names from a fixed list is a lookup, not a
+                # reasoning task: skip DeepSeek's billed thinking tokens.
+                thinking=False,
                 llm_kwargs=self.cfg.llm_kwargs,
                 cost_callback=self.researcher.add_costs if self.researcher and hasattr(self.researcher, 'add_costs') else None,
             )

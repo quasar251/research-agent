@@ -388,6 +388,9 @@ async def _semantic_review(
             websocket=None,
             max_tokens=getattr(cfg, "fast_token_limit", 1400) or 1400,
             llm_kwargs=getattr(cfg, "llm_kwargs", {}) or {},
+            # Mechanical JSON verdicts over an evidence pool; DeepSeek's
+            # chain-of-thought only adds billed tokens and latency here.
+            thinking=False,
         )
         try:
             content = await asyncio.wait_for(coro, timeout=SEMANTIC_REVIEW_TIMEOUT)

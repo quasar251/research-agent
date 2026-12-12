@@ -10,6 +10,9 @@ Two separate real-world constraints meet in this function:
   ceiling silently truncated long report generations -- while absurd values are
   still rejected before a provider is ever built, so a typo fails fast instead
   of billing a doomed request.
+* the DeepSeek-only ``thinking`` switch must stay invisible to every other
+  provider: ``extra_body={"thinking": ...}`` sent to OpenAI or Anthropic is at
+  best ignored, and ``deepseek-reasoner`` cannot honour it at all.
 """
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -104,3 +107,86 @@ async def test_absurd_max_tokens_is_rejected_before_building_a_provider():
             )
 
     mock_get_llm.assert_not_called()
+
+
+# --- DeepSeek thinking switch -------------------------------------------- #
+
+async def _thinking_kwargs(monkeypatch, *, model, llm_provider, **call_kwargs):
+    monkeypatch.delenv("LLM_KWARGS", raising=False)
+    provider = MagicMock()
+    provider.get_chat_response = AsyncMock(return_value="ok")
+    with patch("backend.utils.llm.get_llm", return_value=provider) as mock_get_llm:
+        await create_chat_completion(
+            messages=[{"role": "user", "content": "Return JSON"}],
+            model=model,
+            llm_provider=llm_provider,
+            **call_kwargs,
+        )
+    return mock_get_llm.call_args.kwargs
+
+
+@pytest.mark.asyncio
+async def test_thinking_false_disables_it_for_deepseek(monkeypatch):
+    kwargs = await _thinking_kwargs(
+        monkeypatch, model="deepseek-flash", llm_provider="deepseek", thinking=False
+    )
+    assert kwargs["extra_body"] == {"thinking": {"type": "disabled"}}
+
+
+@pytest.mark.asyncio
+async def test_thinking_true_enables_it_explicitly(monkeypatch):
+    kwargs = await _thinking_kwargs(
+        monkeypatch, model="deepseek-flash", llm_provider="deepseek", thinking=True
+    )
+    assert kwargs["extra_body"] == {"thinking": {"type": "enabled"}}
+
+
+@pytest.mark.asyncio
+async def test_no_thinking_argument_leaves_the_request_untouched(monkeypatch):
+    # Default None: every pre-existing caller keeps sending exactly what it
+    # used to. No field, no behaviour change.
+    kwargs = await _thinking_kwargs(
+        monkeypatch, model="deepseek-flash", llm_provider="deepseek"
+    )
+    assert "extra_body" not in kwargs
+
+
+@pytest.mark.asyncio
+async def test_thinking_is_never_sent_to_another_provider(monkeypatch):
+    # ``thinking`` is a DeepSeek field; OpenAI/Anthropic reject or ignore it.
+    kwargs = await _thinking_kwargs(
+        monkeypatch, model="kimi-k3", llm_provider="openai", thinking=False
+    )
+    assert "extra_body" not in kwargs
+
+
+@pytest.mark.asyncio
+async def test_thinking_is_never_sent_to_deepseek_reasoner(monkeypatch):
+    # deepseek-reasoner *is* a reasoning model: the switch cannot turn it off.
+    kwargs = await _thinking_kwargs(
+        monkeypatch, model="deepseek-reasoner", llm_provider="deepseek", thinking=False
+    )
+    assert "extra_body" not in kwargs
+
+
+@pytest.mark.asyncio
+async def test_deepseek_model_via_openai_compatible_proxy_is_recognised(monkeypatch):
+    # Reached through a proxy the provider name says "openai", so the model
+    # name has to carry the decision.
+    kwargs = await _thinking_kwargs(
+        monkeypatch, model="deepseek/deepseek-flash", llm_provider="openai", thinking=False
+    )
+    assert kwargs["extra_body"] == {"thinking": {"type": "disabled"}}
+
+
+@pytest.mark.asyncio
+async def test_llm_kwargs_extra_body_still_wins(monkeypatch):
+    # The documented escape hatch keeps the last word, as for temperature.
+    kwargs = await _thinking_kwargs(
+        monkeypatch,
+        model="deepseek-flash",
+        llm_provider="deepseek",
+        thinking=False,
+        llm_kwargs={"extra_body": {"thinking": {"type": "enabled"}}},
+    )
+    assert kwargs["extra_body"] == {"thinking": {"type": "enabled"}}
