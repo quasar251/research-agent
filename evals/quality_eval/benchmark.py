@@ -4,16 +4,19 @@ Benchmark Runner
 Compares Researcher configurations across 8 research topics using
 the quality_eval metric suite.
 
-Configurations:
-  single-gpt4o       — Researcher    + gpt-4o
-  single-gpt4o-mini  — Researcher    + gpt-4o-mini
+Configurations mirror the product's own model tiers, read from `.env`:
+  single-flash — Researcher + FAST_LLM   (backend/config/settings.py MODEL_MAP["flash"])
+  single-pro   — Researcher + SMART_LLM  (MODEL_MAP["pro"])
+Both default to ``deepseek:deepseek-chat`` when unset, so the benchmark runs on
+the same provider as the product. Override per run with ``--models``.
 
 Topics span high-authority domains (medical, legal, science) and
 low-authority domains (AI/tech, finance) to validate metric discrimination.
 
 Usage:
     python -m evals.quality_eval.benchmark
-    python -m evals.quality_eval.benchmark --configs single-gpt4o single-gpt4o-mini
+    python -m evals.quality_eval.benchmark --models single-flash
+    python -m evals.quality_eval.benchmark --models single-flash=deepseek:deepseek-chat single-pro=deepseek:deepseek-reasoner
     python -m evals.quality_eval.benchmark --no-llm-metrics
     python -m evals.quality_eval.benchmark --summary-only
     python -m evals.quality_eval.benchmark --compare LOG_A LOG_B [--detail]
@@ -47,10 +50,23 @@ QUERIES = {
     "chemistry": "Mechanism of nucleophilic substitution reactions in organic chemistry",
 }
 
-CONFIGS = [
-    {"name": "single-gpt4o",      "arch": "single", "model": "gpt-4o"},
-    {"name": "single-gpt4o-mini", "arch": "single", "model": "gpt-4o-mini"},
-]
+# Model specs are "provider:model", exactly what the researcher's Config expects.
+# Resolved from .env at call time (not import time) so --models and load_dotenv
+# both take effect before anything is captured.
+TIERS = {
+    "flash": ("single-flash", "FAST_LLM"),
+    "pro":   ("single-pro",   "SMART_LLM"),
+}
+DEFAULT_MODEL = "deepseek:deepseek-chat"
+
+
+def _default_configs() -> list[dict]:
+    """One config per product model tier, reading `.env` like the product does."""
+    return [
+        {"name": name, "arch": "single", "model": os.getenv(env_var, DEFAULT_MODEL)}
+        for name, env_var in TIERS.values()
+    ]
+
 
 LOGS_DIR = Path(__file__).parent / "logs"
 
@@ -72,6 +88,43 @@ def _get_git_commit() -> str:
         return "unknown"
 
 
+def _parse_model_specs(specs: list[str]) -> list[dict]:
+    """Parse ``--models`` values into configs.
+
+    Accepted forms:
+      single-flash                        — that tier, model from .env
+      single-flash=deepseek:deepseek-chat — that tier, model pinned explicitly
+    """
+    by_name = {c["name"]: c for c in [*_default_configs(), *_legacy_configs()]}
+    configs: list[dict] = []
+    for spec in specs:
+        name, _, model = spec.partition("=")
+        name, model = name.strip(), model.strip()
+        if name not in by_name:
+            raise SystemExit(
+                f"unknown config {name!r}; choose from {sorted(by_name)}")
+        config = dict(by_name[name])
+        if model:
+            if ":" not in model:
+                raise SystemExit(
+                    f"model must be 'provider:model' (got {model!r})")
+            config["model"] = model
+        configs.append(config)
+    return configs
+
+
+def _legacy_configs() -> list[dict]:
+    """OpenAI-only configs, kept so old log files stay comparable.
+
+    They are not run by default: they pin ``openai:*`` and would override a
+    DeepSeek-based ``.env``. Opt in with ``--models single-gpt-4o``.
+    """
+    return [
+        {"name": "single-gpt4o", "arch": "single", "model": "openai:gpt-4o"},
+        {"name": "single-gpt4o-mini", "arch": "single", "model": "openai:gpt-4o-mini"},
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Researcher runners
 # ---------------------------------------------------------------------------
@@ -82,9 +135,15 @@ def _set_token_limit(model: str):
 
 
 async def _run_single_agent(query: str, model: str):
-    """Run Researcher and return (report, sources, context)."""
-    os.environ["SMART_LLM"] = f"openai:{model}"
-    _set_token_limit(model)
+    """Run Researcher and return (report, sources, context, cost).
+
+    ``model`` is a full ``provider:model`` spec (e.g. ``deepseek:deepseek-chat``),
+    so the benchmark uses whatever provider ``.env`` selects instead of assuming
+    OpenAI. A bare model name is treated as OpenAI for backward compatibility.
+    """
+    spec = model if ":" in model else f"openai:{model}"
+    os.environ["SMART_LLM"] = spec
+    _set_token_limit(spec.split(":", 1)[-1])
 
     from backend.agent import Researcher
     from backend.utils.enum import ReportType, ReportSource, Tone
@@ -426,6 +485,7 @@ async def main(
     resume: bool,
     summary_only: bool,
     max_topics: int | None = None,
+    configs: list[dict] | None = None,
 ):
     load_eval_env()
     if not grader_config()[2]:
@@ -437,7 +497,8 @@ async def main(
 
     grader_model = make_grader_model()
 
-    selected = [c for c in CONFIGS if c["name"] in config_names]
+    available = configs if configs is not None else _default_configs()
+    selected = [c for c in available if c["name"] in config_names]
 
     if summary_only:
         logs = []
@@ -471,13 +532,14 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     parser = argparse.ArgumentParser(
-        description=f"Benchmark {len(CONFIGS)} Researcher configs × 8 topics"
+        description="Benchmark Researcher configs (model tiers from .env) × 8 topics"
     )
     parser.add_argument(
-        "--configs", nargs="+",
-        default=[c["name"] for c in CONFIGS],
-        choices=[c["name"] for c in CONFIGS],
-        help=f"Which configs to run (default: all {len(CONFIGS)})",
+        "--models", nargs="+", metavar="NAME[=PROVIDER:MODEL]",
+        default=None,
+        help="Configs to run: single-flash / single-pro (tiers, model from .env) "
+             "or the legacy single-gpt4o / single-gpt4o-mini; pin a model with "
+             "=provider:model. Default: both tiers from .env",
     )
     parser.add_argument(
         "--no-llm-metrics", action="store_true",
@@ -510,6 +572,10 @@ if __name__ == "__main__":
         compare_logs(args.compare[0], args.compare[1], detail=args.detail)
         sys.exit(0)
 
+    # Resolve configs after .env is loaded, so tier models match the product.
+    load_eval_env()
+    configs = _parse_model_specs(args.models) if args.models else _default_configs()
+
     # Load API keys from file if not in environment
     if not os.getenv("OPENAI_API_KEY"):
         key_path = Path("D:/chenh/api_keys/gpt_api_key.txt")
@@ -523,11 +589,12 @@ if __name__ == "__main__":
 
     try:
         asyncio.run(main(
-            config_names=args.configs,
+            config_names=[c["name"] for c in configs],
             run_llm_metrics=not args.no_llm_metrics,
             resume=args.resume,
             summary_only=args.summary_only,
             max_topics=args.max_topics,
+            configs=configs,
         ))
     except KeyboardInterrupt:
         print("\nInterrupted.")

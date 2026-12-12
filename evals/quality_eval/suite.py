@@ -8,10 +8,19 @@ and perturbation checks remain valid — this layer only standardizes structure
 and attaches the concept-alignment metadata (group / aligned_with).
 
 Concept ontology (see quality_eval/README.md):
-    Faithfulness      → unsupported_claim            (aligns RAGAS Faithfulness)
-    Answer Relevancy  → subtopic_coverage            (aligns RAGAS answer relevancy)
-    Source Quality    → source_authority, diversity  (autonomous-agent extension)
-    Citation          → citation_faithfulness        (aligns ALCE citation precision)
+    Faithfulness      → unsupported_claim, numeric_claim_support, forbidden_claim_hit
+    Answer Relevancy  → subtopic_coverage, golden_fact_recall
+    Source Quality    → source_authority, diversity, source_grade_tier1
+    Citation          → citation_faithfulness, citation_pool_integrity
+    Report Compliance → structure_compliance        (product's own report schema)
+
+The `*_product` metrics (structure_compliance, citation_pool_integrity,
+numeric_claim_support, source_grade_tier1) delegate to backend code, so the
+eval scores the report by the same rules the pipeline enforces at runtime.
+They cost zero LLM calls.
+
+The `golden_*` metrics read anchors from the dataset row instead of asking an
+LLM, which keeps the denominator stable across runs.
 """
 
 from __future__ import annotations
@@ -93,14 +102,20 @@ class SubtopicCoverageMetric(BaseMetric):
     needs_llm    = True
 
     async def measure(self, sample: EvalSample, grader_model=None) -> MetricResult:
-        raw   = await m.subtopic_coverage(sample.query, sample.report, grader_model)
+        # A dataset row may pin the expected subtopics. Using them keeps the
+        # denominator fixed across runs; without them the metric generates a
+        # fresh set per call and two runs are not comparable.
+        preset = sample.golden_subtopics or None
+        raw   = await m.subtopic_coverage(sample.query, sample.report, grader_model,
+                                          subtopics=preset, depth=sample.depth)
         score = raw.get("subtopic_coverage_rate")
         if score is None:
             return MetricResult.skip(self, raw.get("error", "coverage unavailable"))
         return MetricResult(
             name=self.name, group=self.group, aligned_with=self.aligned_with,
             score=score,
-            reason=f"{len(raw['covered'])}/{len(raw['expected_subtopics'])} subtopics covered",
+            reason=f"{len(raw['covered'])}/{len(raw['expected_subtopics'])} subtopics covered"
+                   + (" (dataset-pinned)" if preset else " (LLM-generated)"),
             breakdown=raw,
         )
 
@@ -131,6 +146,134 @@ class UnsupportedClaimMetric(BaseMetric):
 
 
 # ---------------------------------------------------------------------------
+# Report Compliance  (the product's own rules — zero LLM cost)
+# ---------------------------------------------------------------------------
+
+class StructureComplianceMetric(BaseMetric):
+    name         = "structure_compliance"
+    group        = Group.REPORT_COMPLIANCE
+    aligned_with = "backend.report_spec.check_report (product rule)"
+    needs_llm    = False
+
+    async def measure(self, sample: EvalSample, grader_model=None) -> MetricResult:
+        raw   = m.structure_compliance(sample.report, depth=sample.depth)
+        score = raw.get("invariant_rate")
+        return MetricResult(
+            name=self.name, group=self.group, aligned_with=self.aligned_with,
+            score=score,
+            reason=(f"invariants ok" if raw.get("structure_ok")
+                    else f"missing: {', '.join(raw.get('missing') or [])}"),
+            breakdown=raw,
+        )
+
+
+class CitationPoolIntegrityMetric(BaseMetric):
+    name         = "citation_pool_integrity"
+    group        = Group.CITATION
+    aligned_with = "quality_guards.validate_citations (product rule)"
+    needs_llm    = False
+
+    async def measure(self, sample: EvalSample, grader_model=None) -> MetricResult:
+        raw   = m.citation_pool_integrity(sample.report, sample.sources)
+        score = raw.get("citation_integrity")
+        return MetricResult(
+            name=self.name, group=self.group, aligned_with=self.aligned_with,
+            score=score,
+            reason=(f"{raw.get('fatal_count')} fatal / {raw.get('fixable_count')} fixable "
+                    f"of {raw.get('total_refs')} refs"),
+            breakdown=raw,
+        )
+
+
+class NumericClaimSupportMetric(BaseMetric):
+    name         = "numeric_claim_support"
+    group        = Group.FAITHFULNESS
+    aligned_with = "quality_guards.verify_numeric_claims (product rule)"
+    needs_llm    = False
+
+    async def measure(self, sample: EvalSample, grader_model=None) -> MetricResult:
+        raw = m.numeric_claim_support(sample.report, sample.context)
+        if m.is_skipped(raw):
+            return MetricResult.skip(self, raw.get("reason", "unavailable"))
+        score = raw.get("numeric_support")
+        if score is None:
+            return MetricResult.skip(self, "no scoreable numeric claims")
+        return MetricResult(
+            name=self.name, group=self.group, aligned_with=self.aligned_with,
+            score=score,
+            reason=(f"{raw['supported_count']} supported / {raw['partial_count']} partial / "
+                    f"{raw['insufficient_count']} unsupported of {raw['checked_claims']}"),
+            breakdown=raw,
+        )
+
+
+class SourceGradeDistributionMetric(BaseMetric):
+    name         = "source_grade_tier1"
+    group        = Group.SOURCE_QUALITY
+    aligned_with = "quality_guards.grade_source (product rule)"
+    needs_llm    = False
+
+    async def measure(self, sample: EvalSample, grader_model=None) -> MetricResult:
+        raw = m.source_grade_distribution(sample.sources)
+        if m.is_skipped(raw):
+            return MetricResult.skip(self, raw.get("reason", "unavailable"))
+        counts = raw.get("grade_counts") or {}
+        unclassified = raw.get("unclassified_share") or 0.0
+        return MetricResult(
+            name=self.name, group=self.group, aligned_with=self.aligned_with,
+            score=raw.get("tier1_share"),
+            reason=(f"tier1={counts.get('1', 0)} tier2={counts.get('2', 0)} "
+                    f"tier3={counts.get('3', 0)} of {raw.get('total_sources')}"
+                    + (f"; {unclassified:.0%} hosts have no rule (0.0 here means the "
+                       f"retriever surfaced none, not that grading missed them)"
+                       if unclassified else "")),
+            breakdown=raw,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Golden Anchors  (dataset-supplied ground truth, zero LLM cost)
+# ---------------------------------------------------------------------------
+
+class GoldenFactRecallMetric(BaseMetric):
+    name         = "golden_fact_recall"
+    group        = Group.ANSWER_RELEVANCY
+    aligned_with = "dataset ground truth (fixed anchors)"
+    needs_llm    = False
+
+    async def measure(self, sample: EvalSample, grader_model=None) -> MetricResult:
+        raw = m.golden_fact_recall(sample.report, sample.golden_facts)
+        if m.is_skipped(raw):
+            return MetricResult.skip(self, raw.get("reason", "no anchors"))
+        return MetricResult(
+            name=self.name, group=self.group, aligned_with=self.aligned_with,
+            score=raw.get("golden_fact_recall"),
+            reason=f"hit {len(raw['hit'])}/{raw['total_facts']} anchors"
+                   + (f"; missed: {', '.join(raw['missed'][:4])}" if raw["missed"] else ""),
+            breakdown=raw,
+        )
+
+
+class ForbiddenClaimMetric(BaseMetric):
+    name         = "forbidden_claim_hit"
+    group        = Group.FAITHFULNESS
+    aligned_with = "dataset ground truth (negative anchors)"
+    needs_llm    = False
+
+    async def measure(self, sample: EvalSample, grader_model=None) -> MetricResult:
+        raw = m.forbidden_claim_hit(sample.report, sample.forbidden_claims)
+        if m.is_skipped(raw):
+            return MetricResult.skip(self, raw.get("reason", "no anchors"))
+        hits = raw.get("hits") or []
+        return MetricResult(
+            name=self.name, group=self.group, aligned_with=self.aligned_with,
+            score=raw.get("forbidden_hit"),
+            reason=("clean" if not hits else f"matched {len(hits)}: {hits[0][:60]}"),
+            breakdown=raw,
+        )
+
+
+# ---------------------------------------------------------------------------
 # Registry + entry point
 # ---------------------------------------------------------------------------
 
@@ -138,8 +281,14 @@ def default_metrics(run_subtopic: bool = True, run_unsupported: bool = True) -> 
     """Zero-cost metrics always; the two LLM metrics gated by flags (ordered cheap→expensive)."""
     suite: list[BaseMetric] = [
         CitationFaithfulnessMetric(),
+        CitationPoolIntegrityMetric(),
         SourceDiversityMetric(),
         SourceAuthorityMetric(),
+        SourceGradeDistributionMetric(),
+        StructureComplianceMetric(),
+        NumericClaimSupportMetric(),
+        GoldenFactRecallMetric(),
+        ForbiddenClaimMetric(),
     ]
     if run_subtopic:
         suite.append(SubtopicCoverageMetric())

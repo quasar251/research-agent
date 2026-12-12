@@ -18,11 +18,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from evals.evaluate_all import (
     QUALITY_NAMES,
     AllMetricsResult,
+    _estimate_run_cost,
+    _format_bad_cases,
+    _load_bad_cases,
+    _load_industry_rows,
     evaluate_all,
     evaluate_queries,
     render_text_report,
 )
-from evals.grader import configure_eval_speed, effective_speed
+from evals.grader import CostTrackingGrader, configure_eval_speed, effective_speed
 
 
 def _msg(content):
@@ -46,8 +50,8 @@ REPORT = "Body cites https://nature.com/a.\n\n## References\n1. https://nature.c
 SOURCES = ["https://nature.com/a", "https://example.com/b"]
 
 
-async def _fake_run_ok(query):
-    return REPORT, SOURCES, "source context text", 0.0123, 4.5, 3.0, 1.5
+async def _fake_run_ok(query, depth="deep"):
+    return REPORT, SOURCES, "source context text", 0.0123, 4.5, 3.0, 1.5, depth
 
 
 class TestEvaluateAll(unittest.IsolatedAsyncioTestCase):
@@ -92,7 +96,7 @@ class TestEvaluateAll(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("simpleqa", result.metrics)
 
     async def test_researcher_failure_is_captured(self):
-        async def boom(query):
+        async def boom(query, depth="deep"):
             raise RuntimeError("search exploded")
 
         with patch("evals.evaluate_all._run_researcher", boom):
@@ -264,6 +268,264 @@ class TestEvalSpeedOverride(unittest.TestCase):
 
         self.assertEqual(effective_speed(), {
             "max_search_results_per_query": 2, "max_subtopics": 1})
+
+
+class TestIndustryDataset(unittest.TestCase):
+    """The industry set is the scoring denominator — a broken row breaks every run.
+
+    Growing the set is expected; silently shipping a row with no anchors, a
+    duplicate id, or a typo'd depth would corrupt comparison across runs.
+    """
+
+    def setUp(self):
+        self.rows = _load_industry_rows()
+
+    def test_every_row_has_golden_anchors(self):
+        for row in self.rows:
+            with self.subTest(row=row["id"]):
+                self.assertGreaterEqual(len(row["golden_subtopics"]), 3)
+                self.assertGreaterEqual(len(row["golden_facts"]), 3)
+
+    def test_ids_and_queries_are_unique(self):
+        ids = [r["id"] for r in self.rows]
+        queries = [r["query"] for r in self.rows]
+
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(len(queries), len(set(queries)))
+
+    def test_depth_is_only_simple_or_deep(self):
+        for row in self.rows:
+            with self.subTest(row=row["id"]):
+                self.assertIn(row["depth"], {"simple", "deep"})
+
+    def test_id_prefix_matches_its_domain(self):
+        """A pv-* row must stay in 光伏 — the prefix is how logs are read."""
+        by_domain: dict[str, set[str]] = {}
+        for row in self.rows:
+            by_domain.setdefault(row["domain"], set()).add(row["id"].split("-")[0])
+
+        for domain, prefixes in by_domain.items():
+            with self.subTest(domain=domain):
+                self.assertEqual(len(prefixes), 1, f"{domain} mixes prefixes {prefixes}")
+
+    def test_covers_every_promised_domain(self):
+        domains = {r["domain"] for r in self.rows}
+
+        self.assertEqual(
+            domains, {"光伏", "动力电池", "半导体设备", "CXO", "工业机器人", "跨境电商"})
+
+    def test_each_domain_has_a_brief_row(self):
+        """Every domain needs at least one simple row for the depth sweep."""
+        for domain in {r["domain"] for r in self.rows}:
+            with self.subTest(domain=domain):
+                depths = {r["depth"] for r in self.rows if r["domain"] == domain}
+                self.assertIn("simple", depths)
+
+    def test_ids_selects_in_given_order(self):
+        """A balanced subset cannot be a prefix, so ids must be selectable."""
+        picked = _load_industry_rows(ids="semi-04,pv-01")
+
+        self.assertEqual([r["id"] for r in picked], ["semi-04", "pv-01"])
+
+    def test_ids_overrides_limit(self):
+        picked = _load_industry_rows(n=1, ids="bat-05,pv-02")
+
+        self.assertEqual([r["id"] for r in picked], ["bat-05", "pv-02"])
+
+    def test_unknown_id_raises_with_available_ids(self):
+        with self.assertRaises(ValueError) as ctx:
+            _load_industry_rows(ids="pv-99")
+
+        self.assertIn("pv-99", str(ctx.exception))
+
+    def test_duplicate_id_in_argument_raises(self):
+        with self.assertRaises(ValueError):
+            _load_industry_rows(ids="pv-01,pv-01")
+
+
+class TestBadCaseLedger(unittest.TestCase):
+    """The Bad Case ledger is the §4.4 flywheel: failures the metrics must catch."""
+
+    # Reported outside the per-quality summary, so not in QUALITY_NAMES.
+    EXTRA_METRICS = {"failure_rate", "hallucination"}
+
+    def test_shipped_ledger_is_complete(self):
+        cases = _load_bad_cases()
+
+        self.assertGreaterEqual(len(cases), 5)
+        for case in cases:
+            self.assertTrue(case["detect_with"], f"{case['id']} has no metric")
+
+    def test_every_case_names_a_known_metric(self):
+        known = set(QUALITY_NAMES) | self.EXTRA_METRICS
+        for case in _load_bad_cases():
+            unknown = set(case["detect_with"]) - known
+            self.assertFalse(unknown, f"{case['id']} cites unknown metric(s) {unknown}")
+
+    def test_ledger_is_independent_of_the_query_set(self):
+        """Ledger rows are failure notes, not queries to run."""
+        for case in _load_bad_cases():
+            self.assertIn("query", case)
+            self.assertIn("observed", case)
+
+    def test_format_groups_cases_by_metric(self):
+        lines = _format_bad_cases([
+            {"id": "c1", "query": "q", "case_type": "t", "severity": "high",
+             "observed": "o", "expected": "e", "detect_with": ["m1", "m2"]},
+            {"id": "c2", "query": "q", "case_type": "t", "severity": "low",
+             "observed": "o", "expected": "e", "detect_with": ["m2"]},
+        ])
+        text = "\n".join(lines)
+
+        self.assertIn("bad cases: 2", text)
+        self.assertIn("m1", text)
+        # m1 only catches c1, m2 catches both — the grouping is what makes gaps visible.
+        self.assertRegex(text, r"m1\s+1 case\(s\): c1")
+        self.assertRegex(text, r"m2\s+2 case\(s\): c1,c2")
+
+    def test_incomplete_row_raises(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch as _patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad_cases.jsonl"
+            bad.write_text('{"id": "x", "query": "q"}\n', encoding="utf-8")
+            with _patch("evals.evaluate_all.BAD_CASES", bad):
+                with self.assertRaises(ValueError):
+                    _load_bad_cases()
+
+    def test_row_without_detecting_metric_raises(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch as _patch
+
+        row = ('{"id": "x", "query": "q", "case_type": "t", "severity": "high",'
+               ' "observed": "o", "expected": "e", "detect_with": []}')
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad_cases.jsonl"
+            bad.write_text(row + "\n", encoding="utf-8")
+            with _patch("evals.evaluate_all.BAD_CASES", bad):
+                with self.assertRaises(ValueError):
+                    _load_bad_cases()
+
+    def test_duplicate_ids_raise(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch as _patch
+
+        row = ('{"id": "dup", "query": "q", "case_type": "t", "severity": "high",'
+               ' "observed": "o", "expected": "e", "detect_with": ["m"]}')
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad_cases.jsonl"
+            bad.write_text(row + "\n" + row + "\n", encoding="utf-8")
+            with _patch("evals.evaluate_all.BAD_CASES", bad):
+                with self.assertRaises(ValueError):
+                    _load_bad_cases()
+
+
+class TestCostAccounting(unittest.TestCase):
+    """Grading spend used to be invisible: a run printed $0.24 while costing
+    roughly $0.65. These tests pin the accounting that fixes that."""
+
+    class _FakeModel:
+        def __init__(self, input_tokens=4000, output_tokens=400):
+            self.input_tokens = input_tokens
+            self.output_tokens = output_tokens
+            self.calls = 0
+
+        async def ainvoke(self, *args, **kwargs):
+            self.calls += 1
+            response = MagicMock()
+            response.content = "x" * 100
+            response.usage_metadata = {
+                "input_tokens": self.input_tokens,
+                "output_tokens": self.output_tokens,
+            }
+            response.response_metadata = {}
+            return response
+
+    def test_grader_cost_uses_deepseek_table(self):
+        # deepseek-chat: $0.27/MTok in, $1.10/MTok out
+        grader = CostTrackingGrader(self._FakeModel(), "deepseek-chat")
+        asyncio.run(grader.ainvoke("p"))
+        expected = (4000 * 0.27 + 400 * 1.10) / 1_000_000
+        self.assertAlmostEqual(grader.cost, expected, places=9)
+
+    def test_grader_accumulates_across_calls(self):
+        grader = CostTrackingGrader(self._FakeModel(), "deepseek-chat")
+        for _ in range(6):
+            asyncio.run(grader.ainvoke("p"))
+        self.assertEqual(grader.calls, 6)
+        self.assertEqual(grader.input_tokens, 24000)
+        one_call = (4000 * 0.27 + 400 * 1.10) / 1_000_000
+        self.assertAlmostEqual(grader.cost, one_call * 6, places=9)
+
+    def test_reset_clears_counters(self):
+        grader = CostTrackingGrader(self._FakeModel(), "deepseek-chat")
+        asyncio.run(grader.ainvoke("p"))
+        grader.reset()
+        self.assertEqual((grader.cost, grader.calls), (0.0, 0))
+
+    def test_untracked_grader_reads_as_free(self):
+        from evals.evaluate_all import _grader_spend
+
+        self.assertEqual(_grader_spend(AsyncMock()), 0.0)
+
+    def test_result_total_includes_grading(self):
+        r = AllMetricsResult(query="q", cost=0.01, grader_cost=0.02)
+        self.assertAlmostEqual(r.cost, 0.01)
+        out = r.to_dict()
+        self.assertAlmostEqual(out["grader_cost"], 0.02)
+        self.assertIn("grading=$0.0200", r.summary())
+
+    def test_estimate_scales_with_claim_count(self):
+        cheap = _estimate_run_cost(20, run_subtopic=True, run_claims=True, max_claims=3)
+        full = _estimate_run_cost(20, run_subtopic=True, run_claims=True, max_claims=6)
+        self.assertLess(cheap[1], full[1])
+        self.assertAlmostEqual(cheap[0], full[0])   # research side unchanged
+
+    def test_estimate_drops_grading_when_llm_metrics_off(self):
+        research, grading = _estimate_run_cost(
+            20, run_subtopic=False, run_claims=False, max_claims=6)
+        self.assertEqual(grading, 0.0)
+        self.assertGreater(research, 0.0)
+
+
+class TestGraderThinkingDisabled(unittest.TestCase):
+    """Grading is classification, not reasoning.
+
+    DeepSeek-flash thinks by default and bills thinking tokens at the output
+    rate (4x input). Measured on one verify call: 489 output tokens, 406 of them
+    reasoning, $0.00116, 2.6s. With thinking off: 73 tokens, $0.00065, 0.7s. The
+    graders ask closed questions ("is this covered", "does this number appear"),
+    so the chain of thought was pure cost.
+    """
+
+    def test_deepseek_grader_disables_thinking(self):
+        from evals.grader import make_grader_model
+
+        with patch("evals.grader.grader_config",
+                   return_value=("deepseek-flash", "https://api.deepseek.com", "k")):
+            grader = make_grader_model()
+        self.assertEqual(grader._model.extra_body, {"thinking": {"type": "disabled"}})
+
+    def test_non_deepseek_grader_leaves_request_alone(self):
+        """``thinking`` is a DeepSeek-only field; another provider would reject it."""
+        from evals.grader import make_grader_model
+
+        with patch("evals.grader.grader_config",
+                   return_value=("gpt-4o-mini", "https://api.openai.com", "k")):
+            grader = make_grader_model()
+        self.assertIsNone(getattr(grader._model, "extra_body", None))
+
+    def test_is_deepseek_recognises_legacy_names(self):
+        from evals.grader import _is_deepseek
+
+        self.assertTrue(_is_deepseek("deepseek-flash"))
+        self.assertTrue(_is_deepseek("deepseek-v4-pro"))
+        self.assertFalse(_is_deepseek("gpt-4o"))
+        self.assertFalse(_is_deepseek(None))
 
 
 if __name__ == "__main__":

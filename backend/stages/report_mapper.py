@@ -763,11 +763,16 @@ def _render_ref_item(text: str) -> str:
 
 
 # 正文「参考资料」章节：标题行（Markdown 标题或加粗段落）与条目
-# 兼容「## 12. 信息来源」这类带序号的标题
+# 兼容「## 12. 信息来源」「## 参考文献（References）」「### 信息来源 (Sources)」
+# 这类带序号 / 括号注释的标题。遗漏任何一种都会让该章陪在正文里，
+# 与末尾统一渲染的参考资料清单重复（甚至在校验时被算成两份引用）。
 _REF_TITLE_RE = re.compile(
     r"^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*(?:\d{1,2}\s*[.)、．]\s*)?"
-    r"(?:参考文献|參考文獻|参考资料|资料来源|信息来源|references)"
-    r"(?:\s+[A-Za-z]+)?\s*(?:\*\*|__)?\s*:?\s*$",
+    r"(?:参考(?:资料|文献)来?源?|資料來源|信息来源|资料来源"
+     r"|參考文獻|references?|sources?)"
+    r"(?:\s*[:：]?\s*[（(【\[][^）)】\]]{0,20}[）)】\]])?"  # （References）(Sources)
+    r"(?:\s+[A-Za-z][A-Za-z &/-]{0,20})?"               # 参考资料 Sources
+    r"(?:\s*[:：])?\s*(?:\*\*|__)?\s*$",
     re.IGNORECASE,
 )
 _REF_ITEM_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)、]\s*)(.+?)\s*$")
@@ -778,29 +783,32 @@ def _extract_reference_items(markdown_text: str) -> tuple[str, list[dict[str, An
 
     返回 (剥离后的正文, [{"text": 纯文本, "urls": [url, ...]}])。
     标题既支持 Markdown 标题（## 参考资料），也支持加粗段落（**参考资料**）。
+
+    模型有时会同时写出「信息来源」和「参考文献」两章。全部剥离（条目合并），
+    否则剩下那一章会陪在正文里，和末尾统一渲染的清单重复。
     """
     lines = markdown_text.split("\n")
-    title_idx = -1
-    for i, line in enumerate(lines):
-        if _REF_TITLE_RE.match(line):
-            title_idx = i
-            break
-    if title_idx < 0:
-        return markdown_text, []
-
+    kept: list[str] = []
     items: list[dict[str, Any]] = []
-    for line in lines[title_idx + 1 :]:
-        if re.match(r"^#{1,6}\s", line.strip()):
-            break  # 遇到下一个标题，参考资料章节结束
-        m = _REF_ITEM_RE.match(line)
-        if not m:
+    skipping = False
+    for line in lines:
+        stripped = line.strip()
+        if _REF_TITLE_RE.match(stripped):
+            skipping = True  # 进入参考资料章节，标题行本身丢弃
             continue
-        text = _clean_inline_md(m.group(1))
-        if not text:
-            continue
-        urls = re.findall(r"https?://[^\s<>\"'，。；）)]+", text)
-        items.append({"text": text, "urls": urls})
-    return "\n".join(lines[:title_idx]), items
+        if skipping:
+            if re.match(r"^#{1,6}\s", stripped) or _REF_TITLE_RE.match(stripped):
+                skipping = False  # 下一个标题：章节结束，该行按普通正文处理
+            else:
+                m = _REF_ITEM_RE.match(stripped)
+                if m:
+                    text = _clean_inline_md(m.group(1))
+                    if text:
+                        urls = re.findall(r"https?://[^\s<>\"'，。；）)]+", text)
+                        items.append({"text": text, "urls": urls})
+                continue
+        kept.append(line)
+    return "\n".join(kept), items
 
 
 def html_escape(text: str) -> str:

@@ -152,8 +152,90 @@ def describe_grader() -> str:
     return f"{model} via {base_url or 'default endpoint'}"
 
 
-def make_grader_model():
-    """Build the ``ChatOpenAI`` grader used by the quality/SimpleQA metrics."""
+def _is_deepseek(model: str | None) -> bool:
+    """Whether the grader is a DeepSeek model (the only one we disable thinking for).
+
+    ``thinking`` is a DeepSeek-specific request field; sending it to another
+    provider would be rejected or silently ignored. Matching on the name rather
+    than the base URL because ``EVAL_GRADER_BASE_URL`` may point at a proxy.
+    """
+    return "deepseek" in (model or "").lower()
+
+
+class CostTrackingGrader:
+    """Wraps the grader model and accumulates what it actually costs.
+
+    ``evaluate_all`` recorded only ``researcher.get_costs()``, so every grading
+    call was invisible: on a 20-query industry run the graded report repeated
+    ~1.97M characters through the grader, roughly a third of the total spend,
+    and none of it appeared in the printed ``cost=``. A run that looked like
+    $0.24 actually consumed about $0.65. This wrapper makes the number honest
+    by pricing each call through ``backend.utils.costs.calculate_llm_cost``,
+    which knows the DeepSeek table and prefers API-reported token usage over a
+    tiktoken estimate.
+
+    Usage is delegated to the wrapped model, so anything expecting a
+    ``ChatOpenAI`` (``ainvoke``, ``bind_tools``, ...) keeps working.
+    """
+
+    def __init__(self, model, model_name: str | None = None):
+        self._model = model
+        self.model_name = model_name or getattr(model, "model_name", None)
+        self.cost = 0.0
+        self.calls = 0
+        self.input_tokens = 0
+        self.output_tokens = 0
+
+    def __getattr__(self, item):
+        return getattr(self._model, item)
+
+    def _record(self, response) -> None:
+        from backend.utils.costs import calculate_llm_cost
+
+        prompt = getattr(response, "content", "") or ""
+        try:
+            usage = getattr(response, "usage_metadata", None)
+            cost = calculate_llm_cost(
+                llm_provider="deepseek",
+                model=self.model_name,
+                input_content="",
+                output_content=prompt,
+                response_metadata=getattr(response, "response_metadata", None),
+                usage_metadata=usage,
+            )
+        except Exception:
+            return
+        # Token counters are best-effort diagnostics; the cost is what matters.
+        usage_map = usage if isinstance(usage, dict) else {}
+        self.input_tokens += int(usage_map.get("input_tokens") or 0)
+        self.output_tokens += int(usage_map.get("output_tokens") or 0)
+        self.calls += 1
+        self.cost += float(cost or 0.0)
+
+    async def ainvoke(self, *args, **kwargs):
+        response = await self._model.ainvoke(*args, **kwargs)
+        self._record(response)
+        return response
+
+    def invoke(self, *args, **kwargs):
+        response = self._model.invoke(*args, **kwargs)
+        self._record(response)
+        return response
+
+    def reset(self) -> None:
+        self.cost = 0.0
+        self.calls = 0
+        self.input_tokens = 0
+        self.output_tokens = 0
+
+
+def make_grader_model(track_cost: bool = True):
+    """Build the ``ChatOpenAI`` grader used by the quality/SimpleQA metrics.
+
+    Returns a ``CostTrackingGrader`` by default so the eval can report grader
+    spend alongside research spend; pass ``track_cost=False`` for a plain model
+    (e.g. inside unit tests, which assert on the mock's call shape).
+    """
     from langchain_openai import ChatOpenAI
 
     model, base_url, api_key = grader_config()
@@ -164,4 +246,14 @@ def make_grader_model():
     kwargs = {"api_key": api_key}
     if base_url:
         kwargs["base_url"] = base_url
-    return ChatOpenAI(temperature=0, model=model, **kwargs)
+    # Grading is classification, not reasoning: "is this subtopic covered" and
+    # "does this number appear in the evidence" do not benefit from a chain of
+    # thought. DeepSeek-flash thinks by default and bills thinking tokens at the
+    # output rate, which is 4x the input rate. Measured on one verify call:
+    # out=489 tokens (406 of them reasoning, $0.00116, 2.6s) with thinking on,
+    # versus out=73 and $0.00065 in 0.7s with it off — ~85% fewer output tokens
+    # and 4x faster. Across a full run that dominated the bill.
+    if _is_deepseek(model):
+        kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
+    client = ChatOpenAI(temperature=0, model=model, **kwargs)
+    return CostTrackingGrader(client, model) if track_cost else client

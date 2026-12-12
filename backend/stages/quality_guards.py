@@ -49,23 +49,53 @@ _TIER1_HOSTS = (
     "ssrn.com", "mckinsey.com", "bcg.com", "bain.com", "gartner.com", "idc.com",
     "forrester.com", "pwc.com", "deloitte.com", "ey.com", "kpmg.com",
     "iresearch.com.cn", "iimedia.cn", "leadleo.com", "frost.com", "statista.com",
+    # 行业一手备案数据库：海关总署、外管局、中汽协/中关村储能等行业协会的年鉴与统计
+    "customs.gov.cn", "safe.gov.cn", "stats.gov.cn",
+    "caam.org.cn", "cnautonews.com", "cnfia.cn", "cada.cn",
+    # 交易所信息披露 / 上市公司公告的镜像站
+    "hkexnews.hk", "nasdaq.com", "nyse.com",
+    # 券商量化/研究所公开研报（券商研究所是行业研究的严谨二手源）
+    # dfcfw.com 是东方财富的研报 CDN，正文集中在 PDF 里
+    "dfcfw.com",
+    "guosen.com.cn", "htsc.com.cn", "citic.com", "cmschina.com",
+    "swsresearch.com", "gtja.com", "huatai.com", "cicc.com",
+    "guosenqh.com",
 )
+
+# 券商域下仍属 UGC 的子站：东方财富的「财富号」是自媒体发文，不是研究所研报，
+# 不能因为主域在 1 级清单里就被当成权威源。
+_TIER1_HOST_DENY = ("caifuhao.eastmoney.com", "guba.eastmoney.com")
 _TIER1_TITLE = (
     "招股书", "年报", "年度报告", "财务报告", "财报", "政府公告", "国务院", "工信部",
     "发改委", "统计局", "证监会", "央行", "中国人民银行", "监管文件", "征求意见稿",
+    # 行业研究的严谨二手形态：券商研报/行业白皮书/年鉴
+    "研报", "研究报告", "行业白皮书", "白皮书", "年鉴", "统计公报", "行业协会",
 )
 
-# 2 级 参考辅助：主流财经/行业媒体署名报道、券商/分析师研报、智库/专栏、企业官方口径
+# 2 级 参考辅助：主流财经/行业媒体署名报道、智库/专栏、企业官方口径
 # （原 P3 可信报道 + 原 P4 归因观点 + 未识别来源默认归此档；观点须归因、不作独立事实）。
 # 除 1 级 / 3 级外一律归 2 级，无需穷举域名。
 
-# 3 级 低质拒收：百科/文库/内容农场/无归因衍生——默认拒收
+# 3 级 低质拒收：百科/文库/内容农场/无归因衍生 UGC——默认拒收。
+# 社区问答与个人专栏（知乎/雪球/贴吧等）与研报并列会毁掉权威度指标的区分度：
+# 它们是无署名个人观点，不能作为行业事实的依据。
 _TIER3_HOSTS = (
     "baike.baidu.com", "wenku.baidu.com", "zhidao.baidu.com", "docin.com",
     "doc88.com", "mbalib.com", "renrendoc.com", "book118.com", "taodocs.com",
     "doc.mbalib.com", "wenku8.com", "baidu wenku", "fandom.com", "wikia.com",
+    "b2bwiki.baidu.com",
+    # UGC / 个人专栏 / 社区问答
+    "zhihu.com", "zhuanlan.zhihu.com", "xueqiu.com", "tieba.baidu.com",
+    "bbs.csdn.net", "csdn.net", "jianshu.com", "douban.com", "weibo.com",
+    "maimai.cn", "user.guancha.cn", "baijiahao.baidu.com",
 )
-_TIER3_TITLE = ("百度文库", "道客巴巴", "豆丁网", "原创力文档", "人人文库")
+# 3 级里只覆盖部分路径的站点：整站不拒收（搜狐也有正规署名报道），
+# 但 /a/ 是自媒体发文路径。这类规则必须匹配 host+path，只匹配 host 永远命中不了。
+_TIER3_URL_PARTS = ("sohu.com/a/",)
+_TIER3_TITLE = (
+    "百度文库", "道客巴巴", "豆丁网", "原创力文档", "人人文库",
+    "知乎", "雪球", "百家号", "个人专栏",
+)
 
 
 def _host(url: str) -> str:
@@ -76,32 +106,68 @@ def _host(url: str) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
+def _host_path(url: str) -> str:
+    """``host + path`` for rules that only cover part of a site.
+
+    ``sohu.com`` hosts both signed reporting and ``/a/`` self-published posts, so
+    the rule has to see the path. Comparing it against the bare host (the old
+    behaviour) made the ``sohu.com/a/`` entry unmatchable.
+    """
+    try:
+        parsed = urlparse(url or "")
+    except ValueError:
+        return ""
+    host = (parsed.netloc or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    return host + (parsed.path or "")
+
+
 def grade_source(url: str, title: str = "") -> dict[str, str]:
     """给单个来源打三档分级标签 + 准入决策。
 
     三档：1 级权威可信（一手+严谨二手）/ 2 级参考辅助（媒体/研报/观点，须归因）/ 3 级低质拒收。
     优先级：显式 3 级（内容农场）> 1 级 > 未识别默认 2 级。
     不确定时降级而非升级：未知来源降为 2 级入池，不轻易拒收。
+
+    ``matched`` 表示这条分级是「规则命中」还是「未识别兜底」。兜底也是 2 级，
+    但消费端（如评估侧权威度打分）需要把「已知的媒体/协会」与「完全陌生的域名」
+    区别对待：前者可按 2 级定分，后者仍应交给更细的判断。
     """
     host = _host(url)
     title = title or url or ""
 
-    if any(h in host for h in _TIER3_HOSTS) or any(t in title for t in _TIER3_TITLE):
+    if (
+        any(h in host for h in _TIER3_HOSTS)
+        or any(p in _host_path(url) for p in _TIER3_URL_PARTS)
+        or any(t in title for t in _TIER3_TITLE)
+    ):
         return {
             "grade": "3",
             "decision": "reject",
-            "reason": "低质来源（百科/文库/聚合站），拒收",
+            "matched": "rule",
+            "reason": "低质来源（百科/文库/UGC 社区/聚合站），拒收",
+        }
+    # 子站必须排在主域之前：东方财富「财富号」在 eastmoney.com 下，但那是自媒体发文
+    if any(h in host for h in _TIER1_HOST_DENY):
+        return {
+            "grade": "2",
+            "decision": "accept",
+            "matched": "rule",
+            "reason": "参考辅助（券商域下的自媒体/股吧内容，非研究所研报，观点须归因）",
         }
     if any(h in host for h in _TIER1_HOSTS) or any(t in title for t in _TIER1_TITLE):
         return {
             "grade": "1",
             "decision": "accept",
-            "reason": "权威可信（一手记录/严谨二手：官方/监管/学术/顶级行研/咨询机构）",
+            "matched": "rule",
+            "reason": "权威可信（一手记录/严谨二手：官方/监管/学术/券商研究所/行业协会）",
         }
     return {
         "grade": "2",
         "decision": "accept",
-        "reason": "参考辅助（主流媒体/券商研报/署名观点），交叉验证后使用，观点须归因、不作独立事实",
+        "matched": "default",
+        "reason": "参考辅助（未识别来源，交叉验证后使用，观点须归因、不作独立事实）",
     }
 
 

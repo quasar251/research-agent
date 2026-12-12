@@ -113,6 +113,59 @@ def test_mapper_reports_structure_check():
     assert "市场规模与增长" not in structure["suggested"]
 
 
+def test_reference_chapter_is_not_duplicated_in_body():
+    """带括号注释的参考资料标题也必须被剥离，否则正文与末尾清单重复。"""
+    from backend.stages.report_mapper import markdown_to_real_report
+
+    markdown = (
+        "# 2026年光伏行业研究报告\n\n## 一、市场规模与增长\n\n正文 [1]。\n\n"
+        "## 参考文献（References）\n\n"
+        "1. 机构B (2024). 报告B. [原文](https://b.example)\n"
+    )
+    report = markdown_to_real_report(markdown, query="光伏", context="", sources=[])
+
+    body = report["sections"][0]["paragraphs"][0]
+    # 章节标题不能再留在正文（否则会渲染成第二个「参考文献」章）
+    assert "<h2>参考文献" not in body
+    assert "<h2>信息来源" not in body
+    # 条目只以角标 title 的形式出现在正文里，不能再渲染成列表
+    assert "<li" not in body and "<ol" not in body
+    # 条目被合并进末尾统一渲染的清单，且只出现一次
+    headings = [s["heading"] for s in report["sections"]]
+    assert headings.count("参考资料") == 1
+    ref_html = report["sections"][headings.index("参考资料")]["paragraphs"][0]
+    assert ref_html.count("https://b.example") == 1
+
+
+def test_duplicate_reference_chapters_are_merged():
+    """模型同时写「信息来源」和「参考文献」时，两章条目都并入末尾清单。"""
+    from backend.stages.report_mapper import markdown_to_real_report
+
+    markdown = (
+        "# 报告\n\n## 一、市场格局\n\n正文 [1][2]。\n\n"
+        "## 信息来源\n\n1. 机构A (2024). 报告A. [原文](https://a.example)\n\n"
+        "## 参考文献（References）\n\n"
+        "1. 机构B (2024). 报告B. [原文](https://b.example)\n"
+    )
+    report = markdown_to_real_report(markdown, query="q", context="", sources=[])
+
+    body = report["sections"][0]["paragraphs"][0]
+    assert "<h2>信息来源" not in body and "<h2>参考文献" not in body
+    headings = [s["heading"] for s in report["sections"]]
+    assert headings.count("参考资料") == 1
+    ref_html = report["sections"][headings.index("参考资料")]["paragraphs"][0]
+    assert "https://a.example" in ref_html
+    assert "https://b.example" in ref_html
+
+
+def test_reference_heading_matcher_does_not_eat_content_chapters():
+    """普通内容章节（如「数据来源与口径」）不能被当成参考资料章剥掉。"""
+    from backend.stages.report_mapper import _REF_TITLE_RE
+
+    for title in ("## 市场规模与增长", "## 竞争格局", "## 数据来源与口径", "## 主要结论"):
+        assert not _REF_TITLE_RE.match(title), title
+
+
 def test_check_report_only_flags_invariants():
     """自定义主题的报告不应被判为缺章节（主题只是建议）。"""
     from backend.report_spec import check_report

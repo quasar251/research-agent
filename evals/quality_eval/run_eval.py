@@ -181,6 +181,7 @@ async def evaluate_single_query(
             print(f"   avg_claim_score:         {v.get('avg_claim_score', 0):.2f}  "
                   f"(unsupported={v.get('unsupported_claim_rate', 0):.2f}  "
                   f"inferred={v.get('inferred_claim_rate', 0):.2f}  "
+                  f"projected={v.get('projected_claim_rate', 0):.2f}  "
                   f"n={v.get('total_claims', 0)})"))
 
     print(f"   latency={latency}s  cost=${cost:.4f}")
@@ -260,6 +261,7 @@ async def main(num_examples: int, run_subtopic: bool, run_hallucination: bool, r
         "avg_claim_score":                 avg(["unsupported_claim", "avg_claim_score"]),
         "avg_unsupported_claim_rate":     avg(["unsupported_claim", "unsupported_claim_rate"]),
         "avg_inferred_claim_rate":        avg(["unsupported_claim", "inferred_claim_rate"]),
+        "avg_projected_claim_rate":       avg(["unsupported_claim", "projected_claim_rate"]),
         "avg_latency_seconds":             avg(["latency_seconds"]),
         "avg_cost":                   avg(["cost"]),
         "successful":                 n,

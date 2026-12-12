@@ -32,6 +32,7 @@ class Group:
     ANSWER_RELEVANCY = "Answer Relevancy"   # aligns with RAGAS answer relevancy (impl: completeness)
     SOURCE_QUALITY   = "Source Quality"     # extension: source reliability / variety
     CITATION         = "Citation"           # aligns with ALCE citation precision (structural)
+    REPORT_COMPLIANCE = "Report Compliance"  # product rule: does it match the report schema
 
 
 @dataclass
@@ -40,13 +41,25 @@ class EvalSample:
 
     `sources` (raw URLs the agent retrieved) is the field RAG frameworks lack and
     the reason source-level metrics can exist here. `reference` is an optional
-    ground-truth answer, unused by the ground-truth-free metrics.
+    ground-truth answer, unused by the ground-truth-free metrics. `depth` selects
+    which chapter skeleton `structure_compliance` compares against (``deep`` or
+    ``simple``), mirroring the product's ``chapters_for_depth``.
+
+    The three ``golden_*`` fields come from the dataset row, not from the report.
+    ``golden_subtopics`` pins the coverage denominator so a re-run scores the
+    same subtopics instead of letting the LLM invent a new set each time;
+    ``golden_facts`` / ``forbidden_claims`` are the hand-written anchors behind
+    ``golden_fact_recall`` and ``forbidden_claim_hit``.
     """
     query:     str = ""
     report:    str = ""
     sources:   list[str] = field(default_factory=list)
     context:   str = ""
     reference: str | None = None
+    depth:     str = "deep"
+    golden_subtopics: list[str] = field(default_factory=list)
+    golden_facts:     list[str] = field(default_factory=list)
+    forbidden_claims: list[str] = field(default_factory=list)
 
 
 @dataclass

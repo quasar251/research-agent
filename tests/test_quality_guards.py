@@ -50,6 +50,74 @@ class TestGradeSource:
         g = grade_source("https://some-unknown-site.example.com/a")
         assert g["grade"] == "2" and g["decision"] == "accept"
 
+    def test_unknown_is_marked_default(self):
+        """Rule hits and the fallback are both tier 2, but consumers must be able
+        to tell "a host we classified" from "never seen this host" — the eval's
+        authority scorer defers the latter to the LLM instead of scoring 0.55."""
+        unknown = grade_source("https://some-unknown-site.example.com/a")
+        known   = grade_source("https://pdf.dfcfw.com/a.pdf")
+        assert unknown["matched"] == "default"
+        assert known["matched"] == "rule"
+
+    def test_tier1_chinese_brokerage_research(self):
+        # 券商研究所 PDF 是中文行业研究的主要严谨二手源，此前只有英文/学术白名单，
+        # 导致 source_grade_tier1 常年为 0。
+        for url in (
+            "https://pdf.dfcfw.com/pdf/H3_AP20240101.pdf",
+            "https://www.guosen.com.cn/report/1.pdf",
+            "https://www.swsresearch.com/a",
+        ):
+            g = grade_source(url)
+            assert g["grade"] == "1" and g["matched"] == "rule", url
+
+    def test_tier1_official_statistics_and_association(self):
+        for url in (
+            "http://www.stats.gov.cn/sj/zxfb/2024.html",
+            "http://www.customs.gov.cn/a",
+            "http://www.caam.org.cn/b",
+        ):
+            assert grade_source(url)["grade"] == "1", url
+
+    def test_tier1_by_research_title(self):
+        g = grade_source("https://example.com/x.pdf", "2026年光伏行业深度研究报告")
+        assert g["grade"] == "1" and g["matched"] == "rule"
+
+    def test_brokerage_ugc_subdomain_denied_to_tier2(self):
+        """东方财富主域在 1 级清单里，但「财富号」是自媒体发文，股吧是 UGC。"""
+        for url in (
+            "https://caifuhao.eastmoney.com/news/20240101",
+            "https://guba.eastmoney.com/news,300750,1.html",
+        ):
+            g = grade_source(url)
+            assert g["grade"] == "2" and g["decision"] == "accept", url
+            assert g["matched"] == "rule", url
+
+    def test_tier3_ugc_communities_reject(self):
+        """个人专栏/社区问答必须与研报区分开，否则权威度指标失去区分度。"""
+        for url in (
+            "https://zhuanlan.zhihu.com/p/123",
+            "https://xueqiu.com/1234/5678",
+            "https://www.jianshu.com/p/abc",
+            "https://baijiahao.baidu.com/s?id=1",
+            "https://b2bwiki.baidu.com/article/1",
+        ):
+            g = grade_source(url)
+            assert g["grade"] == "3" and g["decision"] == "reject", url
+
+    def test_tier3_path_rule_matches_path_not_just_host(self):
+        """``sohu.com/a/`` only covers搜狐的自媒体发文路径：整站不拒收（也有正规署名
+        报道），所以规则必须同时看 host 与 path。此前只拿 host 比较，该条永不命中。"""
+        for url in (
+            "https://www.sohu.com/a/123456_789",
+            "https://m.sohu.com/a/2",
+        ):
+            g = grade_source(url)
+            assert g["grade"] == "3" and g["matched"] == "rule", url
+
+    def test_tier3_path_rule_leaves_other_paths_alone(self):
+        g = grade_source("https://www.sohu.com/news/1")
+        assert g["grade"] == "2" and g["matched"] == "default"
+
     def test_grade_sources_split(self):
         kept, rejected = grade_sources(
             [

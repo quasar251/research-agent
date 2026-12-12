@@ -77,8 +77,10 @@ python -m evals.quality_eval.run_eval --num_examples 10 --no-subtopic --no-unsup
 # Reliability check
 python -m evals.quality_eval.perturbation
 
-# Compare configs / runs
-python -m evals.quality_eval.benchmark --configs single-gpt4o single-gpt4o-mini
+# Compare configs / runs (model tiers read from .env: FAST_LLM / SMART_LLM)
+python -m evals.quality_eval.benchmark
+python -m evals.quality_eval.benchmark --models single-flash
+python -m evals.quality_eval.benchmark --models single-pro=deepseek:deepseek-reasoner
 python -m evals.quality_eval.benchmark --compare LOG_A LOG_B
 ```
 

@@ -31,6 +31,10 @@ from evals.quality_eval.suite import (
     evaluate,
     default_metrics,
 )
+from evals.quality_eval.metrics import (
+    golden_fact_recall,
+    forbidden_claim_hit,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -308,6 +312,48 @@ class TestSourceAuthorityRules(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(result["avg_authority_score"], 0.4)
 
 
+class TestSourceAuthorityProductAlignment(unittest.IsolatedAsyncioTestCase):
+    """``source_authority`` must speak the product's own three-tier language.
+
+    The rule table above is English-only, so Chinese brokerage research, industry
+    associations and government statistics all fell into the "defer to the LLM"
+    bucket and came back indistinguishable from a Zhihu column. Delegating to
+    ``quality_guards.grade_source`` is what lets the metric tell them apart.
+    """
+
+    async def test_brokerage_research_scores_as_product_tier1(self):
+        result = await source_authority(["https://pdf.dfcfw.com/pdf/H3_AP1.pdf"])
+        self.assertAlmostEqual(result["avg_authority_score"], metrics.GRADE_SCORE_BANDS["1"])
+        self.assertEqual(result["breakdown"][0]["tier"], "product-tier1")
+
+    async def test_ugc_column_scores_as_product_tier3(self):
+        result = await source_authority(["https://zhuanlan.zhihu.com/p/123"])
+        self.assertAlmostEqual(result["avg_authority_score"], metrics.GRADE_SCORE_BANDS["3"])
+        self.assertEqual(result["breakdown"][0]["tier"], "product-tier3")
+
+    async def test_research_outranks_ugc(self):
+        research = await source_authority(["https://pdf.dfcfw.com/a.pdf"])
+        ugc      = await source_authority(["https://zhuanlan.zhihu.com/p/1"])
+        self.assertGreater(research["avg_authority_score"], ugc["avg_authority_score"])
+
+    async def test_unmatched_host_stays_deferred_to_llm(self):
+        """A host the product has never classified is ``matched="default"``; scoring
+        it here would flatten every unknown .com to 0.55 and end the deferral."""
+        llm_result = [{"domain": "newsite.cn", "score": 0.7, "reason": "trade press"}]
+        mock       = _mock_model(llm_result)
+        result     = await source_authority(["https://newsite.cn/a"], grader_model=mock)
+        self.assertAlmostEqual(result["avg_authority_score"], 0.7)
+        mock.ainvoke.assert_called_once()
+
+    def test_score_domain_defers_unknown_host(self):
+        self.assertIsNone(metrics._score_domain("newsite.cn"))
+
+    def test_score_domain_returns_product_band(self):
+        score, tier = metrics._score_domain("pdf.dfcfw.com")
+        self.assertAlmostEqual(score, metrics.GRADE_SCORE_BANDS["1"])
+        self.assertEqual(tier, "product-tier1")
+
+
 # ---------------------------------------------------------------------------
 # 4. subtopic_coverage  (mocked LLM)
 # ---------------------------------------------------------------------------
@@ -357,6 +403,32 @@ class TestSubtopicCoverage(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("error", result)
         self.assertEqual(result["expected_subtopics"], subtopics)
         self.assertAlmostEqual(result["subtopic_coverage_rate"], 0.5)  # 1 ok, 1 failed→missing
+
+    async def test_simple_depth_uses_brief_rubric(self):
+        """A brief is judged at its own scope: "one sentence is enough", not the
+        deep report's "not merely mentioned in passing" bar. Without this, a 5k
+        brief lost coverage points for being brief rather than for omitting."""
+        subtopics = ["装机规模与增速"]
+        mock      = _mock_subtopic(subtopics, [True])
+        await subtopic_coverage("q", "report", mock, subtopics=subtopics, depth="simple")
+        prompt = mock.ainvoke.await_args[0][0]
+        self.assertIn("CONDENSED industry brief", prompt)
+
+    async def test_deep_depth_uses_full_rubric(self):
+        subtopics = ["装机规模与增速"]
+        mock      = _mock_subtopic(subtopics, [True])
+        await subtopic_coverage("q", "report", mock, subtopics=subtopics, depth="deep")
+        prompt = mock.ainvoke.await_args[0][0]
+        self.assertIn("not merely mentioned in passing", prompt)
+
+    async def test_report_truncated_at_window_not_12000(self):
+        """A 12k window cut the tail of the longest reports; a subtopic discussed
+        only there scored as missing."""
+        long_report = "x" * 15000 + "尾部结论"
+        mock        = _mock_subtopic(["A"], [True])
+        await subtopic_coverage("q", long_report, mock, subtopics=["A"])
+        prompt = mock.ainvoke.await_args[0][0]
+        self.assertIn("尾部结论", prompt)
 
 
 # ---------------------------------------------------------------------------
@@ -432,6 +504,169 @@ class TestUnsupportedClaim(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("error", result)
 
 
+class TestProjectedClaims(unittest.TestCase):
+    """Forecasts are a separate category, not fabrication.
+
+    A report is supposed to include forward-looking numbers (市场规模预测,
+    CAGR). Scoring them 0.0 as "unsupported" punished exactly that, while a
+    report with no forward view was rewarded. Projections are now their own
+    category at 0.5, and the projected share is reported.
+    """
+
+    def test_extraction_accepts_both_schemas(self):
+        _, projected = metrics._normalize_extracted_claims([
+            "光伏装机量在 2024 年达到 500GW",
+            {"claim": "预计 2030 年达到 1200GW", "projected": True},
+            {"claim": "TOPCon 成为主流路线", "projected": False},
+        ])
+
+        self.assertFalse(projected["光伏装机量在 2024 年达到 500GW"])
+        self.assertTrue(projected["预计 2030 年达到 1200GW"])
+        self.assertFalse(projected["TOPCon 成为主流路线"])
+
+    def test_normalize_dedupes_and_drops_blanks(self):
+        claims, _ = metrics._normalize_extracted_claims(
+            ["A", "A", "", {"claim": "  "}, {"text": "B"}])
+
+        self.assertEqual(claims, ["A", "B"])
+
+    def test_projected_category_is_not_counted_as_unsupported(self):
+        import asyncio
+
+        claims = ["预计 2030 年市场达到 1000 亿元"]
+        scored = [{"claim": claims[0], "category": "projected",
+                   "score": 0.5, "reason": "forecast"}]
+        result = asyncio.run(unsupported_claim(
+            "report", "context", _mock_unsupported(claims, scored)))
+
+        self.assertEqual(result["projected_count"], 1)
+        self.assertEqual(result["unsupported_count"], 0)
+        self.assertEqual(result["unsupported_claim_rate"], 0.0)
+        self.assertEqual(result["projected_claim_rate"], 1.0)
+        self.assertAlmostEqual(result["avg_claim_score"], 0.5)
+
+    def test_extraction_tag_rescues_unsupported_forecast(self):
+        """Verifier said unsupported, but extraction flagged it as a forecast."""
+        import asyncio
+
+        claim = "预计 2030 年市场达到 1000 亿元"
+        extract = MagicMock()
+        extract.content = json.dumps([{"claim": claim, "projected": True}])
+        verify = MagicMock()
+        verify.content = json.dumps(
+            [{"claim": claim, "category": "unsupported", "score": 0.0, "reason": "no basis"}])
+        mock = AsyncMock()
+        mock.ainvoke = AsyncMock(side_effect=[extract, verify])
+
+        result = asyncio.run(unsupported_claim("report", "context", mock))
+
+        self.assertEqual(result["breakdown"][0]["category"], "projected")
+        self.assertEqual(result["unsupported_count"], 0)
+
+    def test_historical_number_is_still_unsupported(self):
+        """The projection rule must not launder an invented historical figure."""
+        import asyncio
+
+        claim = "2023 年市场规模为 5000 亿元"
+        extract = MagicMock()
+        extract.content = json.dumps([{"claim": claim, "projected": False}])
+        verify = MagicMock()
+        verify.content = json.dumps(
+            [{"claim": claim, "category": "unsupported", "score": 0.0, "reason": "invented"}])
+        mock = AsyncMock()
+        mock.ainvoke = AsyncMock(side_effect=[extract, verify])
+
+        result = asyncio.run(unsupported_claim("report", "context", mock))
+
+        self.assertEqual(result["unsupported_count"], 1)
+        self.assertEqual(result["unsupported_claim_rate"], 1.0)
+
+
+class TestReferenceHeadingSplit(unittest.TestCase):
+    """Reference chapters written as 「参考文献（References）」 must be split off.
+
+    Leaving them in the body makes citation_faithfulness treat the reference
+    list as uncited body text, so the metric silently mis-scores a correct report.
+    """
+
+    def test_parenthesised_heading_is_split(self):
+        body, refs = metrics._split_at_references(
+            "正文 [1] 说明。\n\n## 参考文献（References）\n\n1. 机构 (2024). 报告. https://a.example\n")
+
+        self.assertNotIn("机构", body)
+        self.assertIn("https://a.example", refs)
+
+    def test_content_headings_are_not_split(self):
+        text = "## 市场规模与增长\n\n正文。\n"
+
+        body, refs = metrics._split_at_references(text)
+
+        self.assertEqual(body, text)
+        self.assertEqual(refs, "")
+
+
+class TestEvidenceRetrieval(unittest.TestCase):
+    """The verifier must see the passage that mentions the claim.
+
+    Regression for a real mis-score: the verifier was handed
+    ``context[:4000]`` while a research context runs ~40k characters, so ~90%
+    of the evidence was invisible and correctly-cited numbers were graded
+    "unsupported" (unsupported_claim hit 0.15 on a report whose every figure
+    was in the sources). An invented number and a real-but-late number looked
+    identical to the grader.
+    """
+
+    def _ctx(self):
+        """A context well past the budget, with the key numbers in the tail."""
+        head = "开篇综述：" + "无关内容。" * 2000
+        mid = "## 价格复盘\n2018—2020年多晶硅价格从15.62万元/吨跌至5.84万元/吨。\n"
+        late = "## 产能\n截至2025年底，全球多晶硅名义产能约350万吨。\n"
+        tail = "收尾：" + "其它说明。" * 2000
+        return head + mid + late + tail
+
+    def test_short_context_is_passed_through_unchanged(self):
+        self.assertEqual(metrics._relevant_evidence("任意", "短素材"), "短素材")
+
+    def test_budget_is_respected(self):
+        evidence = metrics._relevant_evidence(
+            "2018—2020年多晶硅价格从15.62万元/吨跌至5.84万元/吨", self._ctx())
+
+        self.assertLessEqual(len(evidence), metrics.VERIFY_CONTEXT_BUDGET)
+
+    def test_context_is_longer_than_the_budget(self):
+        """Guard the fixture: if the context fits the budget, nothing is tested."""
+        self.assertGreater(len(self._ctx()), metrics.VERIFY_CONTEXT_BUDGET)
+
+    def test_finds_number_far_past_the_old_4000_char_cut(self):
+        ctx = self._ctx()
+        self.assertGreater(ctx.index("350万吨"), 4000)   # would have been invisible
+
+        evidence = metrics._relevant_evidence("全球多晶硅名义产能约350万吨", ctx)
+
+        self.assertIn("350万吨", evidence)
+
+    def test_prefers_the_passage_holding_the_claim_numbers(self):
+        evidence = metrics._relevant_evidence(
+            "多晶硅价格从15.62万元/吨跌至5.84万元/吨", self._ctx())
+
+        self.assertIn("15.62", evidence)
+        self.assertIn("5.84", evidence)
+
+    def test_claim_with_no_anchor_falls_back_to_head(self):
+        ctx = self._ctx()
+
+        evidence = metrics._relevant_evidence("这是一个总体判断", ctx)
+
+        self.assertTrue(evidence)
+        self.assertEqual(evidence, ctx[: metrics.VERIFY_CONTEXT_BUDGET])
+
+    def test_percentage_outranks_bare_integer(self):
+        """A distinctive figure must sort ahead of a generic one."""
+        tokens = metrics._anchor_tokens("毛利率为 62.6%，共 5 家")
+
+        self.assertLess(tokens.index("62.6%"), tokens.index("5"))
+
+
 # ---------------------------------------------------------------------------
 # 6. evaluate_report  (orchestration shared by run_eval + benchmark)
 # ---------------------------------------------------------------------------
@@ -503,10 +738,127 @@ class TestSuite(unittest.IsolatedAsyncioTestCase):
         results = await evaluate(
             sample, default_metrics(run_subtopic=False, run_unsupported=False),
             grader_model=AsyncMock())
+        # Nine zero-cost metrics always run; the two LLM ones are gated off.
         self.assertEqual({r.name for r in results},
-                         {"citation_faithfulness", "source_diversity", "source_authority"})
+                         {"citation_faithfulness", "citation_pool_integrity",
+                          "source_diversity", "source_authority",
+                          "source_grade_tier1", "structure_compliance",
+                          "numeric_claim_support", "golden_fact_recall",
+                          "forbidden_claim_hit"})
         for r in results:                       # every result is uniformly tagged
             self.assertTrue(r.group and r.aligned_with)
+
+
+class TestSourceGradeDistribution(unittest.TestCase):
+    """``source_grade_tier1`` must distinguish "nothing authoritative was
+    retrieved" from "grading failed to recognise an authoritative source"."""
+
+    def test_tier1_share_counts_product_grades(self):
+        raw = metrics.source_grade_distribution(
+            ["https://pdf.dfcfw.com/a.pdf", "https://news.qq.com/a"])
+        self.assertAlmostEqual(raw["tier1_share"], 0.5)
+        self.assertEqual(raw["grade_counts"]["1"], 1)
+
+    def test_tier3_share_flags_rejected_sources(self):
+        raw = metrics.source_grade_distribution(
+            ["https://zhuanlan.zhihu.com/p/1", "https://news.qq.com/a"])
+        self.assertAlmostEqual(raw["tier3_share"], 0.5)
+
+    def test_unclassified_share_separates_gap_from_rule_miss(self):
+        raw = metrics.source_grade_distribution(
+            ["https://news.qq.com/a", "https://pdf.dfcfw.com/b.pdf"])
+        # news.qq.com has no rule → a 0.0 tier1 share there is a retrieval gap,
+        # not evidence that grading cannot recognise an authority.
+        self.assertAlmostEqual(raw["unclassified_share"], 0.5)
+
+    def test_path_level_tier3_rule_applies(self):
+        """搜狐自媒体路径此前永远匹配不上（规则只比对 host）。"""
+        raw = metrics.source_grade_distribution(["https://www.sohu.com/a/1"])
+        self.assertEqual(raw["grade_counts"]["3"], 1)
+
+    def test_empty_sources_skipped(self):
+        self.assertTrue(is_skipped(metrics.source_grade_distribution([])))
+
+
+class TestGoldenAnchors(unittest.IsolatedAsyncioTestCase):
+    """Dataset-supplied anchors are the ground-truthed counterpart to the LLM
+    metrics: fixed denominator, deterministic, zero cost."""
+
+    REPORT = ("磷酸铁锂不含钴，三元体系含镍钴锰；CTP 指电芯到电池包，"
+              "成组效率提升明显。")
+
+    def test_golden_fact_recall_counts_hits(self):
+        r = golden_fact_recall(self.REPORT, ["磷酸铁锂", "三元", "CTP", "Tofu"])
+        self.assertEqual(r["golden_fact_recall"], 0.75)
+        self.assertEqual(r["hit"], ["磷酸铁锂", "三元", "CTP"])
+        self.assertEqual(r["missed"], ["Tofu"])
+
+    def test_golden_fact_recall_is_case_and_space_insensitive(self):
+        # Anchor spelled with different case/spacing must still match.
+        r = golden_fact_recall("这里提到 topc o n 路线", ["TOPCon"])
+        self.assertEqual(r["golden_fact_recall"], 1.0)
+
+    def test_golden_fact_recall_skips_without_anchors(self):
+        r = golden_fact_recall(self.REPORT, [])
+        self.assertTrue(is_skipped(r))
+
+    def test_anchor_alternates_count_as_one_fact(self):
+        """``产能利用率|开工率`` is one fact with two canonical spellings: either
+        wording satisfies it, and the denominator still counts it once."""
+        r = golden_fact_recall("硅料开工率提升", ["产能利用率|开工率"])
+        self.assertEqual(r["golden_fact_recall"], 1.0)
+        self.assertEqual(r["total_facts"], 1)
+
+    def test_anchor_alternates_yield_normalised_hit(self):
+        r = golden_fact_recall("硅料开工率提升", ["产能利用率|开工率"])
+        self.assertEqual(r["hit"], ["产能利用率|开工率"])
+
+    def test_anchor_alternates_still_miss_when_absent(self):
+        r = golden_fact_recall("硅料价格下跌", ["产能利用率|开工率"])
+        self.assertEqual(r["golden_fact_recall"], 0.0)
+        self.assertEqual(r["missed"], ["产能利用率|开工率"])
+
+    def test_anchor_without_alternates_unchanged(self):
+        r = golden_fact_recall("多晶硅与颗粒硅", ["多晶硅", "颗粒硅", "冷氢化"])
+        self.assertEqual(r["golden_fact_recall"], 0.667)
+
+    def test_forbidden_claim_detects_wrong_statement(self):
+        # The anchor is a wrong statement the report literally asserts.
+        bad = "本文认为 CTP 指电芯直接集成到车身底盘，因此刚度更高。"
+        r = forbidden_claim_hit(bad, ["CTP 指电芯直接集成到车身底盘"])
+        self.assertEqual(r["forbidden_hit"], 0.0)
+        self.assertEqual(len(r["hits"]), 1)
+
+    def test_forbidden_claim_clean_report_scores_one(self):
+        # Correct report says "电芯到电池包", which must NOT trip the wrong
+        # "电芯直接集成到车身底盘" anchor.
+        r = forbidden_claim_hit(self.REPORT, ["CTP 指电芯直接集成到车身底盘"])
+        self.assertEqual(r["forbidden_hit"], 1.0)
+        self.assertEqual(r["hits"], [])
+
+    def test_forbidden_claim_ignores_too_short_anchor(self):
+        # A 2-char fragment would match almost any report; it must not fire.
+        r = forbidden_claim_hit("电芯到电池包", ["电芯"])
+        self.assertEqual(r["forbidden_hit"], 1.0)
+
+    def test_forbidden_claim_skips_without_anchors(self):
+        self.assertTrue(is_skipped(forbidden_claim_hit(self.REPORT, [])))
+
+    async def test_pinned_subtopics_skip_llm_generation(self):
+        """A dataset-pinned subtopic list must not trigger the generate call."""
+        sample = EvalSample(query="q", report="覆盖了路线与成本",
+                            golden_subtopics=["技术路线", "成本结构"])
+        # Exactly one response per pinned subtopic. If the metric generated its
+        # own subtopics first, the generator call would consume a response and
+        # the coverage verdicts would come back wrong.
+        grader = _mock_model({"covered": True}, {"covered": True})
+        results = await evaluate(sample, [default_metrics(
+            run_subtopic=True, run_unsupported=False)[-1]], grader)
+        r = results[0]
+        self.assertFalse(r.skipped)
+        self.assertEqual(r.score, 1.0)
+        self.assertIn("dataset-pinned", r.reason)
+        self.assertEqual(len(r.breakdown["expected_subtopics"]), 2)
 
 
 if __name__ == "__main__":
