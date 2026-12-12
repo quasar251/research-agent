@@ -69,9 +69,20 @@ ANTHROPIC_US_INFERENCE_GEO_MODELS = (
 
 # DeepSeek 定价（美元 / 百万 token）。
 # 官方价格页：https://api-docs.deepseek.com/quick_start/pricing
-# 命中顺序：先匹配更具体的模式（reasoner / 缓存命中），再回落到 chat。
+# 命中顺序：先匹配更具体的模式（flash / pro / reasoner），再回落到 chat。
+#
+# 注意：官方当前在售的是 deepseek-flash 与 deepseek-v4-pro，deepseek-chat /
+# deepseek-reasoner 已从价格页下线。表中保留旧名只为给历史用量一个近似价，
+# 不要用它们给现网调用计价。
+#
+# Flash 与 Pro 都是峰谷两档价，此处填「峰时」价（保守上界）：峰时为 UTC
+# 周一至周五 01:00-04:00 与 06:00-10:00，其余时间（含周末）为谷时，单价减半。
+# 用上界估算比用均值更安全——低估预算比高估更容易导致中途 402。
 DEEPSEEK_MODEL_PRICING = (
     # (patterns, in $/MTok, out $/MTok, cached-in $/MTok)
+    (("deepseek-flash", "deepseek-v4-flash"), 0.30, 1.20, 0.006),
+    (("deepseek-v4-pro", "deepseek-pro"), 1.32, 3.96, 0.044),
+    # 已下线，仅历史用量参考
     (("deepseek-reasoner",), 0.55, 2.19, 0.14),
     (("deepseek-chat",), 0.27, 1.10, 0.07),
 )
@@ -352,6 +363,20 @@ def calculate_llm_cost(
             )
             output_cost = output_tokens * output_price_per_mtok
             return (non_cached_cost + cached_cost + output_cost) / 1_000_000
+
+        # A DeepSeek model missing from the table must NOT fall through to the
+        # OpenAI rate constants below: those are $5/$15 per MTok, ~30x the real
+        # DeepSeek price. That is exactly how a 3-query run was reported as
+        # $0.65 instead of ~$0.02 — the model name was `deepseek-flash` and the
+        # table had no entry for it. An unpriced model is unknowable, so say so
+        # (0.0 and a warning) rather than inventing a number 30x too high.
+        if llm_provider == "deepseek" or "deepseek" in (model or "").lower():
+            logger.warning(
+                "no price table entry for DeepSeek model %r; reporting cost as 0.0. "
+                "Add it to DEEPSEEK_MODEL_PRICING.", model,
+            )
+            return 0.0
+
         cached_cost = (
             cache_read_tokens * INPUT_COST_PER_TOKEN * OPENAI_CACHED_INPUT_DISCOUNT
         )

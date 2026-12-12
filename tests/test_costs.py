@@ -181,5 +181,57 @@ class TestOpenAICachedInputPricing(unittest.TestCase):
         self.assertAlmostEqual(cost, expected, places=12)
 
 
+class TestDeepSeekPricing(unittest.TestCase):
+    """DeepSeek calls must not be priced at OpenAI rates.
+
+    ``DEEPSEEK_MODEL_PRICING`` had no ``deepseek-flash`` entry, so the pricing
+    lookup fell through to the OpenAI constants ($5/$15 per MTok) — roughly 15x
+    the real Flash price. A 3-query eval run reported $0.65 when it cost about
+    $0.02, and every historical cost figure in the logs was inflated the same
+    way.
+    """
+
+    USAGE = {"input_tokens": 4000, "output_tokens": 400}
+
+    def test_flash_is_priced(self):
+        cost = calculate_llm_cost("deepseek", "deepseek-flash", "", "",
+                                  {"usage": {}}, self.USAGE)
+        # Peak rate: 4000*0.30 + 400*1.20 per million
+        self.assertAlmostEqual(cost, (4000 * 0.30 + 400 * 1.20) / 1_000_000, places=9)
+
+    def test_flash_is_far_cheaper_than_openai_default(self):
+        """The regression that mattered: not "is it exact" but "is it 15x off"."""
+        cost = calculate_llm_cost("deepseek", "deepseek-flash", "", "",
+                                  {"usage": {}}, self.USAGE)
+        openai_default = 4000 * INPUT_COST_PER_TOKEN + 400 * OUTPUT_COST_PER_TOKEN
+        self.assertLess(cost, openai_default / 10)
+
+    def test_legacy_v4_flash_name_priced_as_flash(self):
+        cost = calculate_llm_cost("deepseek", "deepseek-v4-flash", "", "",
+                                  {"usage": {}}, self.USAGE)
+        self.assertAlmostEqual(cost, (4000 * 0.30 + 400 * 1.20) / 1_000_000, places=9)
+
+    def test_flash_cheaper_than_pro(self):
+        flash = calculate_llm_cost("deepseek", "deepseek-flash", "", "",
+                                   {"usage": {}}, self.USAGE)
+        pro = calculate_llm_cost("deepseek", "deepseek-v4-pro", "", "",
+                                 {"usage": {}}, self.USAGE)
+        self.assertLess(flash, pro)
+
+    def test_unknown_deepseek_model_reports_zero_not_openai_rate(self):
+        """An unpriced DeepSeek model is unknowable. Guessing the OpenAI rate is
+        how the 15x overcount happened; 0.0 plus a warning is honest."""
+        cost = calculate_llm_cost("deepseek", "deepseek-mystery-9", "", "",
+                                  {"usage": {}}, self.USAGE)
+        self.assertEqual(cost, 0.0)
+
+    def test_cache_hit_uses_the_cached_rate(self):
+        usage = {"input_tokens": 4000, "output_tokens": 0,
+                 "input_token_details": {"cache_read": 4000}}
+        cost = calculate_llm_cost("deepseek", "deepseek-flash", "", "",
+                                  {"usage": {}}, usage)
+        self.assertAlmostEqual(cost, 4000 * 0.006 / 1_000_000, places=9)
+
+
 if __name__ == "__main__":
     unittest.main()
